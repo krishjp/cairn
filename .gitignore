@@ -1,0 +1,15 @@
+# Environment Variables
+.env
+backend/.env
+
+# Python
+__pycache__
+*.py[cod]
+
+# Mac
+.DS_Store
+
+#backend
+backend/venv/
+.pytest_cache
+.ruff_cache
