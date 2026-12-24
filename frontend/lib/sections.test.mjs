@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPopularity, byRating, hasParts, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, withArticle } from './sections.ts';
+import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, withArticle } from './sections.ts';
 
 const MILE = 1609.34;
 
@@ -67,4 +67,10 @@ test('a new section is named after the places picked', () => {
   assert.equal(pickedName({ start_name: 'Donohue Pass' }), undefined);
   assert.equal(pickedName({ start_name: 'Garnet Lake junction', end_name: 'Garnet Lake junction' }), undefined);
   assert.equal(pickedName({ start_name: 'a'.repeat(60), end_name: 'b'.repeat(60) }), undefined);
+});
+
+test('says how much of a trail was hiked', () => {
+  const trail = { id: 1, name: 'Bommer Ridge', length_m: 6116 };
+  assert.equal(hikedLength({ is_whole: false, start_m: 161, end_m: 3058, trail }), '1.8 of 3.8 mi');
+  assert.equal(hikedLength({ is_whole: true, start_m: 0, end_m: 6116, trail }), 'all 3.8 mi');
 });

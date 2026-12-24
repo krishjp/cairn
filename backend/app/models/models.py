@@ -264,6 +264,14 @@ class Activity(SQLModel, table=True):
     match_confidence: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
     )
+    # One recording can cover several trails. It is on the first itself, and has an
+    # activity like this, without a track, for each of the others.
+    part_of_id: Optional[uuid.UUID] = Field(
+        default=None,
+        sa_column=Column(
+            ForeignKey("activities.id", ondelete="CASCADE"), index=True, nullable=True
+        ),
+    )
 
     user: User = Relationship(back_populates="activities")
     canonical_route: Optional[CanonicalRoute] = Relationship(
@@ -283,7 +291,7 @@ def as_utc(moment: Optional[datetime]) -> Optional[datetime]:
 
 def start_of(activity: "Activity") -> Optional[datetime]:
     """When a hike started. A hand-logged one is a calendar day, so it gets no zone."""
-    if activity.source == SOURCE_MANUAL:
+    if activity.source == SOURCE_MANUAL and not activity.part_of_id:
         return activity.start_date
     return as_utc(activity.start_date)
 

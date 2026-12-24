@@ -27,6 +27,18 @@ export function useMatchActivity() {
     [api]
   );
 
-  return { acceptSection, matchTo };
+  /** Several of the trails one hike went along. The rest wait under "Rank your next hike". */
+  const chooseTrails = useCallback(
+    async (activityId: string, trailIds: number[]) => {
+      const { route_ids } = await api<{ route_ids: number[] }>(`/activities/${activityId}/trails`, {
+        method: 'POST',
+        body: { trail_ids: trailIds },
+      });
+      router.push(`/ranking?fixed_id=${route_ids[0]}&logged=1`);
+    },
+    [api]
+  );
+
+  return { acceptSection, matchTo, chooseTrails };
 }
 

@@ -23,17 +23,23 @@ from app.models.models import (
     activity_fields,
 )
 from app.services.gpx import GpxError, GpxTrack, parse_gpx
+from app.services.hikes import set_hidden
 from app.services.matching import (
     describe_suggestion,
     get_suggestion,
+    is_whole_trail,
     match_activity_to_route,
+    describe_part,
+    trails_on_hike,
 )
 from app.services.ranking_service import lock_user
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
+    covers_whole,
     find_section,
     get_or_create_section,
+    trail_length,
 )
 
 router = APIRouter()
@@ -58,6 +64,12 @@ class SectionChoice(BaseModel):
     start_m: Optional[float] = Field(default=None, allow_inf_nan=False)
     end_m: Optional[float] = Field(default=None, allow_inf_nan=False)
     name: Optional[str] = Field(default=None, max_length=MAX_NAME_LENGTH)
+
+
+class TrailChoices(BaseModel):
+    """The trails to rank, from those the hike went along."""
+
+    trail_ids: list[int] = Field(min_length=1, max_length=20)
 
 
 def _result(activity: Activity, already_logged: bool) -> dict:
@@ -118,8 +130,7 @@ def log_hike(
 def _unhide(activity: Activity, session: Session) -> None:
     """Logging a hidden hike again brings it back."""
     if activity.is_ignored:
-        activity.is_ignored = False
-        session.add(activity)
+        set_hidden(activity, False, session)
         session.commit()
         session.refresh(activity)
 
@@ -244,7 +255,10 @@ def accept_section(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Put a hike on the part of a trail it covers, adding that section if it is new."""
+    """
+    Put a hike on the trail suggested for it, or on the part of that trail it covers,
+    adding that section if it is new.
+    """
     # Locked so that a double tap waits, then gets the same answer
     activity = session.exec(
         select(Activity)
@@ -264,6 +278,18 @@ def accept_section(
                 status_code=400,
                 detail="This hike doesn't follow part of a known trail.",
             )
+
+    if suggestion and suggestion.route_id and not choice:
+        trail = session.get(CanonicalRoute, suggestion.route_id)
+        if is_whole_trail(suggestion, trail):
+            if activity.canonical_route_id is None:
+                activity.canonical_route_id = trail.id
+                activity.match_confidence = 1.0  # Its owner said so
+                session.add(activity)
+                session.commit()
+                session.refresh(activity)
+            if activity.canonical_route_id == trail.id:  # Now, or accepted twice
+                return _section_result(activity, created=False)
 
     start_m = end_m = None
     if suggestion and suggestion.route_id:
@@ -306,3 +332,102 @@ def _section_result(activity: Activity, created: bool) -> dict:
         "route_id": activity.canonical_route_id,
         "created": created,
     }
+
+
+@router.get("/{activity_id}/trails")
+def get_trails_on_hike(
+    activity_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The trails a recorded hike went along, to choose which to rank."""
+    activity = session.get(Activity, activity_id)
+    if not activity or activity.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Activity not found")
+    return [
+        {
+            **describe_part(trail, fit.start_m, fit.end_m, session),
+            "share": round(fit.on_trail, 2),
+        }
+        for trail, fit in trails_on_hike(activity, session)
+    ]
+
+
+@router.post("/{activity_id}/trails")
+def choose_trails(
+    activity_id: uuid.UUID,
+    choices: TrailChoices,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    Put a hike on several of the trails it went along. The recording goes on the one
+    it covers most of, and each other trail gets an activity that is part of it.
+    """
+    # Locked so that a double tap waits, then gets the same answer
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
+        raise HTTPException(status_code=404, detail="Activity not found")
+
+    wanted = set(choices.trail_ids)
+    chosen = [f for f in trails_on_hike(activity, session) if f[0].id in wanted]
+    if len(chosen) != len(wanted):
+        raise HTTPException(
+            status_code=400, detail="This hike doesn't go along all of those trails."
+        )
+
+    routes = {}
+    try:
+        # Making a section locks its trail, so everyone takes them in the same order
+        for trail, fit in sorted(chosen, key=lambda f: f[0].id):
+            routes[trail.id] = trail
+            if not covers_whole(fit.start_m, fit.end_m, trail_length(trail)):
+                routes[trail.id], _ = get_or_create_section(
+                    trail.id,
+                    fit.start_m,
+                    fit.end_m,
+                    None,
+                    session,
+                    creator=current_user.id,
+                )
+    except SectionError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    route_ids = [routes[trail.id].id for trail, _ in chosen]
+
+    if activity.canonical_route_id is not None:
+        others = session.exec(
+            select(Activity.canonical_route_id).where(
+                Activity.part_of_id == activity.id
+            )
+        ).all()
+        if {activity.canonical_route_id, *others} != set(route_ids):
+            raise HTTPException(
+                status_code=409, detail="This hike is already on another trail."
+            )
+        return {"route_ids": route_ids}  # Chosen twice
+
+    activity.canonical_route_id = route_ids[0]
+    activity.match_confidence = 1.0  # Its owner said so
+    session.add(activity)
+    for route_id, (_, fit) in list(zip(route_ids, chosen))[1:]:
+        session.add(
+            Activity(
+                user_id=activity.user_id,
+                source=SOURCE_MANUAL,
+                part_of_id=activity.id,
+                name=activity.name,
+                sport_type=activity.sport_type,
+                start_date=activity.start_date,
+                distance=round(fit.covered_m, 1),
+                canonical_route_id=route_id,
+                match_confidence=1.0,
+                is_ignored=activity.is_ignored,
+            )
+        )
+    session.commit()
+    return {"route_ids": route_ids}

@@ -57,10 +57,25 @@ export interface Suggestion extends Range {
   trail: { id: number; name: string; length_m: number };
   name: string;
   existing_section: { id: number; name: string } | null;
+  /** The hike covered all of the trail, usually with other paths too. */
+  is_whole?: boolean;
 }
 
 /** What was hiked: a trail or section that exists, or a stretch that may still need creating. */
 export type Part = { name: string; length_m?: number | null } & ({ id: number } | Range);
+
+/** A trail, or part of one, that a recorded hike went along. */
+export interface HikedTrail extends Suggestion {
+  is_whole: boolean;
+  /** How much of the hike was on it, from 0 to 1. */
+  share: number;
+}
+
+/** "all 1.3 mi" or "1.8 of 3.8 mi", for how much of a trail was hiked. */
+export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<HikedTrail, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
+  const miles = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
+  return is_whole ? `all ${miles(trail.length_m)} mi` : `${miles(end_m - start_m)} of ${miles(trail.length_m)} mi`;
+}
 
 /** Whether to ask which part of the trail was hiked. */
 export function hasParts(trail: TrailSummary): boolean {

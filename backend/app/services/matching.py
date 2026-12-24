@@ -34,6 +34,9 @@ MAX_SAMPLES = 20_000
 # two if it is shorter than this, or than this share of the hike.
 MAX_BREAK_M = 500.0
 MAX_BREAK_SHARE = 0.1
+# A hike that covers a whole trail and goes on elsewhere, or returns another way, is
+# offered that trail if at least this much of the hike is on it.
+MOST_OF_HIKE = 0.5
 
 
 @dataclass
@@ -48,13 +51,13 @@ class Fit:
 
     @property
     def is_solid(self) -> bool:
-        threshold = settings.MATCH_OVERLAP_THRESHOLD
+        return self.is_hiked and self.on_trail >= settings.MATCH_OVERLAP_THRESHOLD
+
+    @property
+    def is_hiked(self) -> bool:
+        """Whether that part of the trail was really hiked, whatever else was."""
         hiked = self.end_m - self.start_m
-        return (
-            self.on_trail >= threshold
-            and hiked > 0
-            and self.covered_m >= threshold * hiked
-        )
+        return hiked > 0 and self.covered_m >= settings.MATCH_OVERLAP_THRESHOLD * hiked
 
 
 class _Local:
@@ -197,13 +200,21 @@ def find_match(
 ]:
     """
     The trail or section the hike covers from end to end, with a score up to 1, and
-    otherwise the trail it covers part of. At most one of the two is set.
+    otherwise the trail to offer: one it covers part of, or one it covers and then
+    leaves. At most one of the two is set.
     """
-    matches, partial = [], []
+    matches, partial, mixed = [], [], []
     for trail in _nearby_trails(hike, session):
         line = TrailLine.of(trail.geometry)
         fit = fit_hike(hike, line)
-        if not fit or not fit.is_solid:
+        if not fit or not fit.is_hiked:
+            continue
+        if not fit.is_solid:
+            if fit.on_trail >= MOST_OF_HIKE and covers_whole(
+                fit.start_m, fit.end_m, line.length
+            ):
+                whole = Fit(fit.on_trail, 0.0, line.length, fit.covered_m)
+                mixed.append((round(fit.on_trail, 1), line.length, trail, whole))
             continue
         if fit.wraps:
             continue  # A section has one start and end, so it can't cross the seam
@@ -224,10 +235,32 @@ def find_match(
     if matches:
         score, _, route = max(matches, key=lambda m: (m[0], m[1], -m[2].id))
         return (route, score), None
-    if partial:
-        _, _, trail, fit = max(partial, key=lambda p: (p[0], p[1], -p[2].id))
+    if partial or mixed:
+        _, _, trail, fit = max(partial or mixed, key=lambda p: (p[0], p[1], -p[2].id))
         return None, (trail, fit)
     return None, None
+
+
+def trails_on_hike(
+    activity: Activity, session: Session
+) -> list[tuple[CanonicalRoute, Fit]]:
+    """Every trail, or part of one, that a recorded hike went along, most hiked first."""
+    if activity.raw_polyline is None:
+        return []
+    hike = _hike_line(activity)
+    found = []
+    for trail in _nearby_trails(hike, session):
+        line = TrailLine.of(trail.geometry)
+        fit = fit_hike(hike, line)
+        # Short stretches are where the hike only crossed or shared a trail
+        if not fit or not fit.is_hiked or fit.wraps or fit.covered_m < MIN_SECTION_M:
+            continue
+        if covers_whole(fit.start_m, fit.end_m, line.length):
+            fit = Fit(fit.on_trail, 0.0, line.length, fit.covered_m)
+        elif fit.end_m - fit.start_m < MIN_SECTION_M:
+            continue
+        found.append((trail, fit))
+    return sorted(found, key=lambda f: (-f[1].on_trail, f[0].id))
 
 
 def _hike_line(activity: Activity) -> TrailLine:
@@ -300,8 +333,12 @@ def _save_suggestion(
     return SectionSuggestion(activity_id=activity.id, **values)
 
 
+def is_whole_trail(suggestion: SectionSuggestion, trail: CanonicalRoute) -> bool:
+    return covers_whole(suggestion.start_m, suggestion.end_m, trail_length(trail))
+
+
 def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSuggestion]:
-    """The part of a trail this unmatched hike covers, working it out if needed."""
+    """The trail, or part of one, to offer for an unmatched hike, worked out if needed."""
     if activity.canonical_route_id is not None or activity.raw_polyline is None:
         return None
     saved = session.get(SectionSuggestion, activity.id)
@@ -309,10 +346,14 @@ def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSugg
         # Never checked, or trails were imported since. Assigning the hike is left to
         # its owner here, because this runs when they only look at their list.
         match, partial = find_match(_hike_line(activity), session)
-        if match and match[0].parent_id:  # The section exists already, so offer it
-            section = match[0]
-            trail = session.get(CanonicalRoute, section.parent_id)
-            fit = Fit(match[1], section.start_m, section.end_m, section.length_m)
+        if match:  # The trail or section exists already, so offer it
+            route, score = match
+            length_m = trail_length(route)
+            if route.parent_id:
+                trail = session.get(CanonicalRoute, route.parent_id)
+                fit = Fit(score, route.start_m, route.end_m, length_m)
+            else:
+                trail, fit = route, Fit(score, 0.0, length_m, length_m)
             partial = (trail, fit)
         saved = _save_suggestion(activity, partial, session)
     return saved if saved.route_id else None
@@ -324,15 +365,27 @@ def describe_suggestion(activity: Activity, session: Session) -> Optional[dict]:
     if not suggestion:
         return None
     trail = session.get(CanonicalRoute, suggestion.route_id)
-    start_m, end_m = suggestion.start_m, suggestion.end_m
-    existing = find_section(trail.id, start_m, end_m, session)
+    return describe_part(trail, suggestion.start_m, suggestion.end_m, session)
+
+
+def describe_part(
+    trail: CanonicalRoute, start_m: float, end_m: float, session: Session
+) -> dict:
+    """All or part of a trail, as the API returns it."""
+    is_whole = covers_whole(start_m, end_m, trail_length(trail))
+    existing = None if is_whole else find_section(trail.id, start_m, end_m, session)
+    if is_whole:
+        name = trail.name
+    elif existing:
+        name = existing.name
+    else:
+        name = default_name(trail, start_m, end_m, session)
     return {
         "trail": {"id": trail.id, "name": trail.name, "length_m": trail_length(trail)},
         "start_m": start_m,
         "end_m": end_m,
-        "name": existing.name
-        if existing
-        else default_name(trail, start_m, end_m, session),
+        "name": name,
+        "is_whole": is_whole,
         "existing_section": {"id": existing.id, "name": existing.name}
         if existing
         else None,

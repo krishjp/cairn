@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
+from app.services.hikes import set_hidden
 from app.services.matching import match_activity_to_route
 from app.services.ranking_service import hikes_until_scores
 from app.models.models import (
@@ -463,8 +464,7 @@ def ignore_activity(
     activity = session.get(Activity, activity_id)
     if not activity or activity.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Activity not found")
-    activity.is_ignored = True
-    session.add(activity)
+    set_hidden(activity, True, session)
     session.commit()
     return {"status": "success"}
 
@@ -479,8 +479,7 @@ def restore_activity(
     activity = session.get(Activity, activity_id)
     if not activity or activity.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Activity not found")
-    activity.is_ignored = False
-    session.add(activity)
+    set_hidden(activity, False, session)
     session.commit()
     return {"status": "success"}
 
@@ -495,6 +494,7 @@ def get_ignored_activities(
         select(Activity)
         .where(Activity.user_id == current_user.id)
         .where(Activity.is_ignored.is_(True))
+        .where(Activity.part_of_id.is_(None))  # These come back with their recording
         .order_by(Activity.start_date.desc())
     )
     activities = session.exec(stmt).all()

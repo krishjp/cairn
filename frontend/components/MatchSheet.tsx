@@ -8,6 +8,7 @@ import { usePartRoute } from '../hooks/usePartRoute';
 import { useTrailSearch } from '../hooks/useTrailSearch';
 import { formatMiles } from '../lib/format';
 import { hasParts, onTrail, Part, Suggestion, TrailSummary } from '../lib/sections';
+import { HikedTrails } from './HikedTrails';
 import { LoadError } from './LoadError';
 import { PartPicker } from './PartPicker';
 import { SearchField } from './People';
@@ -30,7 +31,7 @@ type Step = 'suggestion' | 'search' | 'list' | 'range';
 
 function Match({ activity, onClose }: Props & { activity: NonNullable<Props['activity']> }) {
   const suggestion = activity.suggestion ?? null;
-  const { acceptSection, matchTo } = useMatchActivity();
+  const { acceptSection, matchTo, chooseTrails } = useMatchActivity();
   const getPartRoute = usePartRoute();
   const { isBusy, run } = useOneAtATime();
   const search = useTrailSearch();
@@ -38,6 +39,8 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
   // The trail whose parts are being chosen from: the suggested one, or one found by searching
   const [trail, setTrail] = useState<TrailSummary | null>(suggestion?.trail ?? null);
   const [error, setError] = useState<string | null>(null);
+  // Not known until the trails on this hike have loaded
+  const [hasTrails, setHasTrails] = useState<boolean | null>(null);
   const isSuggestedTrail = suggestion !== null && trail?.id === suggestion.trail.id;
 
   const submit = (action: () => Promise<void>) =>
@@ -65,25 +68,27 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
 
   if (step === 'suggestion' && suggestion) {
     return (
-      <Sheet visible title="part of a trail" onClose={onClose}>
+      <Sheet visible title={suggestion.is_whole ? 'found a trail' : 'part of a trail'} onClose={onClose}>
         <Text style={styles.suggestion}>
           Looks like <Text style={styles.strong}>{suggestion.name}</Text>{onTrail(suggestion)}
         </Text>
         <Text style={sheetStyles.sub}>
-          {formatMiles(suggestion.end_m - suggestion.start_m)} of {formatMiles(suggestion.trail.length_m)}
+          {suggestion.is_whole
+            ? `You hiked all ${formatMiles(suggestion.trail.length_m)} of it.`
+            : `${formatMiles(suggestion.end_m - suggestion.start_m)} of ${formatMiles(suggestion.trail.length_m)}`}
         </Text>
         {error && <Text style={sheetStyles.error}>{error}</Text>}
         <SheetButton label="Yes, rank it" onPress={() => submit(() => acceptSection(activity.id))} disabled={isBusy} />
         <SheetButton
           quiet
-          label="Change start or end"
+          label={suggestion.is_whole ? 'Choose part of it' : 'Change start or end'}
           onPress={() => {
             setTrail(suggestion.trail);
             goTo('range');
           }}
           disabled={isBusy}
         />
-        <SheetButton quiet label="No, find another trail" onPress={() => goTo('search')} disabled={isBusy} />
+        <SheetButton quiet label="No, show other trails" onPress={() => goTo('search')} disabled={isBusy} />
       </Sheet>
     );
   }
@@ -107,9 +112,15 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
 
   return (
     <Sheet visible title="find the trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
+      <HikedTrails
+        activityId={activity.id}
+        disabled={isBusy}
+        onChoose={(ids) => submit(() => chooseTrails(activity.id, ids))}
+        onLoaded={setHasTrails}
+      />
       {error && <Text style={sheetStyles.error}>{error}</Text>}
       <Text style={sheetStyles.sub}>
-        {suggestion ? 'Search for the trail you hiked:' : "This track isn't on a trail we know. Search for the one you hiked:"}
+        {hasTrails === false ? "This track isn't on a trail we know. Search for the one you hiked:" : 'Or search for another trail:'}
       </Text>
       <View style={styles.search}>
         <SearchField

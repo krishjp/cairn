@@ -4,6 +4,7 @@ import copy
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -21,6 +22,7 @@ from app.models.models import (
     TrailPoint,
     User,
     UserRouteRating,
+    start_of,
 )
 from app.services import osm, strava, strava_mock
 from app.services.matching import (
@@ -545,6 +547,49 @@ def test_existing_section_is_suggested_for_an_unchecked_hike(session, jmt, me):
     assert hike.canonical_route_id is None  # Its owner still has to say so
 
 
+def lollipop(trail, extra_m) -> LineString:
+    """All of a trail, then somewhere else."""
+    line = list(to_shape(trail.geometry).coords)
+    lon, lat = line[-1]
+    return LineString([*line, (lon + extra_m / 88_000, lat)])
+
+
+def test_whole_trail_with_another_way_back_is_offered(client, session, me, add):
+    trail = add("Half Dome Trail")
+    track = walk(lollipop(trail, 2000))
+
+    suggestion = client.post(f"{API}/activities/gpx", files=gpx(track)).json()
+    hike_id, route_id = suggestion["activity"]["id"], suggestion["route_id"]
+    suggestion = suggestion["suggestion"]
+
+    assert route_id is None  # Offered, not decided for them
+    assert suggestion["trail"]["id"] == trail.id
+    assert suggestion["name"] == "Half Dome Trail"
+    assert suggestion["is_whole"] is True and suggestion["existing_section"] is None
+
+    for _ in range(2):  # Accepted twice
+        accepted = client.post(f"{API}/activities/{hike_id}/section")
+        assert accepted.status_code == 200
+        assert accepted.json()["route_id"] == trail.id
+
+
+def test_whole_trail_that_is_a_small_part_of_the_hike_is_not_offered(session, add):
+    trail = add("Half Dome Trail")
+    track = walk(lollipop(trail, 6000))
+    assert match(track, session) == (None, None)
+
+
+def test_unchecked_hike_on_a_whole_trail_is_offered_it(session, me, add):
+    trail = add("Half Dome Trail")
+    line = from_shape(LineString(walk(to_shape(trail.geometry))), 4326)
+    hike = add_hike(session, me.id, None, raw_polyline=line)
+
+    suggestion = describe_suggestion(hike, session)
+
+    assert suggestion["is_whole"] is True and suggestion["trail"]["id"] == trail.id
+    assert hike.canonical_route_id is None
+
+
 def _reload(session, model):
     session.expire_all()
     return session.exec(select(model)).all()
@@ -567,6 +612,94 @@ def test_named_paths_are_imported_once_and_updated(session):
     assert trail.name == "Boat Trail"
     assert trail.length_m == pytest.approx(3337, abs=5)
     assert with_named_trails([], [way(8, 40.1, 40.2)], bbox) == []  # Outside the area
+
+
+@pytest.fixture
+def three_trails(session, me):
+    """A hike of 2.2 km on Boat, 3.3 of the 5.6 km of Ridge, and 1.1 km elsewhere."""
+
+    def add_trail(name, *points):
+        line = from_shape(LineString(points), 4326)
+        length_m = TrailLine.of(line).length
+        route = CanonicalRoute(name=name, geometry=line, length_m=length_m)
+        session.add(route)
+        session.flush()
+        return route
+
+    boat = add_trail("Boat", (6, 50), (6, 50.02))
+    ridge = add_trail("Ridge", (6, 50.02), (6, 50.07))
+    crossing = add_trail("Crossing", (5.9, 50.01), (6.1, 50.01))
+    hike = Activity(
+        user_id=me.id,
+        source="gpx",
+        name="Loop",
+        start_date=datetime(2026, 5, 2, 3),
+        raw_polyline=from_shape(
+            LineString([(6, 50), (6, 50.05), (6.015, 50.05)]), 4326
+        ),
+    )
+    session.add(hike)
+    session.commit()
+    return boat, ridge, crossing, hike
+
+
+def test_trails_on_a_hike(client, three_trails):
+    boat, ridge, _, hike = three_trails
+    found = client.get(f"{API}/activities/{hike.id}/trails").json()
+    assert [(t["trail"]["id"], t["is_whole"]) for t in found] == [
+        (ridge.id, False),
+        (boat.id, True),
+    ]
+    assert found[1]["share"] == pytest.approx(0.33, abs=0.03)
+
+
+def test_choosing_several_trails(client, session, three_trails):
+    boat, ridge, crossing, hike = three_trails
+    url = f"{API}/activities/{hike.id}/trails"
+    assert client.post(url, json={"trail_ids": []}).status_code == 422
+    assert client.post(url, json={"trail_ids": [crossing.id]}).status_code == 400
+
+    body = {"trail_ids": [boat.id, ridge.id]}
+    chosen = client.post(url, json=body)
+    assert chosen.status_code == 200
+    section_id, boat_id = chosen.json()["route_ids"]
+    assert boat_id == boat.id
+    assert session.get(CanonicalRoute, section_id).parent_id == ridge.id
+    assert client.post(url, json=body).json() == chosen.json()  # Sent twice
+    assert client.post(url, json={"trail_ids": [boat.id]}).status_code == 409
+
+    hikes = _reload(session, Activity)
+    assert len(hikes) == 2  # The recording, and one for the other trail
+    (extra,) = [h for h in hikes if h.part_of_id]
+    assert extra.canonical_route_id == boat.id and extra.raw_polyline is None
+    assert extra.distance == pytest.approx(2224, abs=30)
+    assert start_of(extra) == start_of(hike)
+
+    # Both can be ranked, and hiding the hike hides both
+    for route_id in (section_id, boat.id):
+        params = {"route_id": route_id, "bucket": 3}
+        ranked = client.post(f"{API}/ranking/initialize-with-bucket", params=params)
+        assert ranked.json() == {"status": "success"}
+    hike_id = {"activity_id": str(hike.id)}
+    board = f"{API}/ranking/personal-leaderboard"
+    assert len(client.get(board).json()["routes"]) == 2
+    client.post(f"{API}/strava/ignore", params=hike_id)
+    assert client.get(board).json()["routes"] == []
+    assert len(client.get(f"{API}/strava/ignored").json()) == 1
+    client.post(f"{API}/strava/restore", params=hike_id)
+    assert len(client.get(board).json()["routes"]) == 2
+
+
+def test_trails_of_someone_elses_hike(client, session, three_trails):
+    boat, _, _, hike = three_trails
+    other = User(display_name="Other", username="trails_other")
+    session.add(other)
+    session.flush()
+    hike.user_id = other.id
+    session.commit()
+    url = f"{API}/activities/{hike.id}/trails"
+    assert client.get(url).status_code == 404
+    assert client.post(url, json={"trail_ids": [boat.id]}).status_code == 404
 
 
 def test_failed_download_imports_nothing(monkeypatch):
