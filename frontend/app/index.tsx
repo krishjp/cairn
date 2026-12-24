@@ -12,15 +12,11 @@ export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
   const { user, isLoading } = useAuth();
   const fadeAnim = useRef(new Animated.Value(1)).current;
-  const contentFadeAnim = useRef(new Animated.Value(0)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
   const [isTrendingLoading, setIsTrendingLoading] = useState(true);
 
   const dismissSplash = () => {
-    Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => {
-      setShowSplash(false);
-      Animated.timing(contentFadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-    });
+    Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => setShowSplash(false));
   };
 
   useEffect(() => {
@@ -68,7 +64,8 @@ export default function Home() {
   }
 
   return (
-    <Animated.View style={[styles.container, { opacity: contentFadeAnim }]}>
+    // No fade-in: on a slow phone it can finish before this is on screen, which then stays invisible
+    <View style={styles.container}>
       <Screen>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
@@ -137,7 +134,7 @@ export default function Home() {
           </View>
         </ScrollView>
       </Screen>
-    </Animated.View>
+    </View>
   );
 }
 
