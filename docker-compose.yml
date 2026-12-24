@@ -6,8 +6,11 @@ services:
       POSTGRES_PASS: ${POSTGRES_PASSWORD:-cairn_password}
       POSTGRES_DBNAME: ${POSTGRES_DB:-cairn_db}
       ALLOW_IP_RANGE: 0.0.0.0/0
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      # This machine only: the default password is public. Not 5432, where a Postgres
+      # installed on the machine itself would be in the way
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -20,8 +23,10 @@ services:
     build: ./backend
     volumes:
       - ./backend:/app
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      # This machine only. To test on a phone over Wi-Fi, set BACKEND_BIND=0.0.0.0
+      - "${BACKEND_BIND:-127.0.0.1}:8000:8000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-cairn_user}:${POSTGRES_PASSWORD:-cairn_password}@db:5432/${POSTGRES_DB:-cairn_db}
       ENVIRONMENT: ${ENVIRONMENT:-production}
@@ -44,14 +49,22 @@ services:
       db:
         condition: service_healthy
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   ngrok:
     image: ngrok/ngrok:latest
+    # Puts the backend on the internet, so it starts only when asked for
+    profiles: [tunnel]
     restart: unless-stopped
     environment:
       NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
     ports:
-      - "4040:4040"
+      - "127.0.0.1:4040:4040"
     command:
       - "http"
       - "backend:8000"

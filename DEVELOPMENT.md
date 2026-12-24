@@ -25,6 +25,10 @@ docker compose up -d
 docker compose exec backend alembic upgrade head
 ```
 
+The database, the API and the ngrok dashboard listen on this machine only.
+- **A phone on the same Wi-Fi:** set `BACKEND_BIND=0.0.0.0` in `.env`, and set `EXPO_PUBLIC_API_URL` to `http://<this machine's address>:8000`. Anyone on that network can then reach the API.
+- **A public tunnel** (Strava webhooks, or a phone elsewhere): ngrok starts only when asked for, with `docker compose --profile tunnel up -d`. Stop it with `docker compose --profile tunnel rm -sf ngrok`.
+
 > [!TIP]
 > If you've just pulled changes that updated `backend/requirements.txt`, you should rebuild your backend image to install new dependencies:
 > ```bash
@@ -194,4 +198,4 @@ cd frontend && npm test
 ## API Documentation
 Once the stack is running with `ENVIRONMENT=development`, interactive documentation is available at:
 *   **Swagger UI:** http://localhost:8000/docs
-*   **Ngrok Dashboard:** http://localhost:4040
+*   **Ngrok Dashboard** (with the `tunnel` profile): http://localhost:4040
