@@ -11,6 +11,7 @@ import { formatMiles } from '../lib/format';
 import { hasParts, Part, TrailSummary, withArticle } from '../lib/sections';
 import { PartPicker } from './PartPicker';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
+import { Radius } from '../constants/Layout';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -44,7 +45,7 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
         const routeId = await getPartRoute(trail.id, part);
         await api('/activities/manual', { method: 'POST', body: { route_id: routeId, hiked_on: day } });
         onClose();
-        router.push(`/ranking?fixed_id=${routeId}`);
+        router.push(`/ranking?fixed_id=${routeId}&logged=1`);
       } catch (e: any) {
         setError(e.message);
       }
@@ -177,19 +178,20 @@ function MonthButton({ icon, label, onPress, disabled }: MonthButtonProps) {
 const styles = StyleSheet.create({
   trailName: { fontSize: 18, color: Colors.text, marginBottom: 4 },
   choices: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  choice: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  choice: { flex: 1, minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   choiceSelected: { borderColor: Colors.primary },
   choiceText: { fontSize: 14, color: Colors.textSecondary },
   choiceTextSelected: { color: Colors.text, fontWeight: '700' },
-  calendar: { marginBottom: 16 },
+  // Wider than the rest of the sheet, so seven days stay wide enough to tap
+  calendar: { marginBottom: 16, marginHorizontal: -8 },
   monthRow: { flexDirection: 'row', alignItems: 'center' },
   monthButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   monthName: { flex: 1, textAlign: 'center', color: Colors.text, fontSize: 15 },
   week: { flexDirection: 'row' },
   weekday: { flex: 1, textAlign: 'center', color: Colors.textSecondary, fontSize: 11, paddingVertical: 4 },
-  day: { flex: 1, height: 40, alignItems: 'center', justifyContent: 'center' },
+  day: { flex: 1, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
   daySelected: { backgroundColor: Colors.primary },
   dayText: { color: Colors.text, fontSize: 15 },
   dayTextOff: { color: Colors.border },
-  dayTextSelected: { color: 'white', fontWeight: '700' },
+  dayTextSelected: { color: Colors.onPrimary, fontWeight: '700' },
 });

@@ -7,6 +7,9 @@ export type LngLat = [number, number];
 /** West, south, east, north. */
 export type Bounds = [number, number, number, number];
 
+/** Around the trail on the map, with room on the right for the zoom buttons. */
+export const MAP_PADDING = { top: 32, right: 64, bottom: 32, left: 32 };
+
 export interface TrailMapProps {
   line: LinePoint[];
   places: TrailPoint[];
@@ -30,6 +33,8 @@ const CLEAR_M = 400;
 const SAME_PLACE_M = 30;
 /** Where a trail passes the same spot twice, taps can't tell which pass was meant. */
 const SAME_SPOT = 3;
+/** About 30 m. Closer points can share a distance through rounding. */
+const JUMP_DEGREES = 0.0003;
 /** Whose names show first when there isn't room for all. Junctions and the rest come last. */
 const NAMED_FIRST = ['trailhead', 'pass', 'peak', 'waterfall', 'viewpoint'];
 /** A map of the whole world at zoom 0 is this wide. */
@@ -111,10 +116,21 @@ export function placesIn(view: Bounds, line: LinePoint[], places: TrailPoint[]):
   });
 }
 
-function between(line: LinePoint[], a: number, b: number): LngLat[] {
+function between(line: LinePoint[], a: number, b: number): LinePoint[] {
   const [start, end] = [Math.min(a, b), Math.max(a, b)];
-  const inside = line.filter(([, , at]) => at > start && at < end).map(([lon, lat]): LngLat => [lon, lat]);
-  return [coordinateAt(line, start), ...inside, coordinateAt(line, end)];
+  return [[...coordinateAt(line, start), start], ...line.filter(([, , at]) => at > start && at < end), [...coordinateAt(line, end), end]];
+}
+
+/** The line to draw. A recording that was paused jumps without covering any distance, so it breaks there. */
+function drawn(line: LinePoint[]): GeoJSON.Geometry {
+  const pieces: LngLat[][] = [[]];
+  line.forEach(([lon, lat, at], i) => {
+    const from = line[i - 1];
+    if (from && from[2] === at && Math.hypot(lon - from[0], lat - from[1]) > JUMP_DEGREES) pieces.push([]);
+    pieces[pieces.length - 1].push([lon, lat]);
+  });
+  const lines = pieces.filter((piece) => piece.length > 1);
+  return lines.length > 1 ? { type: 'MultiLineString', coordinates: lines } : { type: 'LineString', coordinates: lines[0] ?? pieces[0] };
 }
 
 /** What the map should show first: the chosen stretch if there is one, else the whole trail. */
@@ -132,10 +148,10 @@ export function trailFeatures({ line, places, start, end }: Pick<TrailMapProps, 
   const pointAt = (meters: number, properties: object) => feature({ type: 'Point', coordinates: coordinateAt(line, meters) }, properties);
   const rank = ({ kind }: TrailPoint) => (NAMED_FIRST.includes(kind) ? NAMED_FIRST.indexOf(kind) : NAMED_FIRST.length);
   const features = [
-    feature({ type: 'LineString', coordinates: line.map(([lon, lat]) => [lon, lat]) }, { role: 'trail' }),
+    feature(drawn(line), { role: 'trail' }),
     ...places.map((place) => pointAt(place.distance_m, { role: 'place', name: place.name, rank: rank(place) })),
   ];
-  if (start !== null && end !== null) features.push(feature({ type: 'LineString', coordinates: between(line, start, end) }, { role: 'part' }));
+  if (start !== null && end !== null) features.push(feature(drawn(between(line, start, end)), { role: 'part' }));
   if (start !== null) features.push(pointAt(start, { role: 'start' }));
   if (end !== null) features.push(pointAt(end, { role: 'end' }));
   return { type: 'FeatureCollection', features };

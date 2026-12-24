@@ -1,10 +1,12 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
+import { useAuth } from '../context/AuthContext';
 import { formatDuration, formatMiles } from '../lib/format';
 import { onTrail, Suggestion } from '../lib/sections';
+import { Radius, Spacing } from '../constants/Layout';
 
 interface Props {
   item: any;
@@ -12,6 +14,8 @@ interface Props {
   isRankView?: boolean;
   /** An activity that hasn't been matched to a trail yet. */
   isStaging?: boolean;
+  /** Place in "My Rankings", once scores show. */
+  rank?: number;
   /** Whether the user has ranked enough hikes to see their scores. */
   showScores?: boolean;
   /** Name to show when the item doesn't carry its own. */
@@ -23,53 +27,68 @@ interface Props {
   isBusy?: boolean;
 }
 
-export function ActivityCard({ item, isRankView, isStaging, showScores, userName, onIgnore, onPromote, onAcceptSuggestion, isBusy }: Props) {
+export function ActivityCard({ item, isRankView, isStaging, rank, showScores, userName, onIgnore, onPromote, onAcceptSuggestion, isBusy }: Props) {
+  const { user } = useAuth();
+  // At large text sizes the score goes under the name, which would otherwise break mid-word beside it
+  const isLargeText = useWindowDimensions().fontScale > 1.3;
   const routeId = item.canonical_route_id || item.id;
   const needsRanking = isRankView && !isStaging && !item.is_ranked;
   const showPersonalScore = isRankView && item.is_ranked && showScores;
   const score = isRankView ? (showPersonalScore ? item.personal_score : null) : item.global_rating;
-  // Buckets are percentiles, so with only a few hikes ranked they would be misleading
-  const scoreLabel = (showPersonalScore && item.bucket) || 'rating';
+  // In the feed the score is the poster's own, so say whose it is
+  const owner = item.user_id === user?.id ? 'your' : `${(item.user_name || 'Explorer').split(' ')[0]}'s`;
+  const scoreLabel = isRankView ? (showPersonalScore && item.bucket) || 'rating' : `${owner} score`;
   const distance = item.distance || item.distance_meters;
   // Hikes logged by hand have neither
   const hasMetrics = Boolean(distance || item.moving_time);
   const suggestion: Suggestion | null = (isStaging && item.suggestion) || null;
   const comment = item.public_comment || (isRankView ? item.notes : null);
+  const openTrail = () => router.push(`/route/${routeId}`);
 
   return (
-    <View style={[styles.activityCard, needsRanking && styles.unrankedCard, isStaging && styles.stagingCard]}>
-      <View style={styles.cardHeader}>
+    // A tap anywhere opens the trail. Not a button to screen readers or the keyboard, which use the title
+    // link, so the card's own buttons are never inside another one
+    <Pressable
+      style={[styles.activityCard, needsRanking && styles.unrankedCard, isStaging && styles.stagingCard]}
+      onPress={isStaging ? undefined : openTrail}
+      accessible={false}
+      focusable={false}
+      tabIndex={-1}
+    >
+      <View style={[styles.cardHeader, isLargeText && styles.cardHeaderStacked]}>
         <TouchableOpacity
-          style={styles.trailTitleRow}
-          onPress={() => router.push(`/route/${routeId}`)}
+          style={!isLargeText && styles.trailTitleRow}
+          onPress={openTrail}
           disabled={isStaging}
           accessibilityRole={isStaging ? undefined : 'link'}
         >
-          <Text style={styles.trailNameText}>{item.trail_name || item.name}</Text>
+          <Text style={styles.trailNameText} numberOfLines={3}>
+            {rank ? <Text style={styles.rankText}>{rank}. </Text> : null}
+            {item.trail_name || item.name}
+          </Text>
         </TouchableOpacity>
         {!isStaging && (
-          <View style={styles.ratingBadge}>
+          <View style={[styles.ratingBadge, isLargeText && styles.ratingBadgeStacked]}>
             <Text style={styles.ratingValueText}>{typeof score === 'number' ? score.toFixed(2) : '--'}</Text>
-            <Text style={styles.ratingLabelText}>{scoreLabel}</Text>
+            <Text style={styles.ratingLabelText} numberOfLines={isLargeText ? undefined : 1}>{scoreLabel}</Text>
           </View>
         )}
       </View>
 
       <View style={styles.cardMetadata}>
-        <Text style={styles.userName}>{item.user_name || userName || 'Explorer'}</Text>
+        <Text style={styles.userName} numberOfLines={1}>{item.user_name || userName || 'Explorer'}</Text>
         <Text style={styles.dotSeparator}> • </Text>
         <Text style={styles.dateText}>
           {item.start_date ? new Date(item.start_date).toLocaleDateString() : 'recent'}
         </Text>
-        {(isStaging || needsRanking) && <Text style={styles.dotSeparator}> • </Text>}
         {isStaging && (
           <View style={styles.stagingBadge}>
-            <Text style={styles.stagingBadgeText}>Unmatched Activity</Text>
+            <Text style={styles.stagingBadgeText}>No trail yet</Text>
           </View>
         )}
         {needsRanking && (
           <View style={styles.pendingBadge}>
-            <Text style={styles.pendingText}>Pending Calibration</Text>
+            <Text style={styles.pendingText}>Needs ranking</Text>
           </View>
         )}
       </View>
@@ -82,7 +101,7 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
         </Text>
       )}
 
-      <View style={styles.cardFooter}>
+      {(hasMetrics || isStaging || needsRanking) && <View style={styles.cardFooter}>
         {hasMetrics && <View style={styles.metricsGroup}>
           <View style={styles.footerMetric}>
             <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
@@ -125,9 +144,9 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
                 </TouchableOpacity>
               </>
             ) : (
-              <TouchableOpacity style={styles.primaryAction} onPress={onPromote} accessibilityRole="button">
-                <Text style={styles.primaryActionText}>Promote to Trail</Text>
-                <Ionicons name="sparkles" size={12} color="white" />
+              <TouchableOpacity style={styles.primaryAction} onPress={onPromote} accessibilityRole="button" accessibilityLabel="Find the trail">
+                <Text style={styles.primaryActionText}>Find the trail</Text>
+                <Ionicons name="search" size={12} color={Colors.onPrimary} />
               </TouchableOpacity>
             )}
           </View>
@@ -136,33 +155,24 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
             style={styles.primaryAction}
             onPress={() => router.push(`/ranking?fixed_id=${routeId}`)}
             accessibilityRole="button"
+            accessibilityLabel="Rank this hike"
           >
             <Text style={styles.primaryActionText}>Rank This Hike</Text>
-            <Ionicons name="arrow-forward" size={12} color="white" />
+            <Ionicons name="arrow-forward" size={12} color={Colors.onPrimary} />
           </TouchableOpacity>
-        ) : !isRankView ? (
-          <View style={styles.socialGroup}>
-            <View style={styles.socialItem}>
-              <Ionicons name="heart-outline" size={16} color={Colors.textSecondary} />
-              <Text style={styles.socialCount}>{item.reactions_count || 0}</Text>
-            </View>
-            <View style={styles.socialItem}>
-              <Ionicons name="chatbubble-outline" size={16} color={Colors.textSecondary} />
-              <Text style={styles.socialCount}>{item.comments_count || 0}</Text>
-            </View>
-          </View>
         ) : null}
-      </View>
-    </View>
+      </View>}
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   activityCard: {
-    marginBottom: 20,
+    marginBottom: Spacing.gap,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: 20,
+    borderRadius: Radius.card,
+    padding: Spacing.card,
     backgroundColor: Colors.surface
   },
   unrankedCard: {
@@ -170,7 +180,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 },
+  cardHeaderStacked: { flexDirection: 'column', alignItems: 'flex-start' },
   trailTitleRow: { flex: 1, minWidth: 0 },
+  rankText: { color: Colors.primary, fontWeight: '800' },
   trailNameText: { fontSize: 20, fontWeight: '300', color: Colors.text, letterSpacing: -0.5 },
   ratingBadge: {
     backgroundColor: Colors.surfaceSecondary,
@@ -178,15 +190,18 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderWidth: 1,
     borderColor: Colors.primary,
-    alignItems: 'center'
+    borderRadius: Radius.control,
+    alignItems: 'center',
+    maxWidth: 140,
   },
+  ratingBadgeStacked: { maxWidth: '100%' },
   ratingValueText: { color: Colors.primary, fontSize: 14, fontWeight: '800' },
   ratingLabelText: { color: Colors.primary, fontSize: 10, fontWeight: '600', textTransform: 'uppercase' },
   cardMetadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 6, marginBottom: 12 },
-  userName: { fontSize: 12, color: Colors.primary, fontWeight: '700' },
+  userName: { flexShrink: 1, fontSize: 12, color: Colors.primary, fontWeight: '700' },
   dotSeparator: { fontSize: 12, color: Colors.textSecondary, marginHorizontal: 4 },
   dateText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '300' },
-  pendingBadge: { backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: Colors.border },
+  pendingBadge: { marginLeft: 8, backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control },
   pendingText: { fontSize: 10, color: Colors.textSecondary, fontWeight: '800', textTransform: 'uppercase' },
   activityNotes: {
     fontSize: 14,
@@ -209,21 +224,18 @@ const styles = StyleSheet.create({
   metricsGroup: { flexDirection: 'row', gap: 16 },
   footerMetric: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metricLabel: { fontSize: 13, color: Colors.textSecondary, fontWeight: '300' },
-  socialGroup: { flexDirection: 'row', gap: 12 },
-  socialItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  socialCount: { fontSize: 12, color: Colors.textSecondary, fontWeight: '500' },
   stagingActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ignoreAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border },
+  ignoreAction: { width: 44, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border },
   stagingCard: {
     borderStyle: 'dashed',
     backgroundColor: Colors.surfaceSecondary,
   },
-  stagingBadge: { backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 2 },
-  stagingBadgeText: { fontSize: 10, color: 'white', fontWeight: '800', textTransform: 'uppercase' },
+  stagingBadge: { marginLeft: 8, backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: Radius.control },
+  stagingBadgeText: { fontSize: 10, color: Colors.onPrimary, fontWeight: '800', textTransform: 'uppercase' },
   suggestion: { fontSize: 15, lineHeight: 22, color: Colors.textSecondary, fontWeight: '300', marginBottom: 16 },
   suggestionName: { color: Colors.text, fontWeight: '600' },
-  secondaryAction: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
+  secondaryAction: { minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
   secondaryActionText: { color: Colors.text, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
-  primaryAction: { backgroundColor: Colors.primary, paddingHorizontal: 12, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  primaryActionText: { color: 'white', fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  primaryAction: { backgroundColor: Colors.primary, paddingHorizontal: 12, minHeight: 44, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  primaryActionText: { color: Colors.onPrimary, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
 });

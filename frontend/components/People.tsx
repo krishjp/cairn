@@ -3,6 +3,9 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, TextInputProps, Touchab
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 import { goBack } from '../lib/navigation';
+import { Radius, Spacing } from '../constants/Layout';
+import { useFocusBorder } from '../hooks/useFocusBorder';
+import { AVATAR_SCALE, HEADING_SCALE } from '../constants/Layout';
 
 /** Shared building blocks for the followers, following, requests and find-hikers screens. */
 
@@ -12,15 +15,16 @@ export function PeopleHeader({ word, definition }: { word: string; definition: s
       <TouchableOpacity onPress={goBack} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Go back">
         <Ionicons name="arrow-back" size={24} color={Colors.text} />
       </TouchableOpacity>
-      <Text style={styles.headerWord} accessibilityRole="header">{word}</Text>
+      <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{word}</Text>
       <Text style={styles.headerPart}>noun • <Text style={styles.headerDefinition}>{definition}</Text></Text>
     </View>
   );
 }
 
 export function SearchField({ isSearching, ...inputProps }: TextInputProps & { isSearching?: boolean }) {
+  const { focusStyle, focusProps } = useFocusBorder(inputProps.autoFocus);
   return (
-    <View style={styles.search}>
+    <View style={[styles.search, focusStyle]}>
       <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
       <TextInput
         style={[styles.searchInput, { outlineStyle: 'none' } as any]}
@@ -29,9 +33,20 @@ export function SearchField({ isSearching, ...inputProps }: TextInputProps & { i
         autoCapitalize="none"
         autoCorrect={false}
         selectionColor={Colors.primary}
+        {...focusProps}
         {...inputProps}
       />
       {isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
+      {inputProps.value ? (
+        <TouchableOpacity
+          style={styles.clear}
+          onPress={() => inputProps.onChangeText?.('')}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+        >
+          <Ionicons name="close-circle" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
@@ -48,7 +63,7 @@ export function PersonRow({ name, username, children }: PersonRowProps) {
   return (
     <View style={styles.row}>
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{displayName[0].toUpperCase()}</Text>
+        <Text style={styles.avatarText} maxFontSizeMultiplier={AVATAR_SCALE}>{displayName[0].toUpperCase()}</Text>
       </View>
       <View style={styles.names}>
         <Text style={styles.name} numberOfLines={2}>{displayName}</Text>
@@ -81,7 +96,7 @@ export function SmallButton({ label, onPress, variant = 'quiet', icon }: SmallBu
         <Text
           style={[
             styles.buttonText,
-            variant === 'primary' && { color: 'white' },
+            variant === 'primary' && { color: Colors.onPrimary },
             variant === 'danger' && { color: Colors.error },
           ]}
         >
@@ -98,28 +113,30 @@ export function matchesPerson(person: { display_name?: string | null; username?:
 }
 
 export const peopleStyles = StyleSheet.create({
-  scrollContent: { paddingHorizontal: 24, paddingBottom: 60 },
-  card: { backgroundColor: Colors.surface, borderWidth: 1, borderBottomWidth: 0, borderColor: Colors.border },
+  scrollContent: { paddingHorizontal: Spacing.screen, paddingBottom: 60 },
+  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, overflow: 'hidden' },
   emptyText: { color: Colors.textSecondary, fontSize: 14, fontStyle: 'italic', marginTop: 8 },
 });
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 20 },
+  header: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 20 },
   backButton: { width: 44, height: 44, justifyContent: 'center', marginBottom: 8 },
   headerWord: { fontSize: 48, color: Colors.text, letterSpacing: -1, fontWeight: '300' },
   headerPart: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   headerDefinition: { fontWeight: '600', color: Colors.textSecondary, fontStyle: 'normal' },
-  search: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 16, height: 48, borderWidth: 1, borderColor: Colors.border, gap: 12, marginHorizontal: 24, marginBottom: 24 },
+  search: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 16, height: 48, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control, gap: 12, marginHorizontal: Spacing.screen, marginBottom: 24 },
+  // Reaches the field's edge, so the icon lines up with its padding
+  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -12 },
   // 16px keeps iOS Safari from zooming the page when the field is focused.
   searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
-  row: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  avatar: { width: 42, height: 42, borderRadius: 4, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', padding: Spacing.card, gap: 12, marginTop: -1, borderTopWidth: 1, borderTopColor: Colors.border },
+  avatar: { width: 42, height: 42, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
   avatarText: { color: Colors.text, fontWeight: '700', fontSize: 18 },
   names: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, color: Colors.text, fontWeight: '400' },
   handle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
-  button: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.control, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   buttonPrimary: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   buttonText: { color: Colors.textSecondary, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
 });

@@ -1,15 +1,21 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Edge, SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
 
 /** Widest the content column gets on tablets and desktop. */
 export const MAX_CONTENT_WIDTH = 760;
 
+/**
+ * For screens that scroll: the content runs under the home indicator instead of being cut off above it,
+ * so the scrolled content needs `insets.bottom` of padding.
+ */
+export const SCROLL_EDGES: Edge[] = ['top', 'left', 'right'];
+
 /** Full-height page: respects notches and system bars, and centers content on wide screens. */
-export function Screen({ children }: { children: React.ReactNode }) {
+export function Screen({ children, edges }: { children: React.ReactNode; edges?: Edge[] }) {
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={edges}>
       <View style={styles.column}>{children}</View>
     </SafeAreaView>
   );

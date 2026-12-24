@@ -4,6 +4,7 @@ import { Colors } from '../constants/Colors';
 import { Bounds, coordinateAt, findTapped, placesIn, TrailMapProps } from '../lib/trailMap';
 import type { TrailPoint } from '../lib/sections';
 import { TileCredit } from './MapCredit';
+import { Radius } from '../constants/Layout';
 
 type End = 'start' | 'end';
 
@@ -81,7 +82,7 @@ export function PartMap({ line, places, start, end, picking, onPick, children }:
 
 const styles = StyleSheet.create({
   hint: { fontSize: 14, color: Colors.textSecondary, lineHeight: 20, marginBottom: 8 },
-  map: { height: 240, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, overflow: 'hidden' },
+  map: { height: 240, borderRadius: Radius.card, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, overflow: 'hidden' },
   loading: { flex: 1 },
   // Four rows, the last one cut off to show that there is more
   places: { height: 200 },

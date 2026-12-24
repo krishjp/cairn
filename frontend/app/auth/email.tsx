@@ -3,11 +3,16 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TextInputPr
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Screen } from '../../components/Screen';
+import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { storage } from '../../lib/storage';
+import { Radius, Spacing } from '../../constants/Layout';
+import { useFocusBorder } from '../../hooks/useFocusBorder';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HEADING_SCALE } from '../../constants/Layout';
 
 type Step = 'email' | 'code' | 'link' | 'name';
 
@@ -25,6 +30,8 @@ const INTRO: Record<Step, { word: string; part: string; definition: string }> = 
 
 export default function EmailAuth() {
   const { signIn } = useAuth();
+  usePageTitle('Sign in');
+  const insets = useSafeAreaInsets();
   const { token: linkToken } = useLocalSearchParams<{ token?: string }>();
   const [step, setStep] = useState<Step>(linkToken ? 'link' : 'email');
   const [email, setEmail] = useState('');
@@ -125,12 +132,12 @@ export default function EmailAuth() {
 
   const intro = INTRO[step];
   return (
-    <Screen>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    <Screen edges={SCROLL_EDGES}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <TouchableOpacity onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={24} color={Colors.text} />
         </TouchableOpacity>
-        <Text style={styles.word} accessibilityRole="header">{intro.word}</Text>
+        <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{intro.word}</Text>
         <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>cairn</Text></Text>
         <Text style={styles.definition}>
           {step === 'code' ? (
@@ -215,9 +222,12 @@ export default function EmailAuth() {
 }
 
 function Field({ style, ...props }: TextInputProps) {
+  // Fields here take the focus as they appear
+  const { focusStyle, focusProps } = useFocusBorder(props.autoFocus ?? true);
   return (
     <TextInput
-      style={[styles.input, { outlineStyle: 'none' } as any, style]}
+      style={[styles.input, { outlineStyle: 'none' } as any, style, focusStyle]}
+      {...focusProps}
       placeholderTextColor={Colors.textSecondary}
       selectionColor={Colors.primary}
       autoFocus
@@ -235,7 +245,7 @@ function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; on
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {isBusy ? <ActivityIndicator color="white" /> : <Text style={styles.buttonText}>{label}</Text>}
+      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={styles.buttonText}>{label}</Text>}
     </TouchableOpacity>
   );
 }
@@ -249,18 +259,18 @@ function QuietButton({ label, onPress }: { label: string; onPress: () => void })
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 40 },
+  content: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 40 },
   back: { width: 44, height: 44, justifyContent: 'center', marginBottom: 8 },
   word: { fontSize: 48, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
   part: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   sub: { color: Colors.textSecondary, fontStyle: 'normal', fontWeight: '600' },
   definition: { fontSize: 16, color: Colors.textSecondary, marginTop: 12, marginBottom: 32, lineHeight: 24, fontWeight: '300' },
   strong: { color: Colors.text, fontWeight: '600' },
-  input: { height: 56, paddingHorizontal: 16, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 18, marginBottom: 12 },
+  input: { height: 56, borderRadius: Radius.control, paddingHorizontal: 16, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 18, marginBottom: 12 },
   // No letterSpacing: iOS reuses the field, and the next screen's search kept the spacing
   code: { fontSize: 24 },
-  button: { height: 56, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: 'white', fontSize: 16, fontWeight: '600' },
+  button: { height: 56, borderRadius: Radius.control, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },
   quiet: { minHeight: 44, justifyContent: 'center', marginTop: 12 },
   quietText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },

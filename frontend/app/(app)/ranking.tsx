@@ -3,13 +3,20 @@ import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { CairnLogo } from '../../components/CairnLogo';
-import { Screen } from '../../components/Screen';
+import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { ApiError } from '../../lib/api';
 import { notify } from '../../lib/dialogs';
 import { formatMiles } from '../../lib/format';
 import { goBack } from '../../lib/navigation';
+import { hiddenScoresText } from '../../lib/scores';
+import { storage } from '../../lib/storage';
+import { Radius, Spacing } from '../../constants/Layout';
+import { useFocusBorder } from '../../hooks/useFocusBorder';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HEADING_SCALE } from '../../constants/Layout';
 
 type Step = 'loading' | 'bucket' | 'compare' | 'complete' | 'error';
 
@@ -19,36 +26,89 @@ const BUCKETS = [
   { value: 1, title: 'a hill', sub: '"I didn\'t like it" • 0.0 - 3.9', icon: 'ellipse-outline' },
 ] as const;
 
+// The server's limit for a review
+const COMMENT_LIMIT = 2000;
+
+/** What to say once ranking is done. */
+interface Summary {
+  /** The hike just ranked, if it is. */
+  hike: any;
+  showScores: boolean;
+  remaining: number;
+  /** Another hike still waiting to be ranked. */
+  next: any;
+}
+
 export default function Ranking() {
-  const { api } = useAuth();
-  const { fixed_id } = useLocalSearchParams<{ fixed_id?: string }>();
+  const { api, user } = useAuth();
+  usePageTitle('Compare');
+  const insets = useSafeAreaInsets();
+  const bottomPadding = { paddingBottom: insets.bottom + 40 };
+  // `logged` is set when arriving from logging a hike, `again` to change a rating
+  const { fixed_id, logged, again } = useLocalSearchParams<{ fixed_id?: string; logged?: string; again?: string }>();
+  // The trail was ranked before: ask again, keeping what was said last time
+  const [isAgain, setIsAgain] = useState(false);
+  const [wasJustLogged, setWasJustLogged] = useState(false);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  // The comment as last saved, so only unsaved typing is kept as a draft
+  const savedComment = useRef('');
+  const commentFocus = useFocusBorder();
   const [step, setStep] = useState<Step>('loading');
   const [hike, setHike] = useState<any>(null);
   const [opponent, setOpponent] = useState<any>(null);
   const [isFirstHike, setIsFirstHike] = useState(false);
-  const [distances, setDistances] = useState<Record<number, number>>({});
+  /** The user's own hikes by trail, to help recall the ones being compared. */
+  const [history, setHistory] = useState<Record<number, any>>({});
   const [publicComment, setPublicComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   // State updates too late to stop a fast double tap from recording two votes
   const submitting = useRef(false);
   const skippedIds = useRef<number[]>([]);
 
+  // Not on `logged`, which is cleared once read
   useEffect(() => {
     start();
   }, [fixed_id]);
 
+  const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${routeId}`;
+
+  const changeComment = (text: string) => {
+    setPublicComment(text);
+    const saving = text === savedComment.current ? storage.remove(draftKey(hike.id)) : storage.set(draftKey(hike.id), text);
+    saving.catch((e) => console.error('Failed to keep the draft:', e));
+  };
+
   const start = async () => {
     setStep('loading');
     skippedIds.current = [];
+    setIsAgain(false);
+    setSummary(null);
+    setPublicComment('');
+    savedComment.current = '';
+    setWasJustLogged(Boolean(logged));
     try {
       const { routes } = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
-      setDistances(Object.fromEntries(routes.map((r: any) => [r.id, r.distance_meters])));
+      setHistory(Object.fromEntries(routes.map((r: any) => [r.id, r])));
+      const draft = fixed_id ? await storage.get(draftKey(fixed_id)).catch(() => null) : null;
+      // Read once: left in the address, a reload would say the hike was added again
+      if (logged) router.setParams({ logged: undefined });
+
+      const before = routes.find((r: any) => String(r.id) === fixed_id && r.is_ranked);
+      if (before && (logged || again || draft !== null)) {
+        setIsAgain(true);
+        savedComment.current = before.public_comment ?? '';
+        setPublicComment(draft ?? savedComment.current);
+        setHike({ ...before, strava_notes: before.notes });
+        setStep('bucket');
+        return;
+      }
 
       const pair = await api('/ranking/next-pair', { query: { fixed_route_id: fixed_id } });
       const isRanked = routes.find((r: any) => r.id === pair.route_a.id)?.is_ranked;
       if (isRanked) {
         showPair(pair);
       } else {
+        setPublicComment(draft ?? '');
         setHike(pair.route_a);
         setStep('bucket');
       }
@@ -61,13 +121,30 @@ export default function Ranking() {
     setHike(pair.route_a);
     setOpponent(pair.route_b ?? null);
     setIsFirstHike(pair.status === 'FIRST_HIKE');
-    setStep(pair.route_b ? 'compare' : 'complete');
+    if (pair.route_b) setStep('compare');
+    else finish(pair.route_a.id);
+  };
+
+  const finish = async (routeId: number | string | undefined) => {
+    try {
+      const data = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
+      const ranked = data.routes.find((r: any) => String(r.id) === String(routeId) && r.is_ranked);
+      setSummary({
+        hike: ranked,
+        showScores: data.show_scores,
+        remaining: data.hikes_until_scores,
+        next: data.routes.find((r: any) => !r.is_ranked),
+      });
+    } catch (err) {
+      console.error('Failed to load the result:', err);
+    }
+    setStep('complete');
   };
 
   const handleLoadError = (err: unknown) => {
     // The API answers 404 once there is nothing useful left to compare
     if (err instanceof ApiError && err.status === 404) {
-      setStep('complete');
+      finish(fixed_id);
     } else {
       console.error('Failed to load comparison:', err);
       setStep('error');
@@ -103,10 +180,13 @@ export default function Ranking() {
 
   const chooseBucket = (bucket: number) =>
     submit(async () => {
+      const comment = publicComment.trim();
       await api('/ranking/initialize-with-bucket', {
         method: 'POST',
-        query: { route_id: hike.id, bucket, public_comment: publicComment.trim() || null },
+        query: { route_id: hike.id, bucket, update: isAgain },
+        body: comment ? { public_comment: comment } : undefined,
       });
+      await storage.remove(draftKey(hike.id)).catch(() => {});
       await loadNextPair(hike.id);
     });
 
@@ -134,45 +214,73 @@ export default function Ranking() {
 
   if (step === 'complete' || step === 'error') {
     const isError = step === 'error';
+    const saved = summary?.hike;
+    const next = summary?.next;
+    let message = "There's nothing to compare for this hike right now.";
+    if (isError) message = "We couldn't load your next comparison.";
+    else if (saved) {
+      message = `${saved.name} is in your rankings. ` + (
+        summary.showScores
+          ? `You scored it ${saved.personal_score.toFixed(2)}.`
+          : hiddenScoresText(summary.remaining)
+      );
+    } else if (!summary) message = 'Your answers are saved.';
+    if (!isError && isFirstHike) message += ' Your next hike will be compared with this one.';
+
     return (
-      <Screen>
+      <Screen edges={SCROLL_EDGES}>
         <NavBar />
-        <View style={styles.emptyState}>
+        <ScrollView contentContainerStyle={[styles.emptyState, bottomPadding]}>
           <Ionicons
             name={isError ? 'cloud-offline-outline' : 'checkmark-done-circle-outline'}
             size={64}
             color={isError ? Colors.textSecondary : Colors.primary}
           />
-          <Text style={styles.emptyTitle}>{isError ? 'something went wrong' : 'calibration complete'}</Text>
-          <Text style={styles.emptySub}>
-            {isError
-              ? "We couldn't load your next comparison."
-              : isFirstHike
-                ? 'This was your first ranked hike! Rank another and you can start comparing them.'
-                : 'There are no more comparisons needed for this hike right now.'}
+          <Text style={styles.emptyTitle} accessibilityRole="header">
+            {isError ? 'something went wrong' : saved || !summary ? 'saved' : 'all compared'}
           </Text>
-          <TouchableOpacity style={styles.doneButton} onPress={isError ? start : goBack} accessibilityRole="button">
-            <Text style={styles.doneButtonText}>{isError ? 'Try Again' : 'Done'}</Text>
-          </TouchableOpacity>
-        </View>
+          <Text style={styles.emptySub}>{message}</Text>
+          {isError ? (
+            <DoneButton label="Try again" onPress={start} />
+          ) : (
+            <>
+              {next ? (
+                <DoneButton label="Rank your next hike" onPress={() => router.replace(`/ranking?fixed_id=${next.id}`)} />
+              ) : (
+                <DoneButton label="Log another hike" onPress={() => router.dismissTo('/dashboard')} />
+              )}
+              <TouchableOpacity
+                style={styles.quietButton}
+                onPress={() => router.dismissTo('/dashboard?view=mylist')}
+                accessibilityRole="button"
+              >
+                <Text style={styles.quietButtonText}>See my rankings</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </ScrollView>
       </Screen>
     );
   }
 
   if (step === 'bucket') {
     return (
-      <Screen>
+      <Screen edges={SCROLL_EDGES}>
         <NavBar />
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, bottomPadding]}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
           <View style={styles.header}>
-            <Text style={styles.headerWord}>initial feeling</Text>
-            <Text style={styles.headerPart}>noun • <Text style={styles.subheading}>first impression</Text></Text>
+            <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{isAgain ? 'once more' : 'initial feeling'}</Text>
+            <Text style={styles.headerPart}>noun • <Text style={styles.subheading}>{isAgain ? 'second thoughts' : 'first impression'}</Text></Text>
             <Text style={styles.headerDefinition}>
-              How would you broadly categorize your experience on <Text style={{ fontWeight: '700', color: Colors.text }}>{hike.name}</Text>?
+              {isAgain
+                ? `${wasJustLogged ? 'Your hike was added. ' : ''}How do you feel now about `
+                : 'How would you broadly categorize your experience on '}
+              <Text style={{ fontWeight: '700', color: Colors.text }}>{hike.name}</Text>?
+              {isAgain ? ' Close this to keep your rating and comment as they were.' : ''}
             </Text>
           </View>
 
@@ -182,7 +290,7 @@ export default function Ranking() {
               {hike.strava_notes ? (
                 <TouchableOpacity
                   style={styles.copyButton}
-                  onPress={() => setPublicComment(hike.strava_notes)}
+                  onPress={() => changeComment(hike.strava_notes)}
                   accessibilityRole="button"
                 >
                   <Ionicons name="copy-outline" size={14} color={Colors.primary} />
@@ -191,14 +299,16 @@ export default function Ranking() {
               ) : null}
             </View>
             <TextInput
-              style={[styles.commentInput, { outlineStyle: 'none' } as any]}
+              style={[styles.commentInput, { outlineStyle: 'none' } as any, commentFocus.focusStyle]}
+              {...commentFocus.focusProps}
+              maxLength={COMMENT_LIMIT}
               placeholder="Share your thoughts on this trail..."
               placeholderTextColor={Colors.textSecondary}
               accessibilityLabel="Public comment"
               multiline
               numberOfLines={3}
               value={publicComment}
-              onChangeText={setPublicComment}
+              onChangeText={changeComment}
             />
             {hike.strava_notes ? (
               <Text style={styles.stravaNotePreview} numberOfLines={2}>
@@ -233,11 +343,11 @@ export default function Ranking() {
   }
 
   return (
-    <Screen>
+    <Screen edges={SCROLL_EDGES}>
       <NavBar />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, bottomPadding]}>
         <View style={styles.header}>
-          <Text style={styles.headerWord}>calibration</Text>
+          <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>compare</Text>
           <Text style={styles.headerPart}>verb • <Text style={styles.subheading}>comparing experiences</Text></Text>
           <Text style={styles.headerDefinition}>Which hike did you enjoy more?</Text>
         </View>
@@ -245,14 +355,13 @@ export default function Ranking() {
         <View style={[styles.pair, isSubmitting && styles.disabled]}>
           <ChoiceCard
             route={hike}
-            distance={distances[hike.id]}
-            highlighted
+            history={history[hike.id]}
             disabled={isSubmitting}
             onPress={() => vote(hike.id, opponent.id)}
           />
           <ChoiceCard
             route={opponent}
-            distance={distances[opponent.id]}
+            history={history[opponent.id]}
             disabled={isSubmitting}
             onPress={() => vote(opponent.id, hike.id)}
           />
@@ -283,18 +392,27 @@ function NavBar() {
   );
 }
 
+function DoneButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.doneButton} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.doneButtonText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 interface ChoiceCardProps {
   route: any;
-  distance?: number;
-  highlighted?: boolean;
+  /** The user's own entry for the trail, for when and how far. */
+  history?: any;
   disabled: boolean;
   onPress: () => void;
 }
 
-function ChoiceCard({ route, distance, highlighted, disabled, onPress }: ChoiceCardProps) {
+function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
+  const distance = history?.distance_meters || route.length_m;
   return (
     <TouchableOpacity
-      style={[styles.choiceCard, highlighted && styles.highlightedCard]}
+      style={styles.choiceCard}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -308,9 +426,12 @@ function ChoiceCard({ route, distance, highlighted, disabled, onPress }: ChoiceC
             <Text style={styles.metricText}>{formatMiles(distance)}</Text>
           </View>
         ) : null}
+        {history?.start_date ? (
+          <Text style={styles.metricText}>Hiked {new Date(history.start_date).toLocaleDateString()}</Text>
+        ) : null}
       </View>
-      <View style={[styles.selectPrompt, highlighted && styles.highlightedPrompt]}>
-        <Text style={[styles.promptText, highlighted && { color: 'white' }]}>This one</Text>
+      <View style={styles.selectPrompt}>
+        <Text style={styles.promptText}>This one</Text>
       </View>
     </TouchableOpacity>
   );
@@ -318,25 +439,23 @@ function ChoiceCard({ route, distance, highlighted, disabled, onPress }: ChoiceC
 
 const styles = StyleSheet.create({
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.background },
-  navBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 4 },
+  navBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingVertical: 4 },
   closeButton: { width: 44, height: 44, justifyContent: 'center' },
   scrollContent: { flexGrow: 1, paddingBottom: 40 },
   disabled: { opacity: 0.5 },
-  header: { paddingHorizontal: 24, marginBottom: 32 },
+  header: { paddingHorizontal: Spacing.screen, marginBottom: Spacing.section },
   headerWord: { fontSize: 40, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
   headerPart: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   subheading: { color: Colors.textSecondary, fontStyle: 'normal', fontWeight: '600' },
   headerDefinition: { fontSize: 15, color: Colors.textSecondary, marginTop: 12, lineHeight: 22, fontWeight: '300' },
-  pair: { flexGrow: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 24, minHeight: 280, maxHeight: 460 },
-  choiceCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  highlightedCard: { borderColor: Colors.primary },
-  highlightedPrompt: { backgroundColor: Colors.primary, borderTopColor: Colors.primary },
+  pair: { flexGrow: 1, flexDirection: 'row', gap: Spacing.gap, paddingHorizontal: Spacing.screen, minHeight: 280, maxHeight: 460 },
+  choiceCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, overflow: 'hidden', backgroundColor: Colors.surface },
   trailName: { fontSize: 18, fontWeight: '800', color: Colors.text, textAlign: 'center', marginBottom: 16 },
   vsOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
   vsBadge: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, justifyContent: 'center', alignItems: 'center' },
   skipButton: { alignSelf: 'center', padding: 16, marginTop: 16 },
-  cardContent: { flex: 1, padding: 16, justifyContent: 'center', alignItems: 'center' },
-  metric: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardContent: { flex: 1, padding: Spacing.card, justifyContent: 'center', alignItems: 'center' },
+  metric: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   metricText: { fontSize: 13, color: Colors.textSecondary, fontWeight: '400' },
   selectPrompt: { 
     paddingVertical: 16, 
@@ -348,39 +467,43 @@ const styles = StyleSheet.create({
   promptText: { fontSize: 11, fontWeight: '800', color: Colors.primary, textTransform: 'uppercase', letterSpacing: 1 },
   vsText: { fontSize: 10, fontWeight: '900', color: Colors.textSecondary },
   skipText: { fontSize: 14, color: Colors.textSecondary, fontWeight: '300', textDecorationLine: 'underline' },
-  emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 },
+  emptyState: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Spacing.screen },
   emptyTitle: { fontSize: 24, fontWeight: '300', color: Colors.text, marginTop: 24, marginBottom: 12 },
-  emptySub: { fontSize: 16, color: Colors.textSecondary, textAlign: 'center', lineHeight: 24, fontWeight: '300', marginBottom: 40 },
-  doneButton: { backgroundColor: Colors.primary, paddingHorizontal: 32, paddingVertical: 16, borderRadius: 0 },
-  doneButtonText: { color: 'white', fontSize: 16, fontWeight: '600' },
-  bucketContainer: { paddingHorizontal: 24, gap: 16 },
+  emptySub: { fontSize: 16, color: Colors.textSecondary, textAlign: 'center', lineHeight: 24, fontWeight: '300', marginBottom: Spacing.section },
+  doneButton: { backgroundColor: Colors.primary, paddingHorizontal: 32, paddingVertical: 16, borderRadius: Radius.control },
+  doneButtonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
+  quietButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: Spacing.gap },
+  quietButtonText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
+  bucketContainer: { paddingHorizontal: Spacing.screen, gap: Spacing.gap },
   bucketCard: { 
     flexDirection: 'row', 
     alignItems: 'center', 
     backgroundColor: Colors.surface, 
     borderWidth: 1, 
     borderColor: Colors.border, 
-    padding: 20, 
+    borderRadius: Radius.card,
+    padding: Spacing.card, 
     gap: 16 
   },
   bucketIcon: { width: 48, alignItems: 'center' },
   bucketTextContainer: { flex: 1 },
   bucketTitle: { fontSize: 20, fontWeight: '800', color: Colors.text, textTransform: 'lowercase' },
   bucketSub: { fontSize: 13, color: Colors.textSecondary, marginTop: 4, fontWeight: '300' },
-  commentContainer: { paddingHorizontal: 24, marginBottom: 24 },
+  commentContainer: { paddingHorizontal: Spacing.screen, marginBottom: 24 },
   commentHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   commentLabel: { fontSize: 12, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 },
   commentInput: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: Radius.control,
     padding: 12,
     color: Colors.text,
     fontSize: 16, // Below 16px, iOS Safari zooms in on focus
     height: 88,
     textAlignVertical: 'top',
   } as any,
-  copyButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  copyButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   copyButtonText: { fontSize: 12, color: Colors.primary, fontWeight: '600' },
   stravaNotePreview: { fontSize: 11, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 6 },
 });

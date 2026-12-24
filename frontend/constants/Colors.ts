@@ -5,6 +5,7 @@ export const Colors = {
   text: '#F5F7F5',       // Alpine Mist (Off-white)
   textSecondary: '#A3B0A3', // Sage Mist
   primary: '#43A047',    // Pine Green
+  onPrimary: '#0B0D0B',  // Text on Pine Green: white is too hard to read there
   secondary: '#8D6E63',  // Earth Brown
   accent: '#E8F5E9',     // Morning Dew (Very pale green/white)
   border: '#2C362C',     // Dark Fern

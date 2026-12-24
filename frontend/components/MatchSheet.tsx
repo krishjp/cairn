@@ -8,10 +8,12 @@ import { usePartRoute } from '../hooks/usePartRoute';
 import { useTrailSearch } from '../hooks/useTrailSearch';
 import { formatMiles } from '../lib/format';
 import { hasParts, onTrail, Part, Suggestion, TrailSummary } from '../lib/sections';
+import { LoadError } from './LoadError';
 import { PartPicker } from './PartPicker';
 import { SearchField } from './People';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
 import { TrailFacts } from './TrailFacts';
+import { Spacing } from '../constants/Layout';
 
 interface Props {
   /** The recorded hike to match, or null while the sheet is closed. */
@@ -26,7 +28,7 @@ export function MatchSheet({ activity, onClose }: Props) {
 
 type Step = 'suggestion' | 'search' | 'list' | 'range';
 
-function Match({ activity, onClose }: { activity: NonNullable<Props['activity']>; onClose: () => void }) {
+function Match({ activity, onClose }: Props & { activity: NonNullable<Props['activity']> }) {
   const suggestion = activity.suggestion ?? null;
   const { acceptSection, matchTo } = useMatchActivity();
   const getPartRoute = usePartRoute();
@@ -104,7 +106,8 @@ function Match({ activity, onClose }: { activity: NonNullable<Props['activity']>
   }
 
   return (
-    <Sheet visible title="promote to trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
+    <Sheet visible title="find the trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
+      {error && <Text style={sheetStyles.error}>{error}</Text>}
       <Text style={sheetStyles.sub}>
         {suggestion ? 'Search for the trail you hiked:' : "This track isn't on a trail we know. Search for the one you hiked:"}
       </Text>
@@ -114,10 +117,8 @@ function Match({ activity, onClose }: { activity: NonNullable<Props['activity']>
           value={search.query}
           onChangeText={search.search}
           isSearching={search.isSearching}
-          autoFocus
         />
       </View>
-      {error && <Text style={sheetStyles.error}>{error}</Text>}
       {search.results.map((result) => (
         <TouchableOpacity
           key={result.id}
@@ -140,6 +141,7 @@ function Match({ activity, onClose }: { activity: NonNullable<Props['activity']>
           <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
         </TouchableOpacity>
       ))}
+      {search.hasError && <LoadError message="Couldn't search trails." onRetry={() => search.search(search.query)} />}
       {search.hasNoResults && <Text style={styles.empty}>No trails found matching "{search.query}"</Text>}
     </Sheet>
   );
@@ -149,7 +151,7 @@ const styles = StyleSheet.create({
   suggestion: { fontSize: 18, lineHeight: 26, color: Colors.textSecondary, fontWeight: '300', marginVertical: 8 },
   strong: { color: Colors.text, fontWeight: '600' },
   // The shared field has the margins of a page
-  search: { marginHorizontal: -24, marginBottom: -8 },
+  search: { marginHorizontal: -Spacing.screen, marginBottom: -8 },
   result: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
   resultText: { flex: 1, minWidth: 0 },
   resultName: { fontSize: 16, color: Colors.text },

@@ -10,7 +10,7 @@ const FILE_TYPES = Platform.OS === 'web' ? '.gpx,application/gpx+xml' : '*/*';
 
 export interface GpxUpload {
   activity: any;
-  /** The trail the track follows, or null if it's in the staging area. */
+  /** The trail the track follows, or null if it needs sorting. */
   route_id: number | null;
   already_logged: boolean;
   /** Set when the track covers only part of a trail. */

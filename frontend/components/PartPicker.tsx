@@ -8,6 +8,8 @@ import { byPopularity, parseMile, Part, pointAt, Range, searchPoints, toMileText
 import { MapCredit } from './MapCredit';
 import { PartMap } from './PartMap';
 import { SheetButton, sheetStyles } from './Sheet';
+import { Radius } from '../constants/Layout';
+import { useFocusBorder } from '../hooks/useFocusBorder';
 
 /** Sections listed before "Show all". */
 const FEW_SECTIONS = 4;
@@ -128,6 +130,7 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
     if (!hasPoints) setPicking(firstMissing(ends));
   };
   const isOffTrail = (which: End) => miles[which].trim() !== '' && ends[which] === null;
+  const [focused, setFocused] = useState<End | null>(null);
 
   return (
     <View>
@@ -183,7 +186,9 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
               <View key={which} style={styles.mile}>
                 <Text style={styles.endLabel}>{which === 'start' ? 'Start mile' : 'End mile'}</Text>
                 <TextInput
-                  style={[styles.mileInput, { outlineStyle: 'none' } as any, isOffTrail(which) && styles.inputInvalid]}
+                  style={[styles.mileInput, { outlineStyle: 'none' } as any, focused === which && styles.endActive, isOffTrail(which) && styles.inputInvalid]}
+                  onFocus={() => setFocused(which)}
+                  onBlur={() => setFocused(null)}
                   value={miles[which]}
                   onChangeText={(text) => typeMile(which, text)}
                   keyboardType="decimal-pad"
@@ -266,11 +271,12 @@ interface PointListProps {
 /** The places along the trail. Typing a number also offers that mile. */
 function PointList({ points, trailLength, other, label, onPick }: PointListProps) {
   const [query, setQuery] = useState('');
+  const { focusStyle, focusProps } = useFocusBorder();
   const mile = parseMile(query, trailLength);
   const matches = searchPoints(points, query);
   return (
     <View>
-      <View style={styles.search}>
+      <View style={[styles.search, focusStyle]}>
         <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
         <TextInput
           style={[styles.searchInput, { outlineStyle: 'none' } as any]}
@@ -279,10 +285,16 @@ function PointList({ points, trailLength, other, label, onPick }: PointListProps
           accessibilityLabel={label === 'start' ? 'Where you started: a place or a mile' : 'Where you ended: a place or a mile'}
           value={query}
           onChangeText={setQuery}
+          {...focusProps}
           autoCapitalize="none"
           autoCorrect={false}
           selectionColor={Colors.primary}
         />
+        {query ? (
+          <TouchableOpacity style={styles.clear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
+            <Ionicons name="close-circle" size={20} color={Colors.textSecondary} />
+          </TouchableOpacity>
+        ) : null}
       </View>
       {mile !== null && <Row title={formatMile(mile)} detail={lengthBetween(mile, other)} onPress={() => onPick(mile)} />}
       <PlaceRows points={matches} other={other} onPick={onPick} />
@@ -337,10 +349,10 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 16, color: Colors.text },
   detail: { fontSize: 13, color: Colors.textSecondary },
   views: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  view: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  view: { flex: 1, minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   viewText: { fontSize: 14, color: Colors.textSecondary },
   viewTextActive: { color: Colors.text, fontWeight: '700' },
-  end: { minHeight: 52, padding: 12, marginBottom: 8, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  end: { minHeight: 52, padding: 12, borderRadius: Radius.control, marginBottom: 8, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   // Leaves room for the map, the length and the button on one screen
   endsBesideEachOther: { flexDirection: 'row', gap: 8 },
   endHalf: { flex: 1, minWidth: 0 },
@@ -352,10 +364,11 @@ const styles = StyleSheet.create({
   hint: { fontSize: 14, color: Colors.textSecondary, lineHeight: 20, marginBottom: 16 },
   miles: { flexDirection: 'row', gap: 12, marginBottom: 16 },
   mile: { flex: 1, minWidth: 0 },
-  mileInput: { height: 48, minWidth: 0, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 16 },
+  mileInput: { height: 48, borderRadius: Radius.control, minWidth: 0, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 16 },
   inputInvalid: { borderColor: Colors.error },
-  search: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, gap: 8, marginTop: 8 },
+  search: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control, gap: 8, marginTop: 8 },
   // 16px keeps iOS Safari from zooming the page when the field is focused.
   searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
+  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
   empty: { textAlign: 'center', color: Colors.textSecondary, fontStyle: 'italic', marginVertical: 20 },
 });

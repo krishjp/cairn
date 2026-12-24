@@ -5,15 +5,24 @@ import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { CairnLogo } from '../components/CairnLogo';
 import { Ionicons } from '@expo/vector-icons';
-import { MAX_CONTENT_WIDTH, Screen } from '../components/Screen';
+import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../components/Screen';
 import { apiRequest } from '../lib/api';
+import { LoadError } from '../components/LoadError';
+import { Radius, Spacing } from '../constants/Layout';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HEADING_SCALE } from '../constants/Layout';
 
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
   const { user, isLoading } = useAuth();
+  const insets = useSafeAreaInsets();
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
   const [isTrendingLoading, setIsTrendingLoading] = useState(true);
+  const [hasTrendingError, setHasTrendingError] = useState(false);
+
+  usePageTitle('The social trail network');
 
   const dismissSplash = () => {
     Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => setShowSplash(false));
@@ -29,10 +38,13 @@ export default function Home() {
   }, []);
 
   const fetchTrending = async () => {
+    setIsTrendingLoading(true);
+    setHasTrendingError(false);
     try {
       setTrendingRoutes(await apiRequest('/ranking/trending', { query: { limit: 3 } }));
     } catch (err) {
       console.error("Failed to fetch trending:", err);
+      setHasTrendingError(true);
     } finally {
       setIsTrendingLoading(false);
     }
@@ -50,7 +62,7 @@ export default function Home() {
 
           <View style={styles.definitionContainer}>
             <View style={styles.wordRow}>
-              <Text style={styles.word}>cairn</Text>
+              <Text style={styles.word} maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
               <Text style={styles.phonetic}>/keərn/</Text>
             </View>
             <Text style={styles.partOfSpeech}>noun</Text>
@@ -66,12 +78,12 @@ export default function Home() {
   return (
     // No fade-in: on a slow phone it can finish before this is on screen, which then stays invisible
     <View style={styles.container}>
-      <Screen>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <Screen edges={SCROLL_EDGES}>
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>
             <CairnLogo size={32} color={Colors.primary} />
-            <TouchableOpacity onPress={() => router.push('/auth/email')} style={{ paddingVertical: 12 }} accessibilityRole="button">
+            <TouchableOpacity onPress={() => router.push('/auth/email')} style={styles.textButton} accessibilityRole="button">
               <Text style={styles.loginText}>Sign In</Text>
             </TouchableOpacity>
           </View>
@@ -79,7 +91,7 @@ export default function Home() {
           {/* Hero Section - Dictionary Style */}
           <View style={styles.heroSection}>
             <View style={styles.heroWordRow}>
-              <Text style={styles.heroWord}>cairn</Text>
+              <Text style={styles.heroWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
             </View>
             <Text style={styles.heroPart}>noun • <Text style={styles.heroSubheading}>The social trail network.</Text></Text>
             <Text style={styles.heroDefinition}>
@@ -99,7 +111,7 @@ export default function Home() {
             </TouchableOpacity>
             {/* Needs no account and no signal, so it must be reachable while sign-in can't finish */}
             {Platform.OS !== 'web' && (
-              <TouchableOpacity onPress={() => router.push('/record')} style={{ paddingVertical: 12 }} accessibilityRole="button">
+              <TouchableOpacity onPress={() => router.push('/record')} style={styles.textButton} accessibilityRole="button">
                 <Text style={styles.loginText}>Record a hike</Text>
               </TouchableOpacity>
             )}
@@ -110,13 +122,15 @@ export default function Home() {
           {/* Preview Section */}
           <View style={styles.previewSection}>
             <View style={styles.previewHeader}>
-              <Text style={styles.previewTitle}>trending</Text>
+              <Text style={styles.previewTitle} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>trending</Text>
               <Text style={styles.previewSub}>noun • <Text style={styles.subheading}>Global Peaks</Text></Text>
             </View>
 
             <View style={styles.previewList}>
               {isTrendingLoading ? (
                 <ActivityIndicator size="small" color={Colors.primary} />
+              ) : hasTrendingError ? (
+                <LoadError message="Couldn't load trending trails. Check your connection." onRetry={fetchTrending} />
               ) : trendingRoutes.length > 0 ? (
                 trendingRoutes.map((route, index) => (
                   <PreviewItem 
@@ -143,7 +157,7 @@ function PreviewItem({ rank, name, rating }: { rank: number; name: string; ratin
     <View style={styles.previewItem}>
       <View style={styles.previewItemInfo}>
         <Text style={styles.rankText}>{rank}.</Text>
-        <Text style={styles.trailName}>{name}</Text>
+        <Text style={styles.trailName} numberOfLines={3}>{name}</Text>
       </View>
       <View style={styles.ratingBadge}>
         <Text style={styles.ratingText}>{rating.toFixed(2)} rating</Text>
@@ -205,11 +219,15 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     letterSpacing: 0.2,
   },
+  textButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   navBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     paddingVertical: 12,
   },
   loginText: {
@@ -221,7 +239,7 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   heroSection: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     paddingTop: 40,
     paddingBottom: 30,
   },
@@ -255,7 +273,7 @@ const styles = StyleSheet.create({
     fontWeight: '300',
   },
   actionContainer: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     marginTop: 20,
     marginBottom: 40,
   },
@@ -263,7 +281,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     flexDirection: 'row',
     height: 64,
-    borderRadius: 0,
+    borderRadius: Radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -278,11 +296,11 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: Colors.border,
-    marginHorizontal: 24,
+    marginHorizontal: Spacing.screen,
     marginBottom: 40,
   },
   previewSection: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
   },
   previewHeader: {
     marginBottom: 24,
@@ -305,7 +323,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   previewList: {
-    gap: 16,
+    gap: Spacing.gap,
   },
   previewItem: {
     flexDirection: 'row',
@@ -313,8 +331,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     backgroundColor: Colors.surface,
-    padding: 20,
-    borderRadius: 0,
+    padding: Spacing.card,
+    borderRadius: Radius.card,
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -339,7 +357,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(67, 160, 71, 0.1)',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 0,
+    borderRadius: Radius.control,
     borderWidth: 1,
     borderColor: 'rgba(67, 160, 71, 0.2)',
   },

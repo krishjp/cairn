@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { mapStyle, nameLayer, NAMES_SOURCE, TILES_SOURCE, TILES_URL, TRAIL_SOURCE, trailLayers } from '../lib/mapStyle';
-import { Bounds, boundsOf, trailFeatures, TrailMapProps, ZOOM_STEP } from '../lib/trailMap';
+import { Bounds, boundsOf, MAP_PADDING, trailFeatures, TrailMapProps, ZOOM_STEP } from '../lib/trailMap';
 import { ZoomButtons } from './ZoomButtons';
 
 /** The map in browsers. TrailMap.tsx is the one for phones. */
@@ -28,7 +28,7 @@ export default function TrailMap(props: TrailMapProps) {
           layers: [...mapStyle.layers, ...trailLayers, nameLayer],
         } as maplibregl.StyleSpecification,
         bounds: boundsOf(line, latest.current.start, latest.current.end),
-        fitBoundsOptions: { padding: 32 },
+        fitBoundsOptions: { padding: MAP_PADDING },
         // PartMap shows the credit in full
         attributionControl: false,
         dragRotate: false,

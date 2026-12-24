@@ -3,6 +3,12 @@ import { ApiError, ApiOptions, apiRequest } from '../lib/api';
 import { storage } from '../lib/storage';
 
 const SESSION_KEY = 'cairn.session';
+/** The app shows nothing until the saved session is checked, so don't wait long for that. */
+const RESTORE_TIMEOUT_MS = 8000;
+
+/** True when `/users/me` says the saved session is no good: expired, revoked or its account deleted. */
+const isSessionGone = (e: unknown) =>
+  e instanceof ApiError && (e.isSessionExpired || (e.status === 404 && e.message === 'User not found'));
 
 interface User {
   id: string;
@@ -63,14 +69,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         saved = JSON.parse((await storage.get(SESSION_KEY)) ?? 'null');
         if (saved?.token) {
-          signIn(toSessionUser(await apiRequest('/users/me', { token: saved.token }), saved.token));
+          const profile = await apiRequest('/users/me', { token: saved.token, timeoutMs: RESTORE_TIMEOUT_MS });
+          signIn(toSessionUser(profile, saved.token));
         }
       } catch (e) {
-        if (saved?.token && !(e instanceof ApiError)) {
-          setUser(saved); // Offline: keep the session and let screens show their own errors.
-        } else {
-          signOut();
-        }
+        if (isSessionGone(e)) signOut();
+        // No signal or a failing server says nothing about the session: keep it and let screens offer a retry.
+        else if (saved?.token) setUser(saved);
+        else console.error('Failed to restore session:', e);
       } finally {
         setIsLoading(false);
       }

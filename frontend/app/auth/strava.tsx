@@ -7,6 +7,8 @@ import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { goBack } from '../../lib/navigation';
+import { Spacing } from '../../constants/Layout';
+import { usePageTitle } from '../../hooks/usePageTitle';
 
 // Browsers often block pop-ups, so on the web the whole page goes to Strava and
 // comes back here. The one-time code proves this tab started the login, so a link
@@ -37,6 +39,7 @@ export default function StravaAuth() {
   // Settings opens this screen with mode=link, to connect Strava to the signed-in account
   const isLinking = useLocalSearchParams<{ mode?: string }>().mode === 'link';
   const [error, setError] = useState<string | null>(null);
+  usePageTitle('Connect Strava');
 
   const started = useRef(false);
 
@@ -109,7 +112,7 @@ export default function StravaAuth() {
     return (
       <View style={styles.container}>
         <Text style={styles.errorText}>Oops! {error}</Text>
-        <TouchableOpacity onPress={startAuth} style={{ padding: 12 }} accessibilityRole="button">
+        <TouchableOpacity onPress={startAuth} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }} accessibilityRole="button">
           <Text style={styles.retryText}>Tap to try again</Text>
         </TouchableOpacity>
       </View>
@@ -131,7 +134,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: Spacing.screen,
   },
   text: {
     color: Colors.text,

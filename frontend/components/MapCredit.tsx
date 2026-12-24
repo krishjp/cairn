@@ -1,6 +1,7 @@
 import React from 'react';
 import { Linking, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Colors } from '../constants/Colors';
+import { Radius } from '../constants/Layout';
 
 /** The credit OpenStreetMap's licence asks for wherever its trails are shown. */
 export function MapCredit() {
@@ -33,6 +34,7 @@ export function TileCredit() {
 const styles = StyleSheet.create({
   credit: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   text: { fontSize: 12, color: Colors.textSecondary },
-  tiles: { position: 'absolute', right: 0, bottom: 0, paddingHorizontal: 4, fontSize: 10, lineHeight: 16, backgroundColor: 'rgba(11,13,11,0.8)' },
+  // Clear of the map's rounded corner
+  tiles: { position: 'absolute', right: 0, bottom: 0, paddingLeft: 4, paddingRight: Radius.card, borderTopLeftRadius: Radius.control, fontSize: 10, lineHeight: 16, backgroundColor: 'rgba(11,13,11,0.8)' },
   link: { textDecorationLine: 'underline' },
 });

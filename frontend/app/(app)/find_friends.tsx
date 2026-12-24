@@ -2,20 +2,28 @@ import React, { useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from '../../components/People';
-import { Screen } from '../../components/Screen';
-import { notify } from '../../lib/dialogs';
+import { SCROLL_EDGES, Screen } from '../../components/Screen';
+import { LoadError } from '../../components/LoadError';
+import { confirm, notify } from '../../lib/dialogs';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Spacing } from '../../constants/Layout';
 
 export default function FindFriendsScreen() {
   const { api } = useAuth();
+  const insets = useSafeAreaInsets();
+  usePageTitle('Find hikers');
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const latestQuery = useRef('');
 
   const handleSearch = async (text: string) => {
     setSearchQuery(text);
     const query = text.trim().replace(/^@/, '');
     latestQuery.current = query;
+    setHasError(false);
     if (query.length < 2) {
       setResults([]);
       setIsSearching(false);
@@ -29,17 +37,25 @@ export default function FindFriendsScreen() {
       if (latestQuery.current === query) setResults(data);
     } catch (e) {
       console.error('Search failed:', e);
+      if (latestQuery.current === query) {
+        setResults([]);
+        setHasError(true);
+      }
     } finally {
       if (latestQuery.current === query) setIsSearching(false);
     }
   };
 
   const toggleFollow = async (person: any) => {
+    const name = person.display_name || person.username || 'this hiker';
+    const warning = `You'll stop following ${name}. If their account is private, you'd have to ask again.`;
+    if (person.follow_status === 'accepted' && !(await confirm(`Unfollow ${name}?`, warning, 'Unfollow'))) return;
     try {
       let status: string | null = null;
       if (person.follow_status) {
-        // The unfollow endpoint also cancels a pending request
-        await api(`/users/unfollow/${person.id}`, { method: 'POST' });
+        // Cancelling must not undo a follow that was approved since the search
+        const pendingOnly = person.follow_status === 'pending';
+        status = (await api(`/users/unfollow/${person.id}`, { method: 'POST', query: { pending_only: pendingOnly } })).status;
       } else {
         status = (await api(`/users/follow/${person.id}`, { method: 'POST' })).status;
       }
@@ -56,7 +72,7 @@ export default function FindFriendsScreen() {
   };
 
   return (
-    <Screen>
+    <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="find hikers" definition="grow your circle" />
       <SearchField
         placeholder="name or @username..."
@@ -65,7 +81,10 @@ export default function FindFriendsScreen() {
         isSearching={isSearching}
         autoFocus
       />
-      <ScrollView contentContainerStyle={peopleStyles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+      >
         {results.length > 0 ? (
           <View style={peopleStyles.card}>
             {results.map((person) => (
@@ -78,7 +97,11 @@ export default function FindFriendsScreen() {
               </PersonRow>
             ))}
           </View>
-        ) : searchQuery.trim().length >= 2 && !isSearching ? (
+        ) : hasError ? (
+          <LoadError message="Couldn't search for hikers." onRetry={() => handleSearch(searchQuery)} />
+        ) : searchQuery.trim().replace(/^@/, '').length < 2 ? (
+          <Text style={peopleStyles.emptyText}>Type at least two letters of a name or @username to find hikers you know.</Text>
+        ) : !isSearching ? (
           <Text style={peopleStyles.emptyText}>No hikers found matching "{searchQuery}"</Text>
         ) : null}
       </ScrollView>

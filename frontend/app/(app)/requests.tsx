@@ -1,32 +1,48 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { matchesPerson, PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from '../../components/People';
-import { Screen } from '../../components/Screen';
+import { SCROLL_EDGES, Screen } from '../../components/Screen';
+import { LoadError } from '../../components/LoadError';
 import { notify } from '../../lib/dialogs';
+import { Spacing } from '../../constants/Layout';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function RequestsScreen() {
   const { api } = useAuth();
+  const insets = useSafeAreaInsets();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  usePageTitle('Requests');
   const [searchQuery, setSearchQuery] = useState('');
   const [incoming, setIncoming] = useState<any[]>([]);
   const [outgoing, setOutgoing] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
 
+  const load = useCallback(() => {
+    return Promise.all([api('/users/requests'), api('/users/friends')])
+      .then(([requests, friends]) => {
+        setIncoming(requests);
+        setOutgoing(friends.sent ?? []);
+        setHasError(false);
+      })
+      .catch(() => setHasError(true))
+      .finally(() => setIsLoading(false));
+  }, [api]);
+
   useFocusEffect(
     useCallback(() => {
-      Promise.all([api('/users/requests'), api('/users/friends')])
-        .then(([requests, friends]) => {
-          setIncoming(requests);
-          setOutgoing(friends.sent ?? []);
-          setHasError(false);
-        })
-        .catch(() => setHasError(true))
-        .finally(() => setIsLoading(false));
-    }, [api])
+      load();
+    }, [load])
   );
+
+  const refresh = () => {
+    setIsRefreshing(true);
+    load().finally(() => setIsRefreshing(false));
+  };
 
   const respond = async (followerId: string, action: 'approve' | 'reject') => {
     try {
@@ -39,7 +55,8 @@ export default function RequestsScreen() {
 
   const cancelOutgoing = async (userId: string) => {
     try {
-      await api(`/users/unfollow/${userId}`, { method: 'POST' });
+      const { status } = await api(`/users/unfollow/${userId}`, { method: 'POST', query: { pending_only: true } });
+      if (status === 'accepted') notify('Already approved', "You're now following them.");
       setOutgoing((prev) => prev.filter((u) => u.id !== userId));
     } catch (e: any) {
       notify("Couldn't cancel request", e.message);
@@ -50,18 +67,22 @@ export default function RequestsScreen() {
   const visibleOutgoing = outgoing.filter((p) => matchesPerson(p, searchQuery));
 
   return (
-    <Screen>
+    <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="requests" definition="pending connections" />
       <SearchField placeholder="search requests..." value={searchQuery} onChangeText={setSearchQuery} />
-      <ScrollView contentContainerStyle={peopleStyles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
+      >
         {isLoading ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
         ) : hasError ? (
-          <Text style={peopleStyles.emptyText}>Couldn't load your requests. Please try again.</Text>
+          <LoadError message="Couldn't load your requests." onRetry={load} />
         ) : (
           <>
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Incoming Requests</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Incoming Requests</Text>
               {visibleIncoming.length === 0 ? (
                 <Text style={peopleStyles.emptyText}>No incoming requests.</Text>
               ) : (
@@ -77,7 +98,7 @@ export default function RequestsScreen() {
             </View>
 
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Outgoing Requests</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Outgoing Requests</Text>
               {visibleOutgoing.length === 0 ? (
                 <Text style={peopleStyles.emptyText}>No outgoing requests.</Text>
               ) : (
@@ -98,6 +119,6 @@ export default function RequestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  section: { marginBottom: 32 },
+  section: { marginBottom: Spacing.section },
   sectionTitle: { fontSize: 12, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 1.5, marginBottom: 12 },
 });

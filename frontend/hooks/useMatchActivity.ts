@@ -14,7 +14,7 @@ export function useMatchActivity() {
         method: 'POST',
         body: range && { start_m: range.start_m, end_m: range.end_m, name: pickedName(range) },
       });
-      router.push(`/ranking?fixed_id=${route_id}`);
+      router.push(`/ranking?fixed_id=${route_id}&logged=1`);
     },
     [api]
   );
@@ -22,7 +22,7 @@ export function useMatchActivity() {
   const matchTo = useCallback(
     async (activityId: string, routeId: number) => {
       await api('/strava/promote', { method: 'POST', query: { activity_id: activityId, route_id: routeId } });
-      router.push(`/ranking?fixed_id=${routeId}`);
+      router.push(`/ranking?fixed_id=${routeId}&logged=1`);
     },
     [api]
   );

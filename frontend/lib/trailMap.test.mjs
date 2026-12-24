@@ -86,3 +86,10 @@ test('only what is chosen is drawn', () => {
   const part = trailFeatures({ line, places: [], start: 2500, end: 500 }).features[1].geometry.coordinates;
   assert.deepEqual(part.map(([lon]) => Math.round(lon * DEGREE)), [500, 1000, 2500]);
 });
+
+test('a paused recording is drawn with a gap where it jumped', () => {
+  const paused = [[...at(0), 0], [...at(1000), 1000], [...at(5000), 1000], [...at(6000), 2000]];
+  const [trail, part] = trailFeatures({ line: paused, places: [], start: 500, end: 1500 }).features;
+  assert.deepEqual(trail.geometry, { type: 'MultiLineString', coordinates: [[at(0), at(1000)], [at(5000), at(6000)]] });
+  assert.deepEqual(part.geometry.coordinates.map((piece) => piece.length), [2, 2]);
+});

@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Linking, Platform } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
@@ -10,7 +12,20 @@ import { Screen } from '../../../components/Screen';
 import { ApiError } from '../../../lib/api';
 import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
+import { hiddenScoresText } from '../../../lib/scores';
 import { byRating, Section, toMileText, TrailSections, TrailSummary } from '../../../lib/sections';
+import { Radius, Spacing } from '../../../constants/Layout';
+import { usePageTitle } from '../../../hooks/usePageTitle';
+import { HEADING_SCALE } from '../../../constants/Layout';
+
+/** Free photos may only be shown with their credit. */
+interface Photo {
+  url: string;
+  credit: string;
+  license: string;
+  /** The photo's own page, with its full licence */
+  source: string;
+}
 
 const formatRating = (rating?: number | null) => (typeof rating === 'number' ? rating.toFixed(2) : '--');
 
@@ -25,6 +40,11 @@ export default function RouteDetailScreen() {
   // Null when the trail has none; 'error' when they couldn't be loaded
   const [sections, setSections] = useState<Section[] | 'error' | null>(null);
   const [logging, setLogging] = useState<TrailSummary | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  usePageTitle(route?.name ?? 'Trail');
+  const insets = useSafeAreaInsets();
+  // Once the photo has scrolled away, the status bar needs a background of its own
+  const [isPastPhoto, setIsPastPhoto] = useState(false);
 
   // Also runs on return from ranking, to show the new score; the page stays up meanwhile
   useFocusEffect(useCallback(() => {
@@ -42,13 +62,13 @@ export default function RouteDetailScreen() {
       .catch((e) => {
         if (!isCurrent) return;
         const isMissing = e instanceof ApiError && [404, 422].includes(e.status);
-        setError(isMissing ? 'Hike not found.' : "Couldn't load this hike. Please try again.");
+        setError(isMissing ? 'Trail not found.' : "Couldn't load this trail. Please try again.");
       })
       .finally(() => isCurrent && setLoading(false));
     return () => {
       isCurrent = false;
     };
-  }, [id, api]));
+  }, [id, api, attempt]));
 
   if (loading) {
     return (
@@ -65,6 +85,18 @@ export default function RouteDetailScreen() {
       <Screen>
         <View style={styles.centered}>
           <Text style={styles.errorText}>{error}</Text>
+          {error !== 'Trail not found.' && (
+            <TouchableOpacity
+              onPress={() => {
+                setLoading(true);
+                setAttempt((n) => n + 1);
+              }}
+              style={[styles.backButton, { marginBottom: 12 }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.backButtonText}>Try again</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity onPress={goBack} style={styles.backButton} accessibilityRole="button">
             <Text style={styles.backButtonText}>Go Back</Text>
           </TouchableOpacity>
@@ -73,49 +105,65 @@ export default function RouteDetailScreen() {
     );
   }
 
-  const images: string[] = route.images ?? [];
+  // Photos saved before credits were have only an address, so they can't be shown
+  const images: Photo[] = (route.images ?? []).filter((photo: any) => photo.credit);
+  const image = images[currentImageIndex % images.length];
   const showImage = (offset: number) =>
     setCurrentImageIndex((prev) => (prev + offset + images.length) % images.length);
   // Older ratings may have been saved with an empty comment
   const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
+  // The photo runs behind the status bar, so what sits on it starts below
+  const headerHeight = (image ? 300 : 88) + insets.top;
+  const controlTop = insets.top + (Platform.OS === 'web' ? 16 : 8);
 
   return (
-    <Screen>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View style={styles.imageHeader}>
-          {images.length > 0 ? (
+    <Screen edges={['left', 'right']}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        onScroll={(event) => setIsPastPhoto(event.nativeEvent.contentOffset.y > headerHeight - 64 - insets.top)}
+        scrollEventThrottle={32}
+      >
+        <View style={{ height: headerHeight, width: '100%' }}>
+          {image && (
             <Image
-              source={{ uri: images[currentImageIndex] }}
+              source={{ uri: image.url }}
               style={styles.headerImage}
               resizeMode="cover"
               accessibilityLabel={`Photo of ${route.name}`}
             />
-          ) : (
-            <View style={[styles.headerImage, styles.placeholderImage]}>
-              <Ionicons name="image-outline" size={48} color={Colors.border} />
-            </View>
+          )}
+          {image && (
+            <LinearGradient
+              colors={['rgba(0,0,0,0.55)', 'transparent']}
+              style={[styles.scrim, { height: insets.top + 80 }]}
+              pointerEvents="none"
+            />
           )}
 
-          <TouchableOpacity style={styles.backCircle} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={24} color="#FFF" />
+          <TouchableOpacity style={[styles.backCircle, { top: controlTop }]} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
+            <Ionicons name="chevron-back" size={24} color={Colors.text} />
           </TouchableOpacity>
 
           {images.length > 1 && (
-            <View style={styles.sliderControls}>
+            <View style={[styles.sliderControls, { top: controlTop }]}>
               <TouchableOpacity onPress={() => showImage(-1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Previous photo">
-                <Ionicons name="chevron-back" size={18} color="#FFF" />
+                <Ionicons name="chevron-back" size={18} color={Colors.text} />
               </TouchableOpacity>
               <Text style={styles.sliderText}>{currentImageIndex + 1} / {images.length}</Text>
               <TouchableOpacity onPress={() => showImage(1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Next photo">
-                <Ionicons name="chevron-forward" size={18} color="#FFF" />
+                <Ionicons name="chevron-forward" size={18} color={Colors.text} />
               </TouchableOpacity>
             </View>
           )}
         </View>
 
         {/* Overlaps the photo by a fixed amount and grows downward for long names */}
-        <View style={styles.titleBox}>
-          <Text style={[styles.routeName, route.name.length > 24 && styles.routeNameLong]} accessibilityRole="header">
+        <View style={[styles.titleBox, !image && styles.titleBoxPlain]}>
+          <Text
+            style={[styles.routeName, route.name.length > 24 && styles.routeNameLong]}
+            accessibilityRole="header"
+            maxFontSizeMultiplier={HEADING_SCALE}
+          >
             {route.name}
           </Text>
           <Text style={styles.titleSub}>
@@ -139,9 +187,17 @@ export default function RouteDetailScreen() {
           )}
         </View>
 
-        <View style={styles.content}>
+        {image && (
+          <TouchableOpacity style={styles.photoCredit} onPress={() => Linking.openURL(image.source)} accessibilityRole="link">
+            <Text style={styles.photoCreditText}>
+              Photo: {image.credit}, {image.license}, via Wikimedia Commons
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.screen }]}>
           <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
-            <Ionicons name="checkmark" size={20} color="white" />
+            <Ionicons name="checkmark" size={20} color={Colors.onPrimary} />
             <Text style={styles.logButtonText}>I hiked this</Text>
           </TouchableOpacity>
 
@@ -159,11 +215,21 @@ export default function RouteDetailScreen() {
           </View>
 
           {!route.show_scores && (
-            <Text style={styles.hiddenScores}>Scores stay hidden until you rank at least 5 hikes.</Text>
+            <Text style={styles.hiddenScores}>{hiddenScoresText(route.hikes_until_scores)}</Text>
+          )}
+
+          {route.is_ranked && (
+            <TouchableOpacity
+              style={styles.changeRating}
+              onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.changeRatingText}>Change my rating or review</Text>
+            </TouchableOpacity>
           )}
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>About this hike</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header">About this hike</Text>
             <Text style={styles.descriptionText}>
               {route.description || 'No description available yet for this trail.'}
             </Text>
@@ -171,7 +237,7 @@ export default function RouteDetailScreen() {
 
           {sections && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Sections</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Sections</Text>
               {sections === 'error' ? (
                 <Text style={styles.descriptionText}>Couldn't load the sections of this trail.</Text>
               ) : (
@@ -204,8 +270,8 @@ export default function RouteDetailScreen() {
 
           <View style={styles.section}>
             <View style={styles.reviewHeader}>
-              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Reviews</Text>
-              <View style={styles.toggleContainer}>
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]} accessibilityRole="header">Reviews</Text>
+              <View style={styles.toggleContainer} accessibilityRole="tablist">
                 {(['friends', 'global'] as const).map((mode) => (
                   <TouchableOpacity
                     key={mode}
@@ -226,8 +292,8 @@ export default function RouteDetailScreen() {
               reviews.map((review: any, index: number) => (
                 <View key={index} style={styles.reviewCard}>
                   <View style={styles.reviewUserRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.reviewUser}>{review.user}</Text>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
                       <Text style={styles.reviewDate}>{new Date(review.date).toLocaleDateString()}</Text>
                     </View>
                     {typeof review.rating === 'number' && (
@@ -248,6 +314,7 @@ export default function RouteDetailScreen() {
           <MapCredit />
         </View>
       </ScrollView>
+      {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}
       <LogHikeSheet trail={logging} onClose={() => setLogging(null)} />
     </Screen>
   );
@@ -258,16 +325,17 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    padding: Spacing.screen,
   },
   backButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 12,
+    borderRadius: Radius.control,
     backgroundColor: Colors.primary,
   },
   backCircle: {
     position: 'absolute',
-    top: 16,
     left: 16,
     width: 44,
     height: 44,
@@ -278,12 +346,11 @@ const styles = StyleSheet.create({
   },
   sliderControls: {
     position: 'absolute',
-    top: 16,
     right: 16,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 4,
+    borderRadius: Radius.control,
   },
   sliderBtn: {
     width: 44,
@@ -292,18 +359,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sliderText: {
-    color: '#FFF',
+    color: Colors.text,
     fontSize: 12,
     fontWeight: '700',
   },
   titleBox: {
     marginTop: -64,
-    marginHorizontal: 24,
+    marginHorizontal: Spacing.screen,
     backgroundColor: Colors.cardBackground,
-    padding: 20,
-    borderRadius: 2, // Minimalist dictionary feel
+    padding: Spacing.card,
+    borderRadius: Radius.card,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  titleBoxPlain: {
+    marginTop: 0,
   },
   routeName: {
     color: Colors.text,
@@ -348,7 +418,7 @@ const styles = StyleSheet.create({
   sectionLink: {
     flex: 1,
     minWidth: 0,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   sectionName: {
@@ -361,7 +431,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   sectionLog: {
-    minHeight: 40,
+    minHeight: 44,
+    borderRadius: Radius.control,
     justifyContent: 'center',
     paddingHorizontal: 12,
     borderWidth: 1,
@@ -374,8 +445,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   content: {
-    padding: 24,
-    paddingTop: 32,
+    padding: Spacing.screen,
+    paddingTop: Spacing.section,
   },
   logButton: {
     flexDirection: 'row',
@@ -384,10 +455,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.primary,
-    marginBottom: 32,
+    borderRadius: Radius.control,
+    marginBottom: Spacing.section,
   },
   logButtonText: {
-    color: 'white',
+    color: Colors.onPrimary,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -396,10 +468,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: -16,
-    marginBottom: 32,
+    marginBottom: Spacing.section,
   },
   toggleBtn: {
-    minHeight: 40,
+    minHeight: 44,
+    borderRadius: Radius.control,
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
@@ -409,26 +482,41 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   backButtonText: {
-    color: '#FFF',
+    color: Colors.onPrimary,
     fontWeight: 'bold',
-  },
-  imageHeader: {
-    height: 300,
-    width: '100%',
   },
   headerImage: {
     width: '100%',
     height: '100%',
   },
-  placeholderImage: {
-    backgroundColor: Colors.cardBackground,
-    justifyContent: 'center',
-    alignItems: 'center',
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
+  statusBacking: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: Colors.background,
+  },
+  photoCredit: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.screen,
+  },
+  photoCreditText: {
+    color: Colors.textSecondary,
+    fontSize: 11,
+  },
+  changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginBottom: Spacing.gap },
+  changeRatingText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
   ratingGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 32,
+    marginBottom: Spacing.section,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
     paddingBottom: 24,
@@ -451,7 +539,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   section: {
-    marginBottom: 32,
+    marginBottom: Spacing.section,
   },
   sectionTitle: {
     fontSize: 16,
@@ -476,8 +564,8 @@ const styles = StyleSheet.create({
   toggleContainer: {
     flexDirection: 'row',
     backgroundColor: Colors.surface,
-    borderRadius: 2, // Sharp
-    padding: 2,
+    borderRadius: Radius.card,
+    padding: 3,
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -494,10 +582,10 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   reviewCard: {
-    padding: 16,
+    padding: Spacing.card,
     backgroundColor: Colors.cardBackground,
-    borderRadius: 2, // Sharp
-    marginBottom: 16,
+    borderRadius: Radius.card,
+    marginBottom: Spacing.gap,
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -523,7 +611,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.primary,
-    borderRadius: 2,
+    borderRadius: Radius.control,
     alignSelf: 'flex-start',
   },
   reviewRatingText: {

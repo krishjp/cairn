@@ -3,13 +3,19 @@ import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/Colors';
-import { notify } from '../lib/dialogs';
+import { confirm, notify } from '../lib/dialogs';
+import { LoadError } from './LoadError';
 import { matchesPerson, PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from './People';
-import { Screen } from './Screen';
+import { SCROLL_EDGES, Screen } from './Screen';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Spacing } from '../constants/Layout';
 
 const COPY = {
-  followers: { definition: 'hikers tracking you', empty: 'No one is following you yet.', action: 'Remove' },
-  following: { definition: 'hikers you track', empty: "You aren't following anyone yet.", action: 'Unfollow' },
+  followers: { definition: 'hikers tracking you', empty: 'No one is following you yet.', action: 'Remove',
+    warning: (name: string) => `${name} will no longer follow you, and would have to follow you again.` },
+  following: { definition: 'hikers you track', empty: "You aren't following anyone yet.", action: 'Unfollow',
+    warning: (name: string) => `You'll stop following ${name}. If their account is private, you'd have to ask again.` },
 };
 
 export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
@@ -19,20 +25,25 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const copy = COPY[kind];
+  const insets = useSafeAreaInsets();
+  usePageTitle(kind === 'followers' ? 'Followers' : 'Following');
 
-  useFocusEffect(
-    useCallback(() => {
-      api('/users/friends')
-        .then((data) => {
-          setPeople(data[kind] ?? []);
-          setHasError(false);
-        })
-        .catch(() => setHasError(true))
-        .finally(() => setIsLoading(false));
-    }, [api, kind])
-  );
+  const load = useCallback(() => {
+    api('/users/friends')
+      .then((data) => {
+        setPeople(data[kind] ?? []);
+        setHasError(false);
+      })
+      .catch(() => setHasError(true))
+      .finally(() => setIsLoading(false));
+  }, [api, kind]);
 
-  const handleRemove = async (userId: string) => {
+  useFocusEffect(load);
+
+  const handleRemove = async (person: any) => {
+    const name = person.display_name || person.username || 'This hiker';
+    if (!(await confirm(`${copy.action} ${name}?`, copy.warning(name), copy.action))) return;
+    const userId = person.id;
     try {
       if (kind === 'followers') await api(`/users/followers/${userId}`, { method: 'DELETE' });
       else await api(`/users/unfollow/${userId}`, { method: 'POST' });
@@ -45,21 +56,24 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
   const visible = people.filter((p) => matchesPerson(p, searchQuery));
 
   return (
-    <Screen>
+    <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word={kind} definition={copy.definition} />
       <SearchField placeholder={`search ${kind}...`} value={searchQuery} onChangeText={setSearchQuery} />
-      <ScrollView contentContainerStyle={peopleStyles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+      >
         {isLoading ? (
           <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+        ) : hasError && people.length === 0 ? (
+          <LoadError message="Couldn't load this list." onRetry={load} />
         ) : visible.length === 0 ? (
-          <Text style={peopleStyles.emptyText}>
-            {hasError ? "Couldn't load this list. Please try again." : searchQuery ? 'No hikers match your search.' : copy.empty}
-          </Text>
+          <Text style={peopleStyles.emptyText}>{searchQuery ? 'No hikers match your search.' : copy.empty}</Text>
         ) : (
           <View style={peopleStyles.card}>
             {visible.map((person) => (
               <PersonRow key={person.id} name={person.display_name} username={person.username}>
-                <SmallButton label={copy.action} onPress={() => handleRemove(person.id)} />
+                <SmallButton label={copy.action} onPress={() => handleRemove(person)} />
               </PersonRow>
             ))}
           </View>

@@ -13,11 +13,13 @@ export function useTrailSearch() {
   const [results, setResults] = useState<TrailResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasNoResults, setHasNoResults] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const latestQuery = useRef('');
 
   const search = async (text: string) => {
     setQuery(text);
     setHasNoResults(false);
+    setHasError(false);
     const q = text.trim();
     latestQuery.current = q;
     if (q.length < MIN_QUERY_LENGTH) {
@@ -34,11 +36,14 @@ export function useTrailSearch() {
       setHasNoResults(data.length === 0);
     } catch (err) {
       console.error('Trail search failed:', err);
-      if (latestQuery.current === q) setResults([]);
+      if (latestQuery.current === q) {
+        setResults([]);
+        setHasError(true);
+      }
     } finally {
       if (latestQuery.current === q) setIsSearching(false);
     }
   };
 
-  return { query, results, isSearching, hasNoResults, search, clear: () => search('') };
+  return { query, results, isSearching, hasNoResults, hasError, search, clear: () => search('') };
 }
