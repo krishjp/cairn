@@ -28,7 +28,7 @@ export const PRESETS: Record<PresetId, Preset> = {
   detailed: {
     id: 'detailed',
     name: 'Detailed',
-    summary: 'Best accuracy, a point every 5 m. The reference track.',
+    summary: 'Follows every turn, with a point every 5 m.',
     options: () => ({
       accuracy: ACCURACY_BEST,
       timeInterval: 1000,
@@ -39,7 +39,7 @@ export const PRESETS: Record<PresetId, Preset> = {
   balanced: {
     id: 'balanced',
     name: 'Balanced',
-    summary: '10 m accuracy, a point every 10 m, delivered once a minute.',
+    summary: 'For most hikes. A point every 10 m.',
     options: () => ({
       accuracy: ACCURACY_10M,
       timeInterval: 5000,
@@ -51,7 +51,7 @@ export const PRESETS: Record<PresetId, Preset> = {
   saver: {
     id: 'saver',
     name: 'Saver',
-    summary: 'Coarser track, delivered every 5 minutes. May miss turns.',
+    summary: 'A rougher line, a point every 25 m. May miss turns.',
     options: (os) => ({
       // iOS ignores timeInterval, so asking for less accuracy is the only way to ease off the GPS.
       // On Android the same accuracy level can mean no fixes away from Wi-Fi and cell towers, so

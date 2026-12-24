@@ -12,6 +12,8 @@ export type Point = {
   lon: number;
   ele: number | null;
   acc: number | null;
+  /** Which stretch of the track it belongs to. Left out: the recording's current one. */
+  segment?: number;
 };
 
 export type StoredPoint = Point & { segment: number };
@@ -25,7 +27,7 @@ export type BatterySample = {
   lowPower: boolean | null;
   /** 'active' means the app was on screen. */
   appState: string;
-  event: 'start' | 'sample' | 'resume' | 'stop';
+  event: 'start' | 'sample' | 'pause' | 'resume' | 'stop';
 };
 
 export type Session = {
@@ -41,10 +43,30 @@ export type Session = {
   startPct: number | null;
   endPct: number | null;
   lastError: string | null;
+  /** The latest stretch in which the app was closed, so nothing was recorded. */
+  gapFrom: number | null;
+  gapTo: number | null;
+  /** When the hike was added to an account, whose, and the trail it matched (null: needs sorting). */
+  addedAt: number | null;
+  addedBy: string | null;
+  routeId: number | null;
+  /** When the hiker paused; null while not paused. */
+  pausedAt: number | null;
+  /** The part of the track that counts as the hike. Points outside it are kept, not used. */
+  trimFrom: number | null;
+  trimTo: number | null;
+  /** 1 once the hiker has answered the question about driving. */
+  driveAnswered: number | null;
 };
 
 export type SessionSummary = Session & { points: number; lastPointAt: number | null };
 
+/** Columns added since the first release, in order. */
+const ADDED_COLUMNS = ['gapFrom INTEGER', 'gapTo INTEGER', 'addedAt INTEGER', 'addedBy TEXT', 'routeId INTEGER',
+  'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER'];
+export const DB_VERSION = 2;
+
+// SCHEMA is the first release's and stays as it was: later columns are added by upgrade().
 // synchronous=FULL: with WAL, NORMAL can lose recent commits if the phone dies, which is a likely
 // way for a hike to end. Writes are batched, so there are few commits to pay for.
 const SCHEMA = `
@@ -104,6 +126,20 @@ export class Store {
   constructor(db: Db) {
     this.db = db;
     db.execSync(SCHEMA);
+    this.upgrade();
+  }
+
+  /** Bring a database from an earlier release up to date without touching its recordings. */
+  private upgrade() {
+    const [{ user_version }] = this.db.getAllSync<{ user_version: number }>('PRAGMA user_version', []);
+    if (user_version >= DB_VERSION) return;
+    this.db.withTransactionSync(() => {
+      const existing = this.db.getAllSync<{ name: string }>('PRAGMA table_info(sessions)', []).map((c) => c.name);
+      for (const column of ADDED_COLUMNS) {
+        if (!existing.includes(column.split(' ')[0])) this.db.execSync(`ALTER TABLE sessions ADD COLUMN ${column}`);
+      }
+      this.db.execSync(`PRAGMA user_version = ${DB_VERSION}`);
+    });
   }
 
   start(preset: string, setup: object, startPct: number | null, now: number): number {
@@ -128,8 +164,8 @@ export class Store {
         // Android can deliver the same fix twice, hence OR IGNORE on (sessionId, t).
         this.db.runSync(
           `INSERT OR IGNORE INTO points (sessionId, t, segment, lat, lon, ele, acc)
-           SELECT id, ?, segment, ?, ?, ?, ? FROM sessions WHERE id = ?`,
-          [p.t, p.lat, p.lon, p.ele, p.acc, sessionId]
+           SELECT id, ?, COALESCE(?, segment), ?, ?, ?, ? FROM sessions WHERE id = ?`,
+          [p.t, p.segment ?? null, p.lat, p.lon, p.ele, p.acc, sessionId]
         );
       }
       this.db.runSync('UPDATE sessions SET wakeups = wakeups + ? WHERE id = ?', [wakeups, sessionId]);
@@ -152,6 +188,28 @@ export class Store {
 
   setError(sessionId: number, message: string) {
     this.db.runSync('UPDATE sessions SET lastError = ? WHERE id = ?', [message, sessionId]);
+  }
+
+  /** Saved at once, so a paused hike is still paused after a restart. */
+  setPaused(sessionId: number, at: number | null) {
+    this.db.runSync('UPDATE sessions SET pausedAt = ? WHERE id = ?', [at, sessionId]);
+  }
+
+  /** Keep only this stretch of the track. Two nulls bring back all of it. Nothing is deleted. */
+  setTrim(sessionId: number, from: number | null, to: number | null) {
+    this.db.runSync('UPDATE sessions SET trimFrom = ?, trimTo = ?, driveAnswered = 1 WHERE id = ?', [from, to, sessionId]);
+  }
+
+  answerDrive(sessionId: number) {
+    this.db.runSync('UPDATE sessions SET driveAnswered = 1 WHERE id = ?', [sessionId]);
+  }
+
+  noteGap(sessionId: number, from: number, to: number) {
+    this.db.runSync('UPDATE sessions SET gapFrom = ?, gapTo = ? WHERE id = ?', [from, to, sessionId]);
+  }
+
+  markAdded(sessionId: number, userId: string, routeId: number | null, now: number) {
+    this.db.runSync('UPDATE sessions SET addedAt = ?, addedBy = ?, routeId = ? WHERE id = ?', [now, userId, routeId, sessionId]);
   }
 
   finish(sessionId: number, now: number) {

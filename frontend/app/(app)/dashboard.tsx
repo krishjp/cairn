@@ -9,6 +9,7 @@ import { CairnLogo } from '../../components/CairnLogo';
 import { LoadError } from '../../components/LoadError';
 import { LogHikeSheet } from '../../components/LogHikeSheet';
 import { MatchSheet } from '../../components/MatchSheet';
+import { RecordingBanner } from '../../components/RecordingBanner';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../components/Screen';
 import { StravaLogo } from '../../components/StravaLogo';
 import { TrailFacts } from '../../components/TrailFacts';
@@ -234,6 +235,7 @@ export default function Dashboard() {
           </View>
         </View>
 
+        <RecordingBanner />
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}

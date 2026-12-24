@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../components/Screen';
 import { apiRequest } from '../lib/api';
 import { LoadError } from '../components/LoadError';
+import { RecordingBanner } from '../components/RecordingBanner';
 import { Radius, Spacing } from '../constants/Layout';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -79,6 +80,7 @@ export default function Home() {
     // No fade-in: on a slow phone it can finish before this is on screen, which then stays invisible
     <View style={styles.container}>
       <Screen edges={SCROLL_EDGES}>
+        <RecordingBanner />
         <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>

@@ -1,0 +1,41 @@
+import { File, Paths } from 'expo-file-system';
+import type { ApiOptions } from '../api';
+import { keptPoints, trackMeters, uploadGpx } from './export';
+import { getStore } from './task';
+
+type Api = <T = any>(path: string, options?: Omit<ApiOptions, 'token'>) => Promise<T>;
+
+export interface Added {
+  /** The trail the track follows, or null if it needs sorting. */
+  routeId: number | null;
+  trailName: string | null;
+  alreadyLogged: boolean;
+}
+
+/**
+ * Add a finished recording to the signed-in user's hikes. The recording stays on the phone.
+ * Trying again is safe: the server recognises a track it already has.
+ */
+export async function addToHikes(sessionId: number, userId: string, api: Api): Promise<Added> {
+  const store = getStore();
+  const session = store.get(sessionId);
+  if (!session || session.endedAt === null) throw new Error('This recording is not finished.');
+  const points = keptPoints(store.points(sessionId), session);
+  if (trackMeters(points) === 0) throw new Error('This recording is too short to add: it has no distance.');
+
+  const date = new Date(session.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const file = new File(Paths.cache, `cairn-hike-${session.id}.gpx`);
+  file.create({ overwrite: true });
+  file.write(uploadGpx(`Hike on ${date}`, points));
+
+  const body = new FormData();
+  // React Native uploads a file from its uri.
+  body.append('file', { uri: file.uri, name: file.name, type: 'application/gpx+xml' } as any);
+  const result = await api('/activities/gpx', { method: 'POST', body });
+  const routeId: number | null = result.route_id ?? null;
+  store.markAdded(sessionId, userId, routeId, Date.now());
+
+  // Only for the message, so not worth failing over
+  const trail = routeId === null ? null : await api(`/ranking/route/${routeId}`).catch(() => null);
+  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged };
+}
