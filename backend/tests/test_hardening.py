@@ -1,10 +1,25 @@
 """Limits on what people can send, and what the server gives away."""
 
-import pytest
-from sqlmodel import Session, text
+from datetime import timedelta
 
+import pytest
+from sqlmodel import Session, select, text
+
+from app.api.deps import get_current_user
+from app.core.security import create_access_token
+from app.main import app
+from app.models.models import User
 from app.services.gpx import GpxError, parse_gpx
 from app.services.trail_line import TrailLine
+
+API = "/api/v1"
+
+
+def person(session, name="hard", **fields) -> User:
+    user = User(display_name=name, username=f"hard_{name}", **fields)
+    session.add(user)
+    session.flush()
+    return user
 
 
 def gpx(points) -> bytes:
@@ -32,9 +47,26 @@ def test_trail_line_stays_small_for_huge_jumps():
     assert len(line.points) == len(line.at)
 
 
+def test_expired_token_is_401(client, session):
+    me = person(session)
+    app.dependency_overrides.pop(get_current_user)
+    token = create_access_token(me.id, expires_delta=timedelta(minutes=-1))
+
+    res = client.get(f"{API}/users/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert res.status_code == 401
+
+
 def test_indexes_by_user(session: Session):
     names = session.exec(
         text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
     ).all()
 
     assert {"ix_activities_user_id", "ix_comparisons_user_id"} <= {n for (n,) in names}
+
+
+def test_tokens_are_not_part_of_the_profile(client, session):
+    person(session)
+
+    assert "token_version" not in client.get(f"{API}/users/me").json()
+    assert session.exec(select(User.token_version)).first() == 0

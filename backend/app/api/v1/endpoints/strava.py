@@ -187,7 +187,7 @@ async def callback(
         session.commit()
 
         # Generate JWT token
-        access_token = create_access_token(subject=user.id)
+        access_token = create_access_token(subject=user.id, version=user.token_version)
 
         # Redirect back to the app/web using the provided state as target
         separator = "&" if "?" in state else "?"

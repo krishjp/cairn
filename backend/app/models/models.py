@@ -52,6 +52,8 @@ class User(SQLModel, table=True):
     )
     is_private: bool = Field(default=False)
     is_admin: bool = Field(default=False)
+    # Sign-in tokens carry this, so raising it signs out every device
+    token_version: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
     # Relationships
     strava_account: Optional["StravaAccount"] = Relationship(

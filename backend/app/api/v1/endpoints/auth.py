@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, select, update
 from app.core.client_ip import client_ip
 from app.core.db import get_session
 from app.models.models import AuthIdentity, User
@@ -17,7 +17,7 @@ from app.core.security import (
     create_purpose_token,
     read_purpose_token,
 )
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user, get_current_user
 from app.services import email_login
 from app.services.accounts import (
     EMAIL_PROVIDER,
@@ -72,7 +72,7 @@ class EmailSignup(BaseModel):
 def _signed_in(user: User, session: Session) -> dict:
     return {
         "status": "signed_in",
-        "token": create_access_token(subject=str(user.id)),
+        "token": create_access_token(subject=str(user.id), version=user.token_version),
         "user": own_profile(user, session),
     }
 
@@ -215,9 +215,23 @@ async def mock_login(
         session.commit()
         session.refresh(user)
 
-    access_token = create_access_token(subject=str(user.id))
+    access_token = create_access_token(subject=str(user.id), version=user.token_version)
     return {
         "status": "success",
         "token": access_token,
         "user": own_profile(user, session),
     }
+
+
+@router.post("/sign-out-everywhere", status_code=204)
+def sign_out_everywhere(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Retire every sign-in token issued so far, including the one used here."""
+    session.exec(
+        update(User)
+        .where(User.id == current_user.id)
+        .values(token_version=User.token_version + 1)
+    )
+    session.commit()

@@ -91,6 +91,15 @@ def test_gap_is_left_out_of_the_suggested_part(client, session, trail):
     assert body["suggestion"]["end_m"] == pytest.approx(1217, abs=40)
 
 
+def test_export_splits_at_gaps(client, session, trail):
+    upload(client, gpx(walk(0, 4), walk(36, 40)))
+
+    track = client.get(f"{API}/users/me/export").json()["hikes"][0]["track"]
+
+    assert track["type"] == "MultiLineString"
+    assert [len(line) for line in track["coordinates"]] == [2, 2]
+
+
 def test_track_with_gaps_is_not_published(client, session, trail):
     activity_id = upload(client, gpx(walk(0, 4), walk(36, 40)))["activity"]["id"]
 

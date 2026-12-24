@@ -15,6 +15,13 @@ reusable_oauth2 = OAuth2PasswordBearer(
 )
 
 
+def _session_over() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+    )
+
+
 def get_current_user(
     session: Session = Depends(get_session), token: str = Depends(reusable_oauth2)
 ) -> User:
@@ -28,6 +35,8 @@ def get_current_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Could not validate credentials",
             )
+    except jwt.ExpiredSignatureError:
+        raise _session_over()
     except (jwt.JWTError, ValidationError):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -35,8 +44,9 @@ def get_current_user(
         )
 
     user = session.get(User, uuid.UUID(token_data_sub))
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    # Gone, or signed out everywhere since the token was issued
+    if not user or payload.get("ver", 0) != user.token_version:
+        raise _session_over()
     return user
 
 

@@ -1,4 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from sqlmodel import Session, select
 from typing import List, Optional
 import uuid
@@ -7,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from app.core.db import get_session
 from app.models.models import User, Follow
 from app.api.deps import get_current_user
+from app.services.account_data import delete_account, export_account
 from app.services.accounts import own_profile
 
 router = APIRouter()
@@ -67,6 +72,41 @@ async def update_my_profile(
     session.commit()
     session.refresh(current_user)
     return own_profile(current_user, session)
+
+
+async def _read_body(request: Request) -> bytes:
+    return await request.body()
+
+
+@router.delete("/me", status_code=204)
+def delete_my_account(
+    body: bytes = Depends(_read_body),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Delete the account and everything in it. Trails and sections stay."""
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict) or data.get("confirm") != "DELETE":
+        raise HTTPException(
+            status_code=400,
+            detail='To delete your account, send {"confirm": "DELETE"}.',
+        )
+    delete_account(current_user, session)
+
+
+@router.get("/me/export")
+def export_my_data(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Everything this person gave Cairn, as a file."""
+    return JSONResponse(
+        jsonable_encoder(export_account(current_user, session)),
+        headers={"Content-Disposition": 'attachment; filename="cairn-export.json"'},
+    )
 
 
 @router.get("/search", response_model=List[dict])

@@ -37,4 +37,5 @@ def own_profile(user: User, session: Session) -> dict:
     strava = session.exec(
         select(StravaAccount.strava_id).where(StravaAccount.user_id == user.id)
     ).first()
-    return {**user.model_dump(), "email": email, "strava_linked": strava is not None}
+    profile = user.model_dump(exclude={"token_version"})
+    return {**profile, "email": email, "strava_linked": strava is not None}
