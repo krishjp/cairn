@@ -1,0 +1,45 @@
+# Added to docker-compose.prod.yml to try production on your own machine: a mailbox at
+# http://localhost:8025 catches every email. Never use it on a server.
+services:
+  # The backend sends only over a verified connection, so the mailbox needs a certificate
+  certificate:
+    image: cairn-prod-backend
+    build: ./backend
+    user: root
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        test -f /certs/mail.crt || openssl req -x509 -newkey rsa:2048 -nodes -days 3650
+        -subj /CN=mail -addext subjectAltName=DNS:mail
+        -keyout /certs/mail.key -out /certs/mail.crt
+    volumes:
+      - mail_certificate:/certs
+
+  mail:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_TLS_CERT: /certs/mail.crt
+      MP_SMTP_TLS_KEY: /certs/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+    volumes:
+      - mail_certificate:/certs:ro
+    depends_on:
+      certificate:
+        condition: service_completed_successfully
+
+  backend:
+    environment:
+      SMTP_HOST: mail
+      SMTP_PORT: 1025
+      SMTP_USERNAME: ""
+      SSL_CERT_FILE: /certs/mail.crt
+    volumes:
+      - mail_certificate:/certs:ro
+    depends_on:
+      mail:
+        condition: service_started
+
+volumes:
+  mail_certificate:

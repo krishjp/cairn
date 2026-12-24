@@ -13,9 +13,9 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
 
 ## Not Done Yet
-- **Hosting**: it has only run on a developer's machine. `docker-compose.yml` is for development: it reloads on changes and mounts the source folder.
+- **Hosting**: it has only run on a developer's machine. The [production setup](DEVELOPMENT.md#production) has been rehearsed there, except for the Cloudflare Tunnel and a real mail server.
 - **Email**: no provider is set up, so sign-in codes go to the backend log.
-- **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine.
+- **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine. Restoring has been tested.
 - **Strava tokens** are stored unencrypted.
 - **Battery**: no measurements yet. See [BATTERY_TEST.md](BATTERY_TEST.md).
 - **Not tested**: a real phone, Android on screen, and real Strava. See the results in [USER_FLOWS.md](USER_FLOWS.md).

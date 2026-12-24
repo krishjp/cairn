@@ -109,6 +109,50 @@ A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `
 
 ---
 
+## Production
+`docker-compose.prod.yml` runs the database, the backend, the website and, when asked, a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/). It has its own containers and data, so it can run beside the development setup. Only the tunnel lets visitors in: no port is open to the network.
+
+### Rehearse on your own machine
+```bash
+cp .env.production.example .env.production
+```
+In `.env.production`, switch to the second `COMPOSE_FILE` line, set `SITE_URL=http://localhost:8080`, and fill in `POSTGRES_PASSWORD` and `SECRET_KEY` with the commands shown there. Then:
+```bash
+docker compose --env-file .env.production up -d --build
+```
+The first build takes several minutes. The site is at http://localhost:8080, and every email it sends lands at http://localhost:8025. Everything else behaves as in production.
+
+A new database has no trails. Add some with either of:
+```bash
+docker compose --env-file .env.production exec backend python -m app.seed_osm --sample
+docker compose --env-file .env.production exec backend python -m app.seed_osm --park yosemite
+```
+`seed_demo` and the `wipe_` tools refuse to run in production.
+
+To stop it, use `docker compose --env-file .env.production down`. That keeps the data; adding `-v` deletes it.
+
+### On a server
+1. Keep the first `COMPOSE_FILE` line, set `SITE_URL` to the site's `https://` address, and fill in the `SMTP_*` values.
+2. In Cloudflare, create a tunnel, point its public hostname at `http://web:8080`, and put its token in `TUNNEL_TOKEN`.
+3. Start it with `docker compose --env-file .env.production --profile tunnel up -d --build`.
+
+Run the same command to update, after a backup. The database is brought up to date before the new backend starts. The site is briefly unavailable.
+
+Building the website is the heaviest step. On a server with little memory, build the images elsewhere, for the same kind of processor.
+
+### Backups
+The backup scripts work on production when told to:
+```bash
+CAIRN_ENV_FILE=.env.production scripts/backup.sh
+CAIRN_ENV_FILE=.env.production scripts/restore.sh ~/cairn-backups/cairn-backup-<time>.dump
+```
+Nothing runs them for you yet, and they save to the same machine. Schedule them with `cron` and copy the files elsewhere.
+
+### The phone app
+It needs the site's address when it is built: set `EXPO_PUBLIC_API_URL` to `SITE_URL`. The website doesn't, since it calls the address it was loaded from.
+
+---
+
 ## Useful Developer CLI Tools
 
 ### Wipe Rankings
@@ -137,10 +181,10 @@ To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL.
 
 A code lasts 5 minutes and works only in the browser or app that asked for it. A link lasts 15. After 10 wrong codes in a day, an address can sign in only with the link. The limits are at the top of `services/email_login.py`.
 
-In production:
-- Leave out `ENVIRONMENT`. The backend then refuses to start with a weak `SECRET_KEY`, `STRAVA_MOCK` or `exp://`.
-- Set the `SMTP_*` values. Email sign-in is unavailable without them.
-- Behind a proxy, set `CLIENT_IP_HEADER`, or everyone shares one sign-in limit.
+[Production](#production) differs in a few ways:
+- The backend refuses to start with a weak `SECRET_KEY`, `STRAVA_MOCK` or `exp://`.
+- Email sign-in is unavailable without the `SMTP_*` values.
+- Sign-in limits use the visitor's address from Cloudflare (`CLIENT_IP_HEADER`). With another proxy, change it, or everyone shares one limit.
 - `/docs` is served only in development.
 
 Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.

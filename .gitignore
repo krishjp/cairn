@@ -1,5 +1,6 @@
 # Environment Variables
 .env
+.env.production
 backend/.env
 
 # Python

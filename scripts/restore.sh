@@ -9,12 +9,15 @@ set -euo pipefail
 file="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 cd "$(dirname "$0")/.."
 
+# CAIRN_ENV_FILE=.env.production points this at production
+compose() { docker compose ${CAIRN_ENV_FILE:+--env-file "$CAIRN_ENV_FILE"} "$@"; }
+
 in_db() {
-    docker compose exec -T db bash -c 'export PGPASSWORD="$POSTGRES_PASS" PGHOST=localhost PGUSER="$POSTGRES_USER"; "$@"' _ "$@"
+    compose exec -T db bash -c 'export PGPASSWORD="$POSTGRES_PASS" PGHOST=localhost PGUSER="$POSTGRES_USER"; "$@"' _ "$@"
 }
 
 # Calls that need no input get none, or they would swallow the name typed below
-main_db="$(docker compose exec -T db printenv POSTGRES_DBNAME </dev/null)"
+main_db="$(compose exec -T db printenv POSTGRES_DBNAME </dev/null)"
 db="${CAIRN_DB:-$main_db}"
 fresh="${db}_restore_tmp"
 
@@ -31,7 +34,7 @@ CAIRN_DB="$db" CAIRN_LABEL=prerestore scripts/backup.sh </dev/null
 restart=""
 cleanup() {
     in_db dropdb --if-exists --force --maintenance-db=postgres "$fresh" </dev/null >/dev/null 2>&1 || true
-    if [ -n "$restart" ]; then docker compose start backend </dev/null; fi
+    if [ -n "$restart" ]; then compose start backend </dev/null; fi
 }
 trap cleanup EXIT
 
@@ -48,14 +51,14 @@ in_db bash -c '
 ' _ "$fresh" <"$file"
 
 # The backend only uses the main database
-if [ "$db" = "$main_db" ] && [ -n "$(docker compose ps -q --status running backend </dev/null)" ]; then
+if [ "$db" = "$main_db" ] && [ -n "$(compose ps -q --status running backend </dev/null)" ]; then
     restart=yes
-    docker compose stop backend </dev/null
+    compose stop backend </dev/null
 fi
 in_db dropdb --if-exists --force --maintenance-db=postgres "$db" </dev/null
 # Should this fail, the restored data is in $fresh, so don't let cleanup drop it
 trap 'if [ -n "$restart" ]; then echo "The restored data is in $fresh. Rename it to $db before starting the backend." >&2; fi' EXIT
 in_db psql -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE \"$fresh\" RENAME TO \"$db\"" </dev/null
 trap - EXIT
-if [ -n "$restart" ]; then docker compose start backend </dev/null; fi
+if [ -n "$restart" ]; then compose start backend </dev/null; fi
 echo "Restored $db from $file"

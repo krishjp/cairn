@@ -12,12 +12,15 @@ KEEP=14
 dir="${CAIRN_BACKUP_DIR:-$HOME/cairn-backups}"
 label="${CAIRN_LABEL:-backup}"
 
+# CAIRN_ENV_FILE=.env.production points this at production
+compose() { docker compose ${CAIRN_ENV_FILE:+--env-file "$CAIRN_ENV_FILE"} "$@"; }
+
 # Runs a command in the db container, which already knows the user and password
 in_db() {
-    docker compose exec -T db bash -c 'export PGPASSWORD="$POSTGRES_PASS" PGHOST=localhost PGUSER="$POSTGRES_USER"; "$@"' _ "$@"
+    compose exec -T db bash -c 'export PGPASSWORD="$POSTGRES_PASS" PGHOST=localhost PGUSER="$POSTGRES_USER"; "$@"' _ "$@"
 }
 
-db="${CAIRN_DB:-$(docker compose exec -T db printenv POSTGRES_DBNAME </dev/null)}"
+db="${CAIRN_DB:-$(compose exec -T db printenv POSTGRES_DBNAME </dev/null)}"
 mkdir -p "$dir"
 file="$dir/$db-$label-$(date +%Y%m%d-%H%M%S).dump"
 if [ -e "$file" ]; then
