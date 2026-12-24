@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from statistics import median
 from typing import Optional
 from xml.etree.ElementTree import ParseError
 
@@ -25,6 +26,13 @@ MAX_GAP_M = 200_000.0
 # Closer than this, the two sides of a pause are one stretch of path
 MIN_BREAK_M = 50.0
 MAX_TOTAL_M = 1_000_000.0
+# Some apps, Strava included, write one segment whatever happened. A wait this long,
+# and this many times the usual one, means the recording stopped.
+MIN_STOP_S = 60.0
+STOP_TIMES_USUAL = 10
+# Positions further apart than this, faster than any car, are GPS finding itself again
+MIN_LEAP_M = 100.0
+LEAP_SPEED_MPS = 40.0
 
 
 class GpxError(ValueError):
@@ -106,6 +114,27 @@ def _check_size(segments: list, points: list) -> None:
         )
 
 
+def _split_at_gaps(points: list) -> list[list]:
+    """A segment, divided where the recording stopped and went on somewhere else."""
+    waits = [
+        (b[2] - a[2]).total_seconds() if a[2] and b[2] else 0.0
+        for a, b in zip(points, points[1:])
+    ]
+    timed = [wait for wait in waits if wait > 0]
+    if not timed:
+        return [points]
+    # Some trackers only save a point every few minutes, so compare with the usual wait
+    stop = max(MIN_STOP_S, STOP_TIMES_USUAL * median(timed))
+    parts, first = [], 0
+    for i, (step, wait) in enumerate(zip(_steps(points), waits), start=1):
+        stopped = wait > stop and step > MIN_BREAK_M
+        leapt = wait > 0 and step > MIN_LEAP_M and step / wait > LEAP_SPEED_MPS
+        if stopped or leapt:
+            parts.append(points[first:i])
+            first = i
+    return [*parts, points[first:]]
+
+
 def _join(segments: list) -> tuple[LineString, list[int]]:
     """
     One line for the database, and where it crosses ground that wasn't recorded.
@@ -152,6 +181,7 @@ def parse_gpx(data: bytes) -> GpxTrack:
 
     points = [point for segment in segments for point in segment]
     _check_size(segments, points)
+    segments = [part for segment in segments for part in _split_at_gaps(segment)]
 
     distance = moving = elapsed = 0.0
     # The recorder was off between segments, so those gaps don't count.

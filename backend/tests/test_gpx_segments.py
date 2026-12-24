@@ -118,3 +118,51 @@ def test_jumps_between_segments():
         parse_gpx(gpx(walk(0, 4), [(5.0, 7.0), (5.0, 7.001)]))
     with pytest.raises(GpxError, match="jumps more than 50 km"):
         parse_gpx(gpx(walk(0, 4) + far))
+
+
+def one_segment(*points) -> bytes:
+    """(minutes, step along the trail) for each point, all in one <trkseg>."""
+    body = "".join(
+        f'<trkpt lat="{5.0 + i * 0.0005}" lon="5.0">'
+        f"<time>{(START + timedelta(minutes=minute)).isoformat()}Z</time></trkpt>"
+        for minute, i in points
+    )
+    return f'<gpx version="1.1"><trk><trkseg>{body}</trkseg></trk></gpx>'.encode()
+
+
+def test_stop_inside_a_segment_is_a_gap():
+    """Strava writes one segment even when recording stopped and went on elsewhere."""
+    track = parse_gpx(
+        one_segment(
+            *[(i, i) for i in range(11)], *[(130 + i, 30 + i) for i in range(11)]
+        )
+    )
+    split = parse_gpx(gpx(walk(0, 10), walk(30, 40)))
+    assert track.breaks == split.breaks == [2]
+    assert track.distance_m == split.distance_m
+    assert track.moving_time_s == split.moving_time_s
+
+
+def test_rest_in_one_place_is_not_a_gap():
+    track = parse_gpx(
+        one_segment(
+            *[(i, i) for i in range(11)], *[(120 + i, 10 + i) for i in range(11)]
+        )
+    )
+    assert track.breaks == []
+    assert track.moving_time_s == 1200
+
+
+def test_gps_leap_is_not_hiked():
+    # 1.1 km in six seconds, on a track with a point every minute
+    points = [(i, i) for i in range(11)] + [(10.1 + i, 30 + i) for i in range(11)]
+    track = parse_gpx(one_segment(*points))
+    assert track.breaks == [2]
+    assert track.distance_m == pytest.approx(1106, abs=2)
+
+
+def test_tracker_with_few_points_has_no_gaps():
+    """Some satellite trackers save a point every ten minutes."""
+    track = parse_gpx(one_segment(*[(i * 10, i * 10) for i in range(12)]))
+    assert track.breaks == []
+    assert track.distance_m == pytest.approx(6082, abs=5)
