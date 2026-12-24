@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatMile, formatMiles } from '../lib/format';
 import { byPopularity, parseMile, Part, pointAt, Range, searchPoints, toMileText, toRange, TrailPoint, TrailSections } from '../lib/sections';
 import { MapCredit } from './MapCredit';
+import { PartMap } from './PartMap';
 import { SheetButton, sheetStyles } from './Sheet';
 
 /** Sections listed before "Show all". */
@@ -85,6 +86,8 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
 
 type End = 'start' | 'end';
 
+const firstMissing = ({ start, end }: Record<End, number | null>): End | null => (start === null ? 'start' : end === null ? 'end' : null);
+
 function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections; initial?: Range; onPick: (part: Part) => void; disabled?: boolean }) {
   const { points } = data;
   const trailLength = data.trail.length_m;
@@ -97,6 +100,7 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
   // The end being picked from the list of points; null once both are set
   const [picking, setPicking] = useState<End | null>(initial ? null : 'start');
 
+  const [showMap, setShowMap] = useState(false);
   const [names, setNames] = useState<Record<End, string | undefined>>({ start: initial?.start_name, end: initial?.end_name });
 
   const placeName = (which: End) => names[which] ?? (ends[which] === null ? undefined : pointAt(points, ends[which])?.name);
@@ -105,17 +109,23 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
   const range = start !== null && end !== null && !isSame ? toRange(start, end) : null;
 
   /** Named when it was picked from the places, unnamed when it was typed as a mile. */
-  const pickPlace = (meters: number, name?: string) => {
-    if (!picking) return;
-    const next = { ...ends, [picking]: meters };
+  const pickPlace = (which: End, meters: number, name?: string) => {
+    const next = { ...ends, [which]: meters };
     setEnds(next);
-    setNames((prev) => ({ ...prev, [picking]: name }));
-    setPicking(next.start === null ? 'start' : next.end === null ? 'end' : null);
+    setMiles((prev) => ({ ...prev, [which]: toMileText(meters) }));
+    setNames((prev) => ({ ...prev, [which]: name }));
+    setPicking(firstMissing(next));
   };
 
   const typeMile = (which: End, text: string) => {
     setMiles((prev) => ({ ...prev, [which]: text }));
     setEnds((prev) => ({ ...prev, [which]: parseMile(text, trailLength) }));
+    setNames((prev) => ({ ...prev, [which]: undefined }));
+  };
+  const chooseView = (map: boolean) => {
+    setShowMap(map);
+    // Typing miles doesn't go one end at a time, so the map starts with what's missing
+    if (!hasPoints) setPicking(firstMissing(ends));
   };
   const isOffTrail = (which: End) => miles[which].trim() !== '' && ends[which] === null;
 
@@ -125,26 +135,44 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
         {data.trail.name}, {formatMiles(trailLength)}
       </Text>
 
-      {hasPoints ? (
-        (['start', 'end'] as const).map((which) => {
-          const value = ends[which];
-          const place = placeName(which);
-          const label = which === 'start' ? 'Start' : 'End';
-          return (
+      {data.line.length >= 2 && (
+        <View style={styles.views}>
+          {[false, true].map((map) => (
             <TouchableOpacity
-              key={which}
-              style={[styles.end, picking === which && styles.endActive]}
-              onPress={() => setPicking(which)}
+              key={String(map)}
+              style={[styles.view, showMap === map && styles.endActive]}
+              onPress={() => chooseView(map)}
               accessibilityRole="button"
-              accessibilityLabel={value === null ? `${label}, not chosen` : [label, place, formatMile(value)].filter(Boolean).join(', ')}
-              aria-selected={picking === which}
+              aria-selected={showMap === map}
             >
-              <Text style={styles.endLabel}>{label}</Text>
-              <Text style={[styles.endValue, value === null && styles.endEmpty]}>{value === null ? 'choose a place' : place ?? formatMile(value)}</Text>
-              {value !== null && place && <Text style={styles.detail}>{formatMile(value)}</Text>}
+              <Text style={[styles.viewText, showMap === map && styles.viewTextActive]}>{map ? 'Map' : hasPoints ? 'List' : 'Miles'}</Text>
             </TouchableOpacity>
-          );
-        })
+          ))}
+        </View>
+      )}
+
+      {hasPoints || showMap ? (
+        <View style={showMap && styles.endsBesideEachOther}>
+          {(['start', 'end'] as const).map((which) => {
+            const value = ends[which];
+            const place = placeName(which);
+            const label = which === 'start' ? 'Start' : 'End';
+            return (
+              <TouchableOpacity
+                key={which}
+                style={[styles.end, showMap && styles.endHalf, picking === which && styles.endActive]}
+                onPress={() => setPicking(which)}
+                accessibilityRole="button"
+                accessibilityLabel={value === null ? `${label}, not chosen` : [label, place, formatMile(value)].filter(Boolean).join(', ')}
+                aria-selected={picking === which}
+              >
+                <Text style={styles.endLabel}>{label}</Text>
+                <Text style={[styles.endValue, value === null && styles.endEmpty]}>{value === null ? 'choose a place' : place ?? formatMile(value)}</Text>
+                {value !== null && place && <Text style={styles.detail}>{formatMile(value)}</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       ) : (
         <>
           <Text style={styles.hint}>
@@ -173,6 +201,21 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
         </>
       )}
 
+      {showMap && (
+        <PartMap
+          line={data.line}
+          places={points}
+          start={start}
+          end={end}
+          picking={picking}
+          onPick={(meters, name) => picking && pickPlace(picking, meters, name)}
+        >
+          {(visible) => (
+            <PlaceRows points={visible} other={picking === 'start' ? end : start} onPick={(meters, name) => picking && pickPlace(picking, meters, name)} />
+          )}
+        </PartMap>
+      )}
+
       {picking === null || !hasPoints ? (
         <>
           {isSame && <Text style={sheetStyles.error}>The start and end are the same place.</Text>}
@@ -197,14 +240,14 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
             }}
           />
         </>
-      ) : (
+      ) : showMap ? null : (
         <PointList
           key={picking}
           points={points}
           trailLength={trailLength}
           other={picking === 'start' ? end : start}
           label={picking}
-          onPick={pickPlace}
+          onPick={(meters, name) => pickPlace(picking, meters, name)}
         />
       )}
     </View>
@@ -224,10 +267,6 @@ interface PointListProps {
 function PointList({ points, trailLength, other, label, onPick }: PointListProps) {
   const [query, setQuery] = useState('');
   const mile = parseMile(query, trailLength);
-  const lengthTo = (meters: number) => {
-    const length = other === null ? 0 : Math.abs(meters - other);
-    return length >= 1 ? formatMiles(length) : undefined;
-  };
   const matches = searchPoints(points, query);
   return (
     <View>
@@ -245,19 +284,28 @@ function PointList({ points, trailLength, other, label, onPick }: PointListProps
           selectionColor={Colors.primary}
         />
       </View>
-      {mile !== null && <Row title={formatMile(mile)} detail={lengthTo(mile)} onPress={() => onPick(mile)} />}
-      {matches.map((point) => (
-        <Row
-          key={point.id}
-          title={point.name}
-          sub={[formatMile(point.distance_m), point.kind?.replace(/_/g, ' ')].filter(Boolean).join(' • ')}
-          detail={lengthTo(point.distance_m)}
-          onPress={() => onPick(point.distance_m, point.name)}
-        />
-      ))}
+      {mile !== null && <Row title={formatMile(mile)} detail={lengthBetween(mile, other)} onPress={() => onPick(mile)} />}
+      <PlaceRows points={matches} other={other} onPick={onPick} />
       {matches.length === 0 && mile === null && <Text style={styles.empty}>No places matching "{query.trim()}"</Text>}
     </View>
   );
+}
+
+const lengthBetween = (meters: number, other: number | null) => {
+  const length = other === null ? 0 : Math.abs(meters - other);
+  return length >= 1 ? formatMiles(length) : undefined;
+};
+
+function PlaceRows({ points, other, onPick }: Pick<PointListProps, 'points' | 'other' | 'onPick'>) {
+  return points.map((point) => (
+    <Row
+      key={point.id}
+      title={point.name}
+      sub={[formatMile(point.distance_m), point.kind?.replace(/_/g, ' ')].filter(Boolean).join(' • ')}
+      detail={lengthBetween(point.distance_m, other)}
+      onPress={() => onPick(point.distance_m, point.name)}
+    />
+  ));
 }
 
 interface RowProps {
@@ -288,7 +336,14 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: 16, color: Colors.text },
   detail: { fontSize: 13, color: Colors.textSecondary },
+  views: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  view: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  viewText: { fontSize: 14, color: Colors.textSecondary },
+  viewTextActive: { color: Colors.text, fontWeight: '700' },
   end: { minHeight: 52, padding: 12, marginBottom: 8, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  // Leaves room for the map, the length and the button on one screen
+  endsBesideEachOther: { flexDirection: 'row', gap: 8 },
+  endHalf: { flex: 1, minWidth: 0 },
   endActive: { borderColor: Colors.primary },
   endLabel: { fontSize: 11, color: Colors.primary, fontWeight: '700', textTransform: 'uppercase', marginBottom: 2 },
   endValue: { fontSize: 16, color: Colors.text },

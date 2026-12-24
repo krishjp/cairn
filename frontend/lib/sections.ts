@@ -1,5 +1,7 @@
 /** Hiking part of a trail: a section is a trail of its own, linked to the full one. */
 
+import type { LinePoint } from './trailMap';
+
 export const METERS_PER_MILE = 1609.34;
 /** Trails longer than this ask "Which part?", even before anyone has added a section. */
 const LONG_TRAIL_M = 15_000;
@@ -40,6 +42,7 @@ export interface TrailSections {
   trail: { id: number; name: string; length_m: number };
   sections: Section[];
   points: TrailPoint[];
+  line: LinePoint[];
 }
 
 export interface Range {

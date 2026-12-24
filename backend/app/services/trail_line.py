@@ -12,6 +12,8 @@ GEOD = pyproj.Geod(ellps="WGS84")
 METERS_PER_DEGREE = 111_320.0
 # Longer segments are split, so that treating each one as straight stays accurate.
 MAX_SEGMENT_M = 1000.0
+# How far a simplified line may stray, unless that leaves too many points
+SIMPLIFY_M = 5.0
 
 
 def geodesic_length(coords) -> float:
@@ -77,6 +79,29 @@ class TrailLine:
                 self.point_at(end_m),
             ]
         )
+
+    def simplified(self, max_points: int) -> list[tuple[float, float, float]]:
+        """
+        Fewer (lon, lat, distance from the start) points with nearly the same shape.
+        Distances are the full line's, since the simplified one is shorter.
+        """
+        scale = np.array(
+            [
+                METERS_PER_DEGREE * np.cos(np.radians(self.points[:, 1].mean())),
+                METERS_PER_DEGREE,
+            ]
+        )
+        # The distance goes along as the height, which simplifying keeps but ignores
+        line = LineString(np.column_stack([self.points * scale, self.at]))
+        tolerance = SIMPLIFY_M
+        simple = line.simplify(tolerance, preserve_topology=False)
+        while len(simple.coords) > max_points:
+            tolerance *= 1.25
+            simple = line.simplify(tolerance, preserve_topology=False)
+        return [
+            (round(x / scale[0], 5), round(y / scale[1], 5), round(at, 1))
+            for x, y, at in simple.coords
+        ]
 
     def _nearest_on_segments(self, lon: float, lat: float):
         """For every segment: distance in metres to the point, and the position there."""

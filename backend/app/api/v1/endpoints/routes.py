@@ -26,6 +26,8 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 MAX_SEARCH_RESULTS = 50
+# For drawing. Keeps the 207-mile John Muir Trail within 30 m of its real line.
+MAX_LINE_POINTS = 1500
 
 
 class NewSection(BaseModel):
@@ -84,7 +86,10 @@ def get_sections(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """A trail's sections, best rated first, and the named places along it."""
+    """
+    A trail's sections, best rated first, the named places along it, and its line as
+    [longitude, latitude, metres from the start].
+    """
     trail = session.get(CanonicalRoute, route_id)
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
@@ -113,6 +118,7 @@ def get_sections(
         "points": [
             p.model_dump(include={"id", "name", "kind", "distance_m"}) for p in points
         ],
+        "line": TrailLine.of(trail.geometry).simplified(MAX_LINE_POINTS),
     }
 
 

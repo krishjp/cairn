@@ -168,6 +168,27 @@ def test_points_are_in_order_with_kinds(session, jmt):
     assert "John Muir Trail junction" not in by_name
 
 
+def test_line_for_the_map(client, me, add):
+    for name in ("John Muir Trail", "Mist Trail"):
+        trail = add(name)
+        full = TrailLine.of(trail.geometry)
+        body = client.get(f"{API}/routes/{trail.id}/sections").json()
+        line = body["line"]
+        assert 2 < len(line) <= 1500
+        assert len(json.dumps(line)) < 50_000
+        distances = [at for _, _, at in line]
+        assert distances == sorted(distances)
+        assert distances[0] == 0
+        assert distances[-1] == pytest.approx(full.length, abs=0.1)
+        # Each point is where the full trail is at that distance
+        for lon, lat, at in line[:: len(line) // 20]:
+            away = TrailLine([(lon, lat), full.point_at(at)]).length
+            assert away < 2
+        # And the full trail never strays far from the simplified line
+        simple = TrailLine([(lon, lat) for lon, lat, _ in line])
+        assert max(simple.locate(*p)[1] for p in full.points[::20]) < 32
+
+
 def test_viewpoints_are_imported_and_name_sections(client, session, me, jmt):
     body = client.get(f"{API}/routes/{jmt.id}/sections").json()
     kinds = {p["name"]: (p["kind"], p["distance_m"]) for p in body["points"]}

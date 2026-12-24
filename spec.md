@@ -9,6 +9,7 @@ A social platform for hikers to connect, track activity via Strava or custom har
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
 - **Data Ingestion:** Manual logs, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
 - **Map Data:** OpenStreetMap (OSM) via Overpass API.
+- **Map Display:** MapLibre with OpenFreeMap tiles.
 
 ## 3. Core Modules & Logic
 

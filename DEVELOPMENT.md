@@ -74,6 +74,7 @@ A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `
 *   A hike matches a trail only if it covers all of it, and a section only if it covers that section. A hike on part of a trail gets a suggested section instead, cached in `section_suggestions` until the next seeding.
 *   The tolerances are at the top of `services/sections.py`, and the overlap settings are in `core/config.py`.
 *   Loops: a section can't cross the point where the loop's line starts, so such a hike gets no suggestion.
+*   `GET /api/v1/routes/{id}/sections` also returns `line`, the trail simplified to at most 1,500 `[longitude, latitude, metres from the start]` points, which the map uses to choose a start and end.
 
 ---
 
@@ -148,6 +149,14 @@ npm run web  # For browser access
 # OR
 npx expo start  # Scan QR code with Expo Go on your phone
 ```
+
+### Trail map
+The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap](https://openfreemap.org). It needs no key or account, but has no uptime guarantee.
+
+*   On phones it needs its own build of the app. In Expo Go the step says the map can't be shown, and the list and typed miles still work.
+*   Without a connection the trail and its places are still drawn, without the background. Phones also leave out the names on the map; the list under it has them.
+*   Tiles must be credited to OpenMapTiles and OpenStreetMap. `TileCredit` does this.
+*   Keep `maplibre-gl` on version 5. Version 6 is only published as ES modules, which Metro's web bundles can't load.
 
 ### Hike recorder
 The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:

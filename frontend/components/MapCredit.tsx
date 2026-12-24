@@ -15,7 +15,24 @@ export function MapCredit() {
   );
 }
 
+/** The credit OpenFreeMap's tiles ask for, in the corner of the map. */
+export function TileCredit() {
+  const link = (label: string, url: string) => (
+    <Text style={styles.link} onPress={() => Linking.openURL(url)} accessibilityRole="link">
+      {label}
+    </Text>
+  );
+  return (
+    <Text style={[styles.text, styles.tiles]}>
+      {link('© OpenMapTiles', 'https://www.openmaptiles.org/')} Data from{' '}
+      {link('OpenStreetMap', 'https://www.openstreetmap.org/copyright')}
+    </Text>
+  );
+}
+
 const styles = StyleSheet.create({
   credit: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   text: { fontSize: 12, color: Colors.textSecondary },
+  tiles: { position: 'absolute', right: 0, bottom: 0, paddingHorizontal: 4, fontSize: 10, lineHeight: 16, backgroundColor: 'rgba(11,13,11,0.8)' },
+  link: { textDecorationLine: 'underline' },
 });
