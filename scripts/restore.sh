@@ -38,7 +38,14 @@ trap cleanup EXIT
 # Loaded beside the old one first, so a bad file leaves the database as it was
 in_db dropdb --if-exists --force --maintenance-db=postgres "$fresh" </dev/null
 in_db createdb --maintenance-db=postgres -T template0 "$fresh" </dev/null
-in_db pg_restore --exit-on-error --no-owner -d "$fresh" <"$file"
+# Without pg_cron, which the database image adds, Cairn doesn't use, and Postgres allows
+# only in a database with the original name
+in_db bash -c '
+    dump="$(mktemp)"; trap "rm -f $dump $dump.list" EXIT
+    cat >"$dump"
+    pg_restore --list "$dump" | grep -vE "EXTENSION (- )?pg_cron|(TABLE DATA|SEQUENCE SET) cron " >"$dump.list"
+    pg_restore --exit-on-error --no-owner -L "$dump.list" -d "$1" "$dump"
+' _ "$fresh" <"$file"
 
 # The backend only uses the main database
 if [ "$db" = "$main_db" ] && [ -n "$(docker compose ps -q --status running backend </dev/null)" ]; then
