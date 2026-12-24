@@ -217,6 +217,9 @@ class Activity(SQLModel, table=True):
             "source = 'manual' OR raw_polyline IS NOT NULL",
             name="ck_activities_track",
         ),
+        UniqueConstraint(
+            "user_id", "strava_activity_id", name="uq_activities_user_strava"
+        ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)

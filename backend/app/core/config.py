@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     STRAVA_CLIENT_ID: Optional[str] = None
     STRAVA_CLIENT_SECRET: Optional[str] = None
     STRAVA_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
+    # When set, webhook events for any other subscription are refused
+    STRAVA_WEBHOOK_SUBSCRIPTION_ID: Optional[int] = None
     STRAVA_REDIRECT_URI: str = "http://localhost:8000/api/v1/strava/callback"
 
     # Comma-separated places the OAuth flow may send a login token to. An entry

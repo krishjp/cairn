@@ -1,8 +1,8 @@
 from typing import Optional
 from urllib.parse import urlencode
-from fastapi import APIRouter, Depends, Query, Request, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 from app.core.db import get_session
 from app.core.config import settings
@@ -23,7 +23,6 @@ from app.models.models import (
 from app.api.deps import get_current_user
 import uuid
 import logging
-from datetime import datetime
 from app.core.security import (
     create_access_token,
     create_purpose_token,
@@ -137,7 +136,7 @@ def finish_link(
 
 
 @router.get("/callback")
-async def callback(
+def callback(
     code: str,
     state: str = "cairn-app://auth/strava",
     session: Session = Depends(get_session),
@@ -202,7 +201,7 @@ async def callback(
 
 
 @router.post("/sync")
-async def sync_activities(
+def sync_activities(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -232,7 +231,10 @@ async def sync_activities(
             activity_id = act.get("id")
             # Check if already exists
             existing = session.exec(
-                select(Activity).where(Activity.strava_activity_id == int(activity_id))
+                select(Activity).where(
+                    Activity.user_id == current_user.id,
+                    Activity.strava_activity_id == int(activity_id),
+                )
             ).first()
 
             if existing:
@@ -255,35 +257,15 @@ async def sync_activities(
             wkt = stream_to_wkt(stream_data)
 
             if wkt:
-                # Parse start date
-                start_date = None
-                if act.get("start_date"):
-                    try:
-                        start_date = datetime.fromisoformat(
-                            act.get("start_date").replace("Z", "+00:00")
-                        )
-                    except Exception:
-                        pass
-
-                new_activity = Activity(
-                    user_id=current_user.id,
-                    strava_activity_id=int(activity_id),
-                    raw_polyline=wkt,
-                    name=act.get("name"),
-                    sport_type=act.get("sport_type") or act.get("type"),
-                    distance=act.get("distance"),
-                    moving_time=act.get("moving_time"),
-                    start_date=start_date,
-                    notes=act.get("description"),
-                    reactions_count=act.get("kudos_count", 0),
-                    comments_count=act.get("comment_count", 0),
+                new_id = strava_service.add_activity(
+                    session, current_user.id, act, int(activity_id), wkt
                 )
-                session.add(new_activity)
-                session.flush()
+                if not new_id:
+                    continue
 
                 # Only attempt matching for hiking activities
-                if new_activity.sport_type in ["Hike", "Walk"]:
-                    match_activity_to_route(new_activity.id, session=session)
+                if (act.get("sport_type") or act.get("type")) in ["Hike", "Walk"]:
+                    match_activity_to_route(new_id, session=session)
 
                 synced_count += 1
 
@@ -295,7 +277,7 @@ async def sync_activities(
 
 
 @router.get("/activities")
-async def get_user_activities(
+def get_user_activities(
     user_id: Optional[uuid.UUID] = None,
     limit: int = 20,
     only_matched: bool = True,
@@ -499,7 +481,7 @@ def restore_activity(
 
 
 @router.get("/ignored")
-async def get_ignored_activities(
+def get_ignored_activities(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -532,61 +514,57 @@ def verify_webhook(
     raise HTTPException(status_code=403, detail="Verification failed")
 
 
+class WebhookEvent(BaseModel):
+    """The parts of a Strava event that are used."""
+
+    object_type: str = Field(max_length=40)
+    aspect_type: str = Field(max_length=40)
+    object_id: int = Field(ge=1, lt=2**63)
+    owner_id: int = Field(ge=1, lt=2**63)
+    subscription_id: Optional[int] = None
+
+
 @router.post("/webhook")
-async def webhook_listener(request: Request, session: Session = Depends(get_session)):
-    """Receive Strava webhook events."""
-    data = await request.json()
-    logger.info(f"Received webhook: {data}")
+def webhook_listener(event: WebhookEvent, session: Session = Depends(get_session)):
+    """Receive Strava webhook events. A repeated event changes nothing."""
+    expected = settings.STRAVA_WEBHOOK_SUBSCRIPTION_ID
+    if expected is not None and event.subscription_id != expected:
+        raise HTTPException(status_code=403, detail="Unknown subscription")
+    # The payload names a person and their hike, so it stays out of the log
+    logger.info("Received a Strava webhook event")
 
-    if data.get("object_type") == "activity" and data.get("aspect_type") == "create":
-        activity_id = data.get("object_id")
-        strava_athlete_id = data.get("owner_id")
-
-        strava_stmt = select(StravaAccount).where(
-            StravaAccount.strava_id == strava_athlete_id
+    if event.object_type != "activity" or event.aspect_type != "create":
+        return {"status": "ok"}
+    strava_acc = session.exec(
+        select(StravaAccount).where(StravaAccount.strava_id == event.owner_id)
+    ).first()
+    if not strava_acc or not strava_acc.access_token:
+        return {"status": "ok"}
+    user_id = strava_acc.user_id
+    known = session.exec(
+        select(Activity.id).where(
+            Activity.user_id == user_id,
+            Activity.strava_activity_id == event.object_id,
         )
-        strava_acc = session.exec(strava_stmt).first()
+    ).first()
+    if known:
+        return {"status": "ok"}
 
-        if strava_acc and strava_acc.access_token:
-            user = strava_acc.user
-            try:
-                access_token = strava_service.get_valid_access_token(
-                    strava_acc, session
-                )
-                act_data = strava_service.get_activity(activity_id, access_token)
-                stream_data = get_activity_stream(activity_id, access_token)
-                wkt = stream_to_wkt(stream_data)
-
-                if wkt:
-                    start_date = None
-                    if act_data.get("start_date"):
-                        try:
-                            start_date = datetime.fromisoformat(
-                                act_data.get("start_date").replace("Z", "+00:00")
-                            )
-                        except Exception:
-                            pass
-
-                    new_activity = Activity(
-                        user_id=user.id,
-                        strava_activity_id=int(activity_id),
-                        raw_polyline=wkt,
-                        name=act_data.get("name"),
-                        sport_type=act_data.get("sport_type") or act_data.get("type"),
-                        distance=act_data.get("distance"),
-                        moving_time=act_data.get("moving_time"),
-                        start_date=start_date,
-                        notes=act_data.get("description"),
-                        reactions_count=act_data.get("kudos_count", 0),
-                        comments_count=act_data.get("comment_count", 0),
-                    )
-                    session.add(new_activity)
-                    session.flush()
-
-                    if new_activity.sport_type in ["Hike", "Walk"]:
-                        match_activity_to_route(new_activity.id, session=session)
-
-                    session.commit()
-            except Exception as e:
-                logger.error(f"Error processing webhook activity: {e}")
+    try:
+        access_token = strava_service.get_valid_access_token(strava_acc, session)
+        act_data = strava_service.get_activity(event.object_id, access_token)
+        stream_data = get_activity_stream(event.object_id, access_token)
+        wkt = stream_to_wkt(stream_data)
+        if wkt:
+            new_id = strava_service.add_activity(
+                session, user_id, act_data, event.object_id, wkt
+            )
+            sport = act_data.get("sport_type") or act_data.get("type")
+            if new_id and sport in ["Hike", "Walk"]:
+                match_activity_to_route(new_id, session=session)
+            session.commit()
+    except Exception as e:
+        session.rollback()
+        # Database errors quote the values, so only the kind of error is logged
+        logger.error(f"Error processing a webhook activity: {type(e).__name__}")
     return {"status": "ok"}

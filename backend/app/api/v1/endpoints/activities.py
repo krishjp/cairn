@@ -41,6 +41,8 @@ router = APIRouter()
 EARLIEST_HIKE = date(1900, 1, 1)
 # About 100 m
 SAME_PLACE_DEGREES = 0.001
+# Allows only for rounding on the way through the database
+SAME_LINE_DEGREES = 1e-7
 # Room for the multipart wrapping around the file itself
 MULTIPART_OVERHEAD_BYTES = 10 * 1024
 
@@ -126,18 +128,24 @@ def _find_recording(
     track: GpxTrack, user: User, session: Session
 ) -> Optional[Activity]:
     """The same recording, if it was uploaded before or synced from Strava."""
-    if not track.start:
-        return None
+    same = [Activity.start_date == track.start]
+    if not track.start:  # Nothing dates it, so only the very same line counts
+        same = [
+            Activity.start_date.is_(None),
+            Activity.distance == track.distance_m,
+        ]
     candidates = session.exec(
         select(Activity).where(
-            Activity.user_id == user.id,
-            Activity.raw_polyline.is_not(None),
-            Activity.start_date == track.start,
+            Activity.user_id == user.id, Activity.raw_polyline.is_not(None), *same
         )
     ).all()
     # Time alone isn't enough: some tools write the same made-up time in every file.
     for activity in candidates:
-        if to_shape(activity.raw_polyline).distance(track.line) < SAME_PLACE_DEGREES:
+        line = to_shape(activity.raw_polyline)
+        if not track.start:
+            if line.equals_exact(track.line, SAME_LINE_DEGREES):
+                return activity
+        elif line.distance(track.line) < SAME_PLACE_DEGREES:
             return activity
     return None
 
@@ -198,6 +206,8 @@ def upload_gpx(
     except GpxError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    # Held until the commit, so the same file sent twice at once is saved once
+    lock_user(current_user, session)
     existing = _find_recording(track, current_user, session)
     if existing:
         _unhide(existing, session)

@@ -1,5 +1,6 @@
 """Limits on what people can send, and what the server gives away."""
 
+import logging
 from datetime import timedelta
 
 import pytest
@@ -45,6 +46,22 @@ def test_trail_line_stays_small_for_huge_jumps():
 
     assert len(line.points) < 102_000
     assert len(line.points) == len(line.at)
+
+
+def test_webhook_payload_is_not_logged(client, caplog):
+    caplog.set_level(logging.DEBUG, logger="app")
+    client.post(
+        f"{API}/strava/webhook",
+        json={
+            "object_type": "athlete",
+            "aspect_type": "update",
+            "object_id": 7,
+            "owner_id": 31337,
+            "updates": {"title": "secret-title"},
+        },
+    )
+
+    assert "31337" not in caplog.text and "secret-title" not in caplog.text
 
 
 def test_expired_token_is_401(client, session):
