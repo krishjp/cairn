@@ -89,15 +89,26 @@ The global average also drives the leaderboard, the trending list on the welcome
 | E4 | Remove a follower; unfollow someone | Gone from both hikers' lists |
 | E5 | Turn a private account on and off | Saved after a reload |
 
-## F. When things go wrong
+## F. Recording on a phone
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| F1 | Server unreachable on each main screen | Says so and offers a retry; never blank |
-| F2 | Trail page that doesn't exist | Clear message and a way back |
-| F3 | Screen sizes 375, 768 and 1280 wide | Nothing cut off or overlapping |
-| F4 | Very long names and comments | Wrap or shorten cleanly |
-| F5 | Another hiker's private data through the API | Refused |
+| F1 | Start, lock the phone and walk | Keeps recording; the point count has grown |
+| F2 | Pause for a break, then resume | The break isn't counted as moving |
+| F3 | Close the app without finishing, then open it | Carries on by itself and says where nothing was saved |
+| F4 | Finish after driving home | Offers to trim the drive; "Keep all" leaves it |
+| F5 | Trim both ends by hand | The hike is shorter; the full track stays on the phone |
+| F6 | Record in airplane mode, then add it once online | Nothing is lost, and adding it twice makes one hike |
+
+## G. When things go wrong
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| G1 | Server unreachable on each main screen | Says so and offers a retry; never blank |
+| G2 | Trail page that doesn't exist | Clear message and a way back |
+| G3 | Screen sizes 375, 768 and 1280 wide | Nothing cut off or overlapping |
+| G4 | Very long names and comments | Wrap or shorten cleanly |
+| G5 | Another hiker's private data through the API | Refused |
 
 ## Results: December 23, 2026
 
@@ -110,9 +121,9 @@ Tested at commit `4937b30` with made-up hikers on local servers: web at 375, 768
 | C. Ranking | C1 to C8 | C9: the feed repeats the trail, and the new rating and comment are dropped |
 | D. Two hikers | All but D6 and D10 on screen, with exact averages | D6, D10: scores can be read from the leaderboard and other API answers |
 | E. People | All | |
-| F. When things go wrong | F2 to F5 | F1: hiker search and Settings say there is nothing instead of showing an error |
+| G. When things go wrong | G2 to G5 | G1: hiker search and Settings say there is nothing instead of showing an error |
 
-Not every row was run on both web and iPhone. On iPhone, B7 to B9, B12, C9, D3, D4, D8, D9, D11 to D13, A6, F1 and F3 weren't tried on screen.
+Not every row was run on both web and iPhone. On iPhone, B7 to B9, B12, C9, D3, D4, D8, D9, D11 to D13, A6, G1 and G3 weren't tried on screen.
 
 Not tested: a real phone, Android, real Strava, landscape, large text and screen readers.
 
@@ -124,7 +135,17 @@ The problems above were fixed on top of `4937b30` and retested in part.
 | --- | --- | --- |
 | C9, C10, D6, D10, D14 and the rest of the score rules | Backend tests (194 passed) and API calls | Passed |
 | C9, C10 parallel and repeated requests | 8 identical requests at once against a local server | One hike, one rating, one vote |
-| C9, D2, D10, E2, F1 | Web in the built-in browser, mostly at 375 wide | Passed |
+| C9, D2, D10, E2, G1 | Web in the built-in browser, mostly at 375 wide | Passed |
 | Feed, empty feed and sign out confirmation | Web at 1280 wide | Passed |
 
 Not tested after the fixes: iPhone and Android on screen (both bundles build), including the search keyboard and the tall sheet fixes; web at 768 wide.
+
+## New flows: December 24, 2026
+
+| Flows | How | Result |
+| --- | --- | --- |
+| B14 to B16 | Web at phone width, and backend tests | Passed |
+| B17 | Backend tests | Passed |
+| C9, C11, C12 | Web at phone width, and backend tests. C12 was tried on screen only with the comment left as it was | Passed |
+
+Not tested: these flows on iPhone or Android on screen, and section F on a real phone.

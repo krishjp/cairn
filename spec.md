@@ -1,23 +1,23 @@
 # Project "Cairn" (Beli for Hikes) - Technical Specification
 
 ## 1. Project Vision
-A social platform for hikers to connect, track activity via Strava or custom hardware, and rank trails using a Bayesian ranking engine (TrueSkill model). The system bridges the gap between variable GPS tracks and static "Canonical Routes" using a **Staging Area** workflow where users manually verify and promote activities to definitive trail matches.
+A social platform for hikers to connect, log hikes by hand, with the phone recorder, from GPX files or from Strava, and rank trails using a Bayesian ranking engine (TrueSkill model). The system bridges the gap between variable GPS tracks and static "Canonical Routes" by matching tracks to trails, with a **Staging Area** where hikers settle whatever wasn't matched for certain.
 
 ## 2. Technical Stack
-- **Frontend:** React Native (Expo) for cross-platform mobile access and Bluetooth/Map integration.
-- **Backend:** FastAPI (Python) - chosen for superior geospatial libraries (`Shapely`, `GeoPandas`, `MovingPandas`).
+- **Frontend:** React Native (Expo) for iOS, Android and the web.
+- **Backend:** FastAPI (Python) - chosen for its geospatial libraries (`Shapely`, `pyproj`).
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
-- **Data Ingestion:** Manual logs, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
+- **Data Ingestion:** Manual logs, the phone recorder, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
 - **Map Data:** OpenStreetMap (OSM) via Overpass API.
 - **Map Display:** MapLibre with OpenFreeMap tiles.
 
 ## 3. Core Modules & Logic
 
 ### A. The Staging Area (Activity Lifecycle)
-Raw activities from Strava or hardware enter a "Staging Area" before appearing in the social circle.
+A recorded, uploaded or synced hike that covers a whole trail is matched to it. The rest wait under "unranked" in My Rankings, and nobody else sees them.
 - **Unmatched Activity**: Raw GPS track without a canonical association.
-- **Promotion Modal**: Dictionary-style search interface where users select the correct trail from the database.
-- **Manual Matching**: User confirms the link between GPS track and `Canonical Route`.
+- **Suggestions**: The part of a trail the hike covers, to accept, change or decline, and the trails it went along.
+- **Manual Matching**: The hiker can also search for the trail.
 - **Ranking Prompt**: Once matched, the user is prompted to rank the trail against their previous hikes.
 
 ### B. The Canonical Route Engine (Source of Truth)
@@ -36,15 +36,22 @@ Unlike restaurants, hikes are lines, not points.
 - **Active Selection**: Calibration is driven by match quality, prioritizing comparisons between trails with similar scores and high uncertainty to maximize information gain.
 - **Choices hold**: A hike always scores above those it was chosen over and below those chosen over it. Pairs whose order is already settled aren't asked.
 - **Public lists**: Trails with at least **3 ratings** come before the rest, so one person's favourite can't top them.
-- **Metric:** Human-readable **1.00 - 10.00 scale**.
+- **Metric:** Human-readable **0.00 - 10.00 scale**.
 - **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
 - **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
 - **Public averages**: A private hiker's rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average and count use public hikers only, and with none there is no score. Circle scores include every followed hiker.
 - **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
 - **Workflow:**
-    - User promotes an activity to a Canonical Route.
+    - The hiker logs a hike, or matches one to a trail, and picks a bucket.
     - UI presents: "Which was better: [New Hike] or [Previous Hike]?"
     - Database updates $\mu$ and $\sigma$ values.
+
+### D. The Hike Recorder
+- **On the phone**: Records in the background and offline, and needs no account. The web app has no recorder.
+- **Hard to lose**: Points are saved as they arrive. An unfinished recording carries on when the app is opened again, and says where nothing was saved.
+- **Pause**: Location is off while paused, and the time doesn't count as moving.
+- **Trim**: A finished recording can be shortened at both ends. A drive at the start or end is noticed and offered as a trim. The full track stays on the phone.
+- **Battery**: Three presets trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
 
 ### E. Immersive Trail Discovery
 - **Route Detail Page**: Rich dictionary-inspired view for every trail.
@@ -54,76 +61,30 @@ Unlike restaurants, hikes are lines, not points.
 - **Automated Content**: Automatic Wikipedia summary fetching and Wikimedia Commons photo population during seeding.
 
 ## 4. Security & Identity
-- **JWT-Based Session Management**: All endpoints require a valid JWT bearer token. Identity is resolved server-side from the token, eliminating IDOR vulnerabilities.
-- **Privacy Controls**: Strava notes and unranked activities are treated as private logs. Public "Reviews" are explicitly created by users during the calibration/ranking process.
+- **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search, the public leaderboard and trending list, and Strava's callback and webhook work without one.
+- **Sign-in**: By an emailed link or six-digit code, or with Strava. Codes last 5 minutes and work only where they were asked for.
+- **Privacy Controls**: Strava notes and unranked activities are private. Public "Reviews" are explicitly created by users during the calibration/ranking process.
 
-## 4. Database Schema (Current)
-```sql
-CREATE TABLE users (
-    id UUID PRIMARY KEY,
-    display_name TEXT,
-    is_admin BOOLEAN DEFAULT FALSE,
-    is_private BOOLEAN DEFAULT FALSE
-);
+## 5. Database Schema
+`backend/app/models/models.py` is the full definition, and Alembic holds the history. These are the tables and what matters about each:
 
-CREATE TABLE canonical_routes (
-    id SERIAL PRIMARY KEY,
-    osm_id BIGINT UNIQUE,
-    name TEXT,
-    geometry GEOMETRY(LineString, 4326),
-    description TEXT,
-    images JSONB, -- Array of photos: url, credit, license, source, name
-    rating_score FLOAT, -- Unused: public averages are worked out from user_route_ratings
-    rating_mu FLOAT, -- Bayesian Mean
-    rating_sigma FLOAT, -- Bayesian Uncertainty
-    aliases TEXT, -- Other names, one per line
-    length_m FLOAT,
-    parent_id INT REFERENCES canonical_routes(id), -- Set only for sections, with start_m and end_m
-    start_m FLOAT,
-    end_m FLOAT
-);
+| Table | Holds |
+| --- | --- |
+| `users` | Name, unique username, `is_private`, `is_admin`, and `token_version`, which signs out every device when raised |
+| `auth_identities` | Ways to sign in to an account, such as an email address |
+| `email_logins` | Sign-in links and codes, stored as hashes |
+| `strava_accounts` | The Strava connection and its tokens, for those who have one |
+| `follows` | Who follows whom, `pending` or `accepted` |
+| `canonical_routes` | Trails and their sections. A section has a `parent_id`, `start_m` and `end_m`. `osm_id` is negative for a trail joined from paths with the same name. `images` holds photos with their credits. The three `rating_` columns are unused: public averages come from `user_route_ratings` |
+| `trail_points` | Named places along a trail, replaced on every seeding |
+| `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording. `part_of_id` links the extra trails of one recording to the first |
+| `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
+| `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
+| `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment and when it was last ranked |
+| `comparisons` | Each choice between two trails |
+| `bookmarks` | Saved trails |
 
--- Named places along a trail, replaced on every seeding
-CREATE TABLE trail_points (
-    id SERIAL PRIMARY KEY,
-    route_id INT REFERENCES canonical_routes(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    kind TEXT NOT NULL, -- trailhead, pass, peak, waterfall, viewpoint, guidepost or junction
-    distance_m FLOAT NOT NULL
-);
-
--- The part of a trail an unmatched hike covers. No route_id: checked, nothing found
-CREATE TABLE section_suggestions (
-    activity_id UUID PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
-    route_id INT REFERENCES canonical_routes(id) ON DELETE CASCADE,
-    start_m FLOAT,
-    end_m FLOAT
-);
-
-CREATE TABLE activities (
-    id UUID PRIMARY KEY,
-    user_id UUID REFERENCES users(id),
-    strava_activity_id BIGINT,
-    source TEXT NOT NULL DEFAULT 'strava', -- manual, gpx or strava; only manual may have no raw_polyline
-    raw_polyline GEOMETRY(LineString, 4326),
-    canonical_route_id INT REFERENCES canonical_routes(id),
-    is_ignored BOOLEAN DEFAULT FALSE,
-    match_confidence FLOAT
-);
-
-CREATE TABLE user_route_ratings (
-    user_id UUID,
-    canonical_route_id INT,
-    rating_score FLOAT,
-    rating_mu FLOAT,
-    rating_sigma FLOAT,
-    public_comment TEXT,
-    last_ranked_at TIMESTAMP DEFAULT now(),
-    PRIMARY KEY (user_id, canonical_route_id)
-);
-```
-
-## 5. Development Roadmap
+## 6. Development Roadmap
 
 ### Phase 1: Ingestion Infrastructure (Complete)
 - [x] Set up FastAPI project structure with PostgreSQL/PostGIS connection.
@@ -143,9 +104,15 @@ CREATE TABLE user_route_ratings (
 ### Phase 4: Ranking & Social Discovery (Active)
 - [x] Implement TrueSkill Bayesian engine with $\mu$ and $\sigma$ updates.
 - [x] Implement score-based bucket labels.
-- [x] **New:** Automated Test Suite expanded to 20 integration tests covering authentication and webhook flows.
+- [x] **New:** Automated tests for the backend (`pytest`) and the app (`npm test`).
 - [x] Build "Recently Ranked" Social Feed with outer-join ordering.
 - [x] Implement Immersive Trail Detail page with Banner Overlap design.
 - [x] Integrate Wikimedia Commons API for automated photo galleries.
+- [x] Sections of long trails, hikes on several trails, and routes named by hikers.
+- [x] Rerank a hike, and log a trail again.
 - [ ] Build global leaderboard visualization with Mountain Circle graph.
 - [ ] Add Activity Detail view with PostGIS-rendered maps.
+
+### Phase 5: Recording on the Phone (Active)
+- [x] Record in the background, pause, resume after the app is closed, and trim.
+- [ ] Measure battery use against AllTrails.

@@ -71,6 +71,7 @@ Populate the database with trails from specific regions. This command automatica
 ```bash
 # Seed and enrich a park (e.g., yosemite)
 docker compose exec backend python -m app.seed_osm --park yosemite
+# Others: rainier, zion, olympic, rocky-mountain, grand-canyon, southern-california
 
 # Or seed a custom bounding box
 docker compose exec backend python -m app.seed_osm --bbox "lat_min,lon_min,lat_max,lon_max"
@@ -145,7 +146,7 @@ In production:
 Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
 
 ### Adding Hikes Without Strava
-Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file) or `strava`.
+Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file, or a hike from the phone recorder) or `strava`.
 
 ### Mock Strava
 Set `STRAVA_MOCK=true` in `.env` to develop without a Strava account or API subscription. "Sign in with Strava" then signs you in as `mockhiker` (or connects it to your account, from Settings), and **Settings > Strava Sync** pulls hikes along the first few trails in your database (seed some first), plus one on part of the longest trail and one that matches no trail.
