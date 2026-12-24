@@ -89,6 +89,8 @@ Trails with a photo show it from Wikimedia's servers, so that part needs a conne
 
 It prints four hikers to [sign in](#signing-in) as. Running it again starts the made-up hikers over, and leaves other accounts alone.
 
+Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
+
 Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
 
 > [!IMPORTANT]

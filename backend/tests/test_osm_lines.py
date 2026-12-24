@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.services.osm import SAMPLE_FILE, osm_element_to_line
-from app.services.osm_lines import join_ways, main_ways
+from app.services.osm_lines import join_ways, main_ways, named_trails
 from app.services.trail_line import geodesic_length
 
 
@@ -98,3 +98,36 @@ def test_real_relations_have_no_jumps_between_ways():
         coords = list(osm_element_to_line(element).coords)
         jumps = [p for p in zip(coords, coords[1:]) if frozenset(p) not in mapped]
         assert all(geodesic_length(jump) <= 100 for jump in jumps)
+
+
+def path(id, name, way, **tags):
+    points = [{"lon": x, "lat": y} for x, y in way]
+    return {"type": "way", "id": id, "tags": {"name": name, **tags}, "geometry": points}
+
+
+def test_paths_with_one_name_become_one_trail():
+    trails = named_trails(
+        [path(7, "Boat Trail", W(4, 8)), path(5, "Boat Trail", W(0, 4))], []
+    )
+    assert [t["id"] for t in trails] == [-5]
+    assert list(osm_element_to_line(trails[0]).coords) == W(0, 4, 8)
+
+
+def test_same_name_far_away_is_another_trail():
+    ways = [path(1, "Ridge Trail", W(0, 8)), path(2, "Ridge Trail", W(500, 508))]
+    assert [t["id"] for t in named_trails(ways, [])] == [-1, -2]
+
+
+def test_paths_that_are_not_trails_are_left_out():
+    route = {
+        "tags": {"name": "Long Trail"},
+        "members": [{"type": "way", "ref": 4, "role": ""}],
+    }
+    ways = [
+        path(1, "Private Road", W(0, 8), access="private"),
+        path(2, "Main Street", W(0, 8), footway="sidewalk"),
+        path(3, "Short Path", W(0, 1)),
+        path(4, "Long Trail", W(0, 8)),  # Has a hiking route already
+        path(5, "", W(0, 8)),
+    ]
+    assert named_trails(ways, [route]) == []

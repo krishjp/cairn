@@ -23,7 +23,7 @@ Raw activities from Strava or hardware enter a "Staging Area" before appearing i
 ### B. The Canonical Route Engine (Source of Truth)
 Unlike restaurants, hikes are lines, not points.
 - **Database Schema:** `canonical_routes` table with `geometry` column (GEOMETRY type).
-- **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM.
+- **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM, and the ordinary paths with a name, joined into one trail per name.
 - **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. The **User Match** is the final authority.
 - **Sections:** Part of a trail, stored as a canonical route with a parent and a start and end in metres along it, so it is ranked like any trail. One level deep. A hike on part of a trail gets a suggested section, named from the trailheads, passes, peaks, viewpoints and junctions there.
 

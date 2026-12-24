@@ -150,6 +150,8 @@ class CanonicalRoute(SQLModel, table=True):
         ),
     )
     id: Optional[int] = Field(default=None, primary_key=True)
+    # An OSM relation or way. Negative for a trail put together from ways with the same
+    # name: minus the lowest way's id.
     osm_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, unique=True, nullable=True)
     )

@@ -5,6 +5,8 @@ from collections import defaultdict
 from itertools import combinations
 from typing import Optional
 
+import shapely
+
 from app.services.trail_line import GEOD, geodesic_length
 
 logger = logging.getLogger(__name__)
@@ -18,6 +20,10 @@ MAIN_ROLES = {"", "main", "forward", "backward"}
 MAX_GAP_M = 100.0
 # Finding the longest route through a branching trail is exponential, so stop here.
 MAX_SEARCH_STEPS = 50_000
+# Ways with the same name this close are one trail, about MAX_GAP_M in degrees
+SAME_TRAIL_DEGREES = 0.001
+# Named paths shorter than this aren't worth a page of their own
+MIN_TRAIL_M = 400.0
 
 
 def _distance(a: Point, b: Point) -> float:
@@ -208,3 +214,72 @@ def _start_like(line: Line, first_way: Line) -> Line:
     return (
         line if _distance(line[0], first) <= _distance(line[-1], first) else line[::-1]
     )
+
+
+def _is_walkable(tags: dict) -> bool:
+    return (
+        tags.get("access") not in ("private", "no")
+        and tags.get("foot") not in ("private", "no")
+        and tags.get("footway") not in ("sidewalk", "crossing")
+    )
+
+
+def named_trails(ways: list[dict], relations: list[dict]) -> list[dict]:
+    """
+    Trails that OSM has only as paths with a name, in any number of pieces. Each is
+    returned as a relation of its ways, with minus the lowest way's id as its own, so
+    it can't be taken for a real relation. Left out if a hiking route of that name has
+    the same ways.
+    """
+    in_route = {
+        (member["ref"], relation.get("tags", {}).get("name", "").casefold())
+        for relation in relations
+        for member in relation.get("members", [])
+        if "ref" in member
+    }
+    by_name = defaultdict(dict)
+    for way in ways:
+        tags = way.get("tags", {})
+        name = tags.get("name", "").strip()
+        points = [(p["lon"], p["lat"]) for p in way.get("geometry", []) if p]
+        if name and len(points) > 1 and _is_walkable(tags):
+            by_name[name.casefold()][way["id"]] = (way, shapely.LineString(points))
+
+    trails = []
+    for name, found in by_name.items():
+        # Different trails can share a name, so only nearby ways belong together
+        ids = sorted(found)
+        lines = [found[id][1] for id in ids]
+        tree = shapely.STRtree(lines)
+        left = set(range(len(ids)))
+        while left:
+            group, pending = set(), [min(left)]
+            while pending:
+                i = pending.pop()
+                if i in left:
+                    left.discard(i)
+                    group.add(i)
+                    near = tree.query(lines[i], "dwithin", SAME_TRAIL_DEGREES)
+                    pending.extend(near.tolist())
+            members = [found[ids[i]][0] for i in sorted(group)]
+            if any((way["id"], name) in in_route for way in members):
+                continue
+            if sum(geodesic_length(lines[i].coords) for i in group) < MIN_TRAIL_M:
+                continue
+            trails.append(
+                {
+                    "type": "relation",
+                    "id": -members[0]["id"],
+                    "tags": members[0]["tags"],
+                    "members": [
+                        {
+                            "type": "way",
+                            "ref": way["id"],
+                            "role": "",
+                            "geometry": way["geometry"],
+                        }
+                        for way in members
+                    ],
+                }
+            )
+    return trails

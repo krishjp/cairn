@@ -1,7 +1,7 @@
 import argparse
 import logging
 from app.core.constants import PARKS, DEFAULT_SEED_BBOX
-from app.services.osm import seed_canonical_routes, seed_sample_trails
+from app.services.osm import OverpassError, seed_canonical_routes, seed_sample_trails
 from app.enrich_routes import enrich
 
 logging.basicConfig(level=logging.INFO)
@@ -45,7 +45,10 @@ def main():
         print(f"No bbox or park specified, defaulting to San Francisco: {bbox}")
 
     print(f"Starting OSM seeding for bbox: {bbox}...")
-    count = seed_canonical_routes(bbox)
+    try:
+        count = seed_canonical_routes(bbox)
+    except OverpassError as e:
+        raise SystemExit(f"{e} Please try again in a few minutes.")
     print(f"Done! Seeded {count} routes.")
 
     print("Starting automated enrichment (Wikipedia/Wikimedia)...")
@@ -55,4 +58,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

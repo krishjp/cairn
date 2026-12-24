@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -13,7 +14,7 @@ from sqlmodel import Session, delete, select
 from app.core.constants import DEFAULT_SEED_BBOX
 from app.core.db import engine
 from app.models.models import CanonicalRoute, SectionSuggestion, TrailPoint
-from app.services.osm_lines import join_ways, main_ways
+from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_sections
 from app.services.trail_line import TrailLine, geodesic_length
 
@@ -44,30 +45,48 @@ POINT_REACH_M = {
 SAME_POINT_M = 500.0
 # A section's ends must be this close to a trail's new line to move onto it
 MAX_SECTION_MOVE_M = 250.0
+# Paths people hike on that need no more than a name to be a trail
+PATHS = 'way["highway"~"^(path|footway|track|steps|bridleway)$"]["name"]'
+# How long to wait before asking a busy server again
+RETRY_WAITS_S = (5, 15)
+# Named paths are fetched this far past the area, so those at its edge are whole
+EDGE_DEGREES = 0.03
+
+
+class OverpassError(RuntimeError):
+    """The trails couldn't be fetched."""
 
 
 def _overpass(query: str) -> Optional[List[Dict[str, Any]]]:
     """The query's elements, or None if it failed."""
     headers = {
-        "User-Agent": "Cairn-Project/1.0 (github: krishjp)",
+        "User-Agent": "Cairn-Project/1.0",
         "Content-Type": "application/x-www-form-urlencoded",
     }
-    try:
-        response = requests.post(OVERPASS_URL, data={"data": query}, headers=headers)
-        response.raise_for_status()
-        data = response.json()
-    except Exception as e:
-        logger.error(f"Error fetching from Overpass: {e}")
-        return None
+    data = None
+    for wait in (*RETRY_WAITS_S, None):
+        try:
+            response = requests.post(
+                OVERPASS_URL, data={"data": query}, headers=headers, timeout=200
+            )
+            response.raise_for_status()
+            data = response.json()
+            break
+        except Exception as e:  # The public server is often busy for a moment
+            logger.error(f"Error fetching from Overpass: {e}")
+            if wait is None:
+                return None
+            time.sleep(wait)
     if "remark" in data:  # Overpass reports running out of time or memory like this
         logger.error(f"Overpass sent an incomplete answer: {data['remark']}")
         return None
     return data.get("elements", [])
 
 
-def fetch_hiking_routes(bbox: str) -> List[Dict[str, Any]]:
+def fetch_hiking_routes(bbox: str) -> Optional[List[Dict[str, Any]]]:
     """
-    Fetch hiking routes from Overpass API within a given bounding box.
+    Fetch hiking routes from Overpass API within a given bounding box. None if that
+    failed.
     bbox format: "lat_min,lon_min,lat_max,lon_max"
     """
     query = f"""
@@ -79,21 +98,57 @@ def fetch_hiking_routes(bbox: str) -> List[Dict[str, Any]]:
     );
     out geom;
     """
-    return _overpass(query) or []
+    return _overpass(query)
+
+
+def fetch_named_paths(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """The paths with a name in and just around a bounding box. None if that failed."""
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    wider = ",".join(
+        f"{value:.5f}"
+        for value in (
+            south - EDGE_DEGREES,
+            west - EDGE_DEGREES,
+            north + EDGE_DEGREES,
+            east + EDGE_DEGREES,
+        )
+    )
+    return _overpass(f"[out:json][timeout:180];{PATHS}({wider});out geom;")
+
+
+def _is_inside(element: Dict[str, Any], bbox: str) -> bool:
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    return any(
+        p and south <= p["lat"] <= north and west <= p["lon"] <= east
+        for member in element["members"]
+        for p in member["geometry"]
+    )
+
+
+def with_named_trails(
+    elements: List[Dict[str, Any]], paths: List[Dict[str, Any]], bbox: str
+) -> List[Dict[str, Any]]:
+    """The hiking routes, and the trails made of named paths that aren't one of them."""
+    trails = named_trails(paths, [e for e in elements if e["type"] == "relation"])
+    trails = [trail for trail in trails if _is_inside(trail, bbox)]
+    # A single way of a trail that is now complete isn't a trail itself
+    joined = {member["ref"] for trail in trails for member in trail["members"]}
+    return [e for e in elements if e["type"] != "way" or e["id"] not in joined] + trails
 
 
 def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:
     """
-    Fetch the named places beside the hiking routes in a bounding box, and the named
+    Fetch the named places beside the trails in a bounding box, and the named
     paths that meet them. None if that failed.
     """
     query = f"""
-    [out:json][timeout:120];
+    [out:json][timeout:180];
     relation["route"="hiking"]({bbox})->.r;
     (
       way(r.r);
       way["hiking"="yes"]({bbox});
       way["route"="hiking"]({bbox});
+      {PATHS}({bbox});
     )->.w;
     (
       node(around.w:150)["name"]["natural"~"^(peak|saddle)$"];
@@ -217,14 +272,23 @@ def import_trail(
     if line is None:
         return None
 
+    trail = TrailLine.of(line)
+    known = CanonicalRoute.osm_id == osm_id
+    if osm_id < 0:  # From named_trails, whose lowest way can change
+        if trail.length < MIN_TRAIL_M:
+            return None
+        ways = [member["ref"] for member in element["members"]]
+        known = CanonicalRoute.osm_id.in_([-way for way in ways]) | (
+            CanonicalRoute.osm_id.in_(ways) & (CanonicalRoute.name == name)
+        )
     # Locked so that nobody adds a section to the old line meanwhile
     route = session.exec(
         select(CanonicalRoute)
-        .where(CanonicalRoute.osm_id == osm_id)
+        .where(known)
+        .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
-    trail = TrailLine.of(line)
     if route and not move_sections(route, trail, MAX_SECTION_MOVE_M, session):
         logger.warning(
             f"Kept the old line of {route.name} ({osm_id}): "
@@ -269,7 +333,12 @@ def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     Seeds the canonical_routes table with data from OSM.
     Default bbox is roughly the San Francisco area.
     """
-    elements = fetch_hiking_routes(bbox)
+    routes = fetch_hiking_routes(bbox)
+    paths = fetch_named_paths(bbox) if routes is not None else None
+    if routes is None or paths is None:
+        # With only one of them, trails would be missing or in there twice
+        raise OverpassError("OpenStreetMap didn't answer, so nothing was imported.")
+    elements = with_named_trails(routes, paths, bbox)
     if not elements:
         return 0
     context = fetch_trail_context(bbox)

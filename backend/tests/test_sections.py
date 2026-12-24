@@ -28,6 +28,7 @@ from app.services.matching import (
     find_match,
     match_activity_to_route,
 )
+from app.services.osm import import_trails, with_named_trails
 from app.services.sections import get_or_create_section
 from app.services.trail_line import TrailLine
 
@@ -542,6 +543,44 @@ def test_existing_section_is_suggested_for_an_unchecked_hike(session, jmt, me):
     assert suggestion["trail"]["id"] == jmt.id
     assert suggestion["existing_section"]["id"] == section.id
     assert hike.canonical_route_id is None  # Its owner still has to say so
+
+
+def _reload(session, model):
+    session.expire_all()
+    return session.exec(select(model)).all()
+
+
+def test_named_paths_are_imported_once_and_updated(session):
+    def way(id, *lats):
+        points = [{"lat": lat, "lon": 6.0} for lat in lats]
+        tags = {"name": "Boat Trail"}
+        return {"type": "way", "id": id, "tags": tags, "geometry": points}
+
+    bbox = "50,5,51,7"
+    first = with_named_trails([], [way(8, 50.1, 50.11), way(9, 50.11, 50.12)], bbox)
+    import_trails(first, [], session)
+    # Someone mapped more of it since, with a lower id
+    more = [way(3, 50.09, 50.1), way(8, 50.1, 50.11), way(9, 50.11, 50.12)]
+    import_trails(with_named_trails([], more, bbox), [], session)
+
+    (trail,) = _reload(session, CanonicalRoute)
+    assert trail.name == "Boat Trail"
+    assert trail.length_m == pytest.approx(3337, abs=5)
+    assert with_named_trails([], [way(8, 40.1, 40.2)], bbox) == []  # Outside the area
+
+
+def test_failed_download_imports_nothing(monkeypatch):
+    monkeypatch.setattr(osm, "RETRY_WAITS_S", (0, 0))
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise ConnectionError("dropped")
+
+    monkeypatch.setattr(osm.requests, "post", fail)
+    with pytest.raises(osm.OverpassError):
+        osm.seed_canonical_routes("50,5,51,7")
+    assert len(calls) == 3
 
 
 def test_unchecked_hikes_keep_their_names(client, session, me):
