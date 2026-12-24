@@ -1,3 +1,6 @@
+import random
+
+
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 from sqlmodel import Session, select
@@ -210,3 +213,129 @@ def test_next_pair_exclude_route_ids(session: Session, client):
         },
     )
     assert excluded_all.status_code == 404
+
+
+def _hiker(session: Session, name: str, scores: list[float]):
+    user = User(display_name=name, username=name)
+    session.add(user)
+    session.flush()
+    routes = [_route(session, f"{name} {i}") for i in range(len(scores))]
+    for route, mu in zip(routes, scores):
+        _rating(session, user, route, mu=mu)
+    session.flush()
+    _as_user(user)
+    return user, routes
+
+
+def _vote(client, winner, loser):
+    response = client.post(
+        f"{BASE}/vote", params={"winner_id": winner.id, "loser_id": loser.id}
+    )
+    assert response.status_code == 200
+
+
+def _score(session: Session, user: User, route: CanonicalRoute) -> float:
+    return session.get(UserRouteRating, (user.id, route.id)).rating_score
+
+
+def test_surprise_choice_puts_the_winner_on_top(session: Session, client):
+    user, (hill, peak) = _hiker(session, "upset", [2.0, 8.5])
+
+    _vote(client, hill, peak)
+
+    assert _score(session, user, hill) > _score(session, user, peak)
+
+
+def test_every_choice_holds_as_hikes_are_added(session: Session, client):
+    user, _ = _hiker(session, "holds", [])
+    rng = random.Random(4)
+    liking = {}
+    for i in range(20):
+        route = _route(session, f"holds {i}")
+        add_hike(session, user.id, route.id)
+        liking[route.id] = rng.random()
+        client.post(
+            f"{BASE}/initialize-with-bucket",
+            params={"route_id": route.id, "bucket": 3 if liking[route.id] > 0.3 else 2},
+        )
+        while True:
+            pair = client.get(
+                f"{BASE}/next-pair", params={"fixed_route_id": route.id}
+            ).json()
+            if "route_b" not in pair:
+                break
+            ids = [pair["route_a"]["id"], pair["route_b"]["id"]]
+            # Now and then the hiker isn't consistent
+            ids.sort(key=lambda id: liking[id], reverse=rng.random() < 0.9)
+            client.post(
+                f"{BASE}/vote", params={"winner_id": ids[0], "loser_id": ids[1]}
+            )
+
+    votes = session.exec(select(Comparison).where(Comparison.user_id == user.id)).all()
+    ratings = session.exec(
+        select(UserRouteRating).where(UserRouteRating.user_id == user.id)
+    ).all()
+    score = {r.canonical_route_id: r.rating_score for r in ratings}
+    assert len(votes) > 30
+    assert all(score[v.winner_route_id] > score[v.loser_route_id] for v in votes)
+    assert all(0 <= s <= 10 for s in score.values())
+
+
+def test_next_pair_skips_hikes_already_settled(session: Session, client):
+    # The new hike beat the best one, so it beats what that one beat
+    _, (new, best, worst) = _hiker(session, "settled", [8.5, 8.4, 8.3])
+    _vote(client, best, worst)
+    _vote(client, new, best)
+
+    response = client.get(f"{BASE}/next-pair", params={"fixed_route_id": new.id})
+
+    assert response.status_code == 404
+
+
+def test_changed_answer_replaces_the_old_one(session: Session, client):
+    user, (a, b) = _hiker(session, "changed", [5.5, 5.5])
+    _vote(client, a, b)
+    _vote(client, b, a)
+
+    votes = session.exec(select(Comparison).where(Comparison.user_id == user.id)).all()
+    assert [(v.winner_route_id, v.loser_route_id) for v in votes] == [(b.id, a.id)]
+    assert _score(session, user, b) > _score(session, user, a)
+
+
+def test_new_bucket_starts_the_choices_over(session: Session, client):
+    user, (a, b, c) = _hiker(session, "mind", [8.5, 8.4, 8.3])
+    _vote(client, a, b)
+    _vote(client, b, c)
+
+    params = {"route_id": a.id, "update": True}
+    client.post(f"{BASE}/initialize-with-bucket", params={**params, "bucket": 3})
+    assert len(session.exec(select(Comparison)).all()) == 2  # Same bucket keeps them
+
+    client.post(f"{BASE}/initialize-with-bucket", params={**params, "bucket": 1})
+    votes = session.exec(select(Comparison)).all()
+    assert [(v.winner_route_id, v.loser_route_id) for v in votes] == [(b.id, c.id)]
+    assert _score(session, user, a) == 2.0
+    pair = client.get(f"{BASE}/next-pair", params={"fixed_route_id": a.id})
+    assert pair.json()["status"] == "COMPARE"
+
+
+def test_one_rating_cannot_top_public_lists(session: Session, client):
+    hikers = [User(display_name=f"P{i}", username=f"public_{i}") for i in range(3)]
+    session.add_all(hikers)
+    session.flush()
+    loved_once, liked_often = _route(session, "Once"), _route(session, "Often")
+    _rating(session, hikers[0], loved_once, mu=10.0)
+    for hiker in hikers:
+        _rating(session, hiker, liked_often, mu=7.0)
+    session.flush()
+
+    for name in ("leaderboard", "trending"):
+        rows = client.get(f"{BASE}/{name}", params={"limit": 100}).json()
+        ours = [r["name"] for r in rows if r["id"] in (loved_once.id, liked_often.id)]
+        assert ours == ["Often", "Once"]
+
+
+def test_route_detail_says_if_it_is_ranked_before_scores_show(session, client):
+    _, (route,) = _hiker(session, "early", [8.5])
+    detail = client.get(f"{BASE}/route/{route.id}").json()
+    assert detail["is_ranked"] is True and detail["personal_rating"] is None

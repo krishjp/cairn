@@ -1,11 +1,11 @@
 import math
 from typing import Tuple
 
-from sqlalchemy import case, exists
+from sqlalchemy import case, delete, exists, or_
 from sqlmodel import Session, func, select
 
 from app.core.config import settings
-from app.models.models import Activity, User, UserRouteRating
+from app.models.models import Activity, Comparison, User, UserRouteRating
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
@@ -13,6 +13,14 @@ QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
 
 # With fewer ratings than this, a private hiker's score could be read off the average
 PRIVATE_RATINGS_MIN = 3
+
+
+# Trails with fewer ratings than this come after the others in public lists, so one
+# person's favourite can't top them
+PUBLIC_LIST_MIN = 3
+
+# How far past a neighbour a hike moves when a choice puts it on the other side
+STEP = 0.05
 
 
 def is_live():
@@ -80,6 +88,86 @@ def can_see_scores(user: User, session: Session) -> bool:
 def lock_user(user: User, session: Session) -> None:
     """Makes identical requests sent at once take turns, until the next commit."""
     session.exec(select(User.id).where(User.id == user.id).with_for_update()).one()
+
+
+class Choices:
+    """
+    A hiker's scores and past choices. Every choice holds: a hike scores above those it
+    was chosen over and below those chosen over it.
+    """
+
+    def __init__(self, user: User, session: Session):
+        self.ratings = {
+            r.canonical_route_id: r
+            for r in session.exec(
+                select(UserRouteRating).where(UserRouteRating.user_id == user.id)
+            )
+        }
+        self.pairs = {
+            (c.winner_route_id, c.loser_route_id)
+            for c in session.exec(
+                select(Comparison).where(Comparison.user_id == user.id)
+            )
+        }
+
+    def limits(self, route_id: int) -> Tuple[float, float]:
+        """The scores a hike must stay between, given the choices made about it."""
+        beaten = [lost for won, lost in self.pairs if won == route_id]
+        better = [won for won, lost in self.pairs if lost == route_id]
+        score = {id: r.rating_mu for id, r in self.ratings.items()}
+        return (
+            max((score[id] for id in beaten if id in score), default=0.0),
+            min((score[id] for id in better if id in score), default=10.0),
+        )
+
+    def move(self, route_id: int, mu: float) -> None:
+        """Gives a hike a new score, or the nearest one its choices allow."""
+        low, high = self.limits(route_id)
+        rating = self.ratings[route_id]
+        if low >= high:  # Choices from before they had to hold, or that go in a circle
+            return
+        if mu <= low:
+            mu = low + min(STEP, (high - low) / 2)
+        elif mu >= high:
+            mu = high - min(STEP, (high - low) / 2)
+        rating.rating_mu = rating.rating_score = mu
+
+    def choose(self, winner_id: int, loser_id: int) -> None:
+        """Updates both scores for a new choice, which overrides the opposite one."""
+        winner, loser = self.ratings[winner_id], self.ratings[loser_id]
+        (winner_mu, winner.rating_sigma), (loser_mu, loser.rating_sigma) = (
+            update_rating(
+                winner.rating_mu,
+                winner.rating_sigma,
+                loser.rating_mu,
+                loser.rating_sigma,
+            )
+        )
+        self.pairs.discard((loser_id, winner_id))
+        # Each within its older choices first, then the winner above the loser
+        self.move(loser_id, loser_mu)
+        self.move(winner_id, winner_mu)
+        self.pairs.add((winner_id, loser_id))
+        if winner.rating_mu > loser.rating_mu:
+            return
+        ceiling = self.limits(winner_id)[1]
+        if ceiling > loser.rating_mu:
+            self.move(winner_id, winner.rating_mu)
+        else:
+            self.move(loser_id, loser.rating_mu)
+
+
+def forget_choices(user: User, route_id: int, session: Session) -> None:
+    """Drops the choices about a hike the hiker now feels differently about."""
+    session.exec(
+        delete(Comparison).where(
+            Comparison.user_id == user.id,
+            or_(
+                Comparison.winner_route_id == route_id,
+                Comparison.loser_route_id == route_id,
+            ),
+        )
+    )
 
 
 def calculate_v_w(difference: float, draw_margin: float):

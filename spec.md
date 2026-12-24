@@ -32,11 +32,13 @@ Unlike restaurants, hikes are lines, not points.
 - **Metrics:** Tracks Quality ($\mu$) and Uncertainty ($\sigma$) for every trail.
 - **Buckets**: Labelled from the hiker's own score, with the ranges the bucket screen shows: **Peak (7.0 - 10.0)**, **Another Hike (4.0 - 6.9)** and **A Hill (0.0 - 3.9)**.
 - **Active Selection**: Calibration is driven by match quality, prioritizing comparisons between trails with similar scores and high uncertainty to maximize information gain.
+- **Choices hold**: A hike always scores above those it was chosen over and below those chosen over it. Pairs whose order is already settled aren't asked.
+- **Public lists**: Trails with at least **3 ratings** come before the rest, so one person's favourite can't top them.
 - **Metric:** Human-readable **1.00 - 10.00 scale**.
 - **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
 - **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
 - **Public averages**: A private hiker's rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average and count use public hikers only, and with none there is no score. Circle scores include every followed hiker.
-- **Logging a trail again**: The hiker can update their comment and bucket. The score is reset only if the bucket changes. The feed shows each hiker's trail once, and comparison votes don't reorder it.
+- **Changing a rating**: From the trail page, or by logging the trail again, the hiker can update their comment and bucket. Only a new bucket resets the score, and the choices about that trail with it. The feed shows each hiker's trail once, and comparison votes don't reorder it.
 - **Workflow:**
     - User promotes an activity to a Canonical Route.
     - UI presents: "Which was better: [New Hike] or [Previous Hike]?"

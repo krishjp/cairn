@@ -21,10 +21,12 @@ import math
 from datetime import datetime
 from app.api.deps import get_current_user
 from app.services.ranking_service import (
-    update_rating,
+    PUBLIC_LIST_MIN,
+    Choices,
     calculate_match_quality,
     assign_bucket_label,
     can_see_scores,
+    forget_choices,
     hikes_until_scores,
     is_live,
     lock_user,
@@ -62,13 +64,20 @@ def get_leaderboard(
 
 
 def _top_rated(limit: int, session: Session) -> list:
-    """Trails with a public score, best first, as (route, score, ratings)."""
+    """
+    Trails with a public score as (route, score, ratings): best first, those with
+    enough ratings before the rest.
+    """
     ratings = public_ratings_query().subquery()
     return session.exec(
         select(CanonicalRoute, ratings.c.score, ratings.c.count)
         .join(ratings, ratings.c.route_id == CanonicalRoute.id)
         .where(ratings.c.score.is_not(None))
-        .order_by(ratings.c.score.desc(), CanonicalRoute.id)
+        .order_by(
+            (ratings.c.count >= PUBLIC_LIST_MIN).desc(),
+            ratings.c.score.desc(),
+            CanonicalRoute.id,
+        )
         .limit(limit)
     ).all()
 
@@ -358,18 +367,17 @@ def get_next_pair(
     else:
         rating_a_mu, rating_a_sigma = rating_a.rating_mu, rating_a.rating_sigma
 
-    # Filter for uncompared pairs and calculate quality
-    existing_comps = session.exec(
-        select(Comparison).where(Comparison.user_id == current_user.id)
-    ).all()
-    seen_pairs = set()
-    for comp in existing_comps:
-        seen_pairs.add(tuple(sorted((comp.winner_route_id, comp.loser_route_id))))
-
+    # Only hikes whose order isn't settled by the choices made so far
+    choices = Choices(current_user, session)
+    low, high = choices.limits(route_a.id)
     candidates = []
     for b_route, b_rating in ranked_results:
-        pair = tuple(sorted((route_a.id, b_route.id)))
-        if pair not in seen_pairs and b_route.id not in exclude_route_ids:
+        is_settled = (
+            (route_a.id, b_route.id) in choices.pairs
+            or (b_route.id, route_a.id) in choices.pairs
+            or not low <= b_rating.rating_mu <= high
+        )
+        if not is_settled and b_route.id not in exclude_route_ids:
             quality = calculate_match_quality(
                 rating_a_mu, rating_a_sigma, b_rating.rating_mu, b_rating.rating_sigma
             )
@@ -411,7 +419,8 @@ def initialize_with_bucket(
 ):
     """
     Sets the initial score for a hike based on the selected bucket. With `update`, for
-    a trail logged again, replaces the comment, and the score if the bucket changed.
+    a trail already ranked, replaces the comment. If the bucket changed, the score and
+    the choices about the trail start over.
     """
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Route not found")
@@ -453,6 +462,7 @@ def initialize_with_bucket(
     if not rating:
         rating = UserRouteRating(user_id=current_user.id, canonical_route_id=route_id)
     if is_new_score:
+        forget_choices(current_user, route_id, session)
         rating.rating_score = rating.rating_mu = score
         rating.rating_sigma = 1.0
     rating.public_comment = public_comment
@@ -472,7 +482,8 @@ def post_vote(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Records a comparison and updates scores using TrueSkill Bayesian logic.
+    Records a comparison and updates both scores with TrueSkill, so that this choice
+    and earlier ones hold.
     """
     if winner_id == loser_id:
         raise HTTPException(
@@ -501,31 +512,22 @@ def post_vote(
     if repeated:
         return _vote_result(current_user, winner_rating, loser_rating, session)
 
-    # Record the comparison for history
-    comparison = Comparison(
-        user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
+    Choices(current_user, session).choose(winner_id, loser_id)
+    # The hiker changed their answer
+    opposite = session.exec(
+        select(Comparison).where(
+            Comparison.user_id == current_user.id,
+            Comparison.winner_route_id == loser_id,
+            Comparison.loser_route_id == winner_id,
+        )
+    ).all()
+    for comparison in opposite:
+        session.delete(comparison)
+    session.add(
+        Comparison(
+            user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
+        )
     )
-    session.add(comparison)
-
-    # Apply TrueSkill Update
-    (new_w_mu, new_w_sigma), (new_l_mu, new_l_sigma) = update_rating(
-        winner_rating.rating_mu,
-        winner_rating.rating_sigma,
-        loser_rating.rating_mu,
-        loser_rating.rating_sigma,
-    )
-
-    # Update the records
-    winner_rating.rating_mu = new_w_mu
-    winner_rating.rating_sigma = new_w_sigma
-    winner_rating.rating_score = new_w_mu  # Display score is the Mean
-
-    loser_rating.rating_mu = new_l_mu
-    loser_rating.rating_sigma = new_l_sigma
-    loser_rating.rating_score = new_l_mu  # Display score is the Mean
-
-    session.add(winner_rating)
-    session.add(loser_rating)
     session.commit()
 
     return _vote_result(current_user, winner_rating, loser_rating, session)
@@ -708,6 +710,7 @@ def get_route_detail(
         "personal_rating": round(personal.rating_score, 2)
         if personal and show_scores
         else None,
+        "is_ranked": personal is not None,
         "circle_avg": round(circle_avg, 2)
         if circle_avg is not None and show_scores
         else None,
