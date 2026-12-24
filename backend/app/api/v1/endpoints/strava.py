@@ -3,14 +3,14 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from sqlmodel import Session, select, func
+from sqlmodel import Session, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
 from app.services.matching import match_activity_to_route
-from app.services.ranking_service import can_see_scores
+from app.services.ranking_service import hikes_until_scores
 from app.models.models import (
     User,
     Activity,
@@ -18,6 +18,7 @@ from app.models.models import (
     Follow,
     CanonicalRoute,
     UserRouteRating,
+    activity_fields,
 )
 from app.api.deps import get_current_user
 import uuid
@@ -105,7 +106,8 @@ def finish_link(
     except Exception as e:
         logger.error(f"Strava link error: {e}")
         raise HTTPException(
-            status_code=400, detail="Strava didn't confirm the connection. Please try again."
+            status_code=400,
+            detail="Strava didn't confirm the connection. Please try again.",
         )
 
     account = session.get(StravaAccount, strava_id)
@@ -162,7 +164,9 @@ async def callback(
 
         if not strava_acc:
             # Create user first
-            display_name = f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip()
+            display_name = (
+                f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip()
+            )
             user = User(
                 display_name=display_name,
                 username=unique_username(display_name, session),
@@ -325,8 +329,7 @@ async def get_user_activities(
 
     result = []
     for act in activities:
-        hidden = {"raw_polyline"} if is_own else {"raw_polyline", "notes"}
-        act_dict = act.model_dump(exclude=hidden)
+        act_dict = activity_fields(act, exclude=() if is_own else ("notes",))
 
         if act.canonical_route:
             act_dict["trail_name"] = act.canonical_route.name
@@ -343,9 +346,10 @@ def get_social_feed(
 ):
     """Fetch a social feed for the user, including their own and friends' activities."""
     from sqlalchemy.orm import joinedload
-    
+
     # Calibration Check: Does current user see scores?
-    show_scores = can_see_scores(current_user, session)
+    remaining = hikes_until_scores(current_user, session)
+    show_scores = remaining == 0
 
     # Get IDs of users being followed
     friend_ids_stmt = select(Follow.followed_id).where(
@@ -353,6 +357,21 @@ def get_social_feed(
     )
     friend_ids = session.exec(friend_ids_stmt).all()
     relevant_user_ids = [current_user.id] + list(friend_ids)
+
+    # Each hiker's trail shows once, as their latest hike on it
+    latest = (
+        select(Activity.id)
+        .where(Activity.user_id.in_(relevant_user_ids))
+        .where(Activity.is_ignored.is_(False))
+        .where(Activity.canonical_route_id.is_not(None))
+        .distinct(Activity.user_id, Activity.canonical_route_id)
+        .order_by(
+            Activity.user_id,
+            Activity.canonical_route_id,
+            Activity.start_date.desc().nulls_last(),
+            Activity.id,
+        )
+    )
 
     # Fetch activities: Only those with a UserRouteRating (Ranked)
     stmt = (
@@ -363,9 +382,7 @@ def get_social_feed(
             (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
             & (UserRouteRating.user_id == Activity.user_id),
         )
-        .where(Activity.user_id.in_(relevant_user_ids))
-        .where(Activity.is_ignored.is_(False))
-        .where(Activity.canonical_route_id.is_not(None))
+        .where(Activity.id.in_(latest))
         .order_by(
             UserRouteRating.last_ranked_at.desc().nulls_last(),
             Activity.start_date.desc(),
@@ -375,26 +392,33 @@ def get_social_feed(
     activities = session.exec(stmt).all()
 
     # Pre-fetch all relevant ratings to avoid N+1 queries
-    route_user_pairs = [(act.user_id, act.canonical_route_id) for act in activities if act.canonical_route_id]
+    route_user_pairs = [
+        (act.user_id, act.canonical_route_id)
+        for act in activities
+        if act.canonical_route_id
+    ]
     ratings_dict = {}
     if route_user_pairs:
         from sqlalchemy import tuple_
+
         ratings_stmt = select(UserRouteRating).where(
-            tuple_(UserRouteRating.user_id, UserRouteRating.canonical_route_id).in_(route_user_pairs)
+            tuple_(UserRouteRating.user_id, UserRouteRating.canonical_route_id).in_(
+                route_user_pairs
+            )
         )
         ratings = session.exec(ratings_stmt).all()
         ratings_dict = {(r.user_id, r.canonical_route_id): r for r in ratings}
 
     result = []
     for act in activities:
-        act_dict = act.model_dump(exclude={"raw_polyline"})
-        
+        act_dict = activity_fields(act)
+
         # Privacy: Remove Strava notes from public feed
         if "notes" in act_dict:
             del act_dict["notes"]
 
         act_dict["user_name"] = act.user.display_name
-        
+
         # Get public comment from pre-fetched ratings
         rating = ratings_dict.get((act.user_id, act.canonical_route_id))
         act_dict["public_comment"] = rating.public_comment if rating else None
@@ -403,7 +427,7 @@ def get_social_feed(
             act_dict["trail_name"] = act.canonical_route.name
             # Get the actual rating given by THIS user for THIS trail
             user_rating_obj = ratings_dict.get((act.user_id, act.canonical_route_id))
-            
+
             # Only show scores if the viewer is calibrated
             if show_scores and user_rating_obj:
                 raw_rating = user_rating_obj.rating_score
@@ -411,14 +435,13 @@ def get_social_feed(
             else:
                 act_dict["global_rating"] = None
 
-
         result.append(act_dict)
 
     return {
         "activities": result,
-        "show_scores": show_scores
+        "show_scores": show_scores,
+        "hikes_until_scores": remaining,
     }
-
 
 
 @router.post("/promote")
@@ -490,8 +513,7 @@ async def get_ignored_activities(
     activities = session.exec(stmt).all()
     result = []
     for act in activities:
-        act_dict = act.model_dump(exclude={"raw_polyline"})
-        result.append(act_dict)
+        result.append(activity_fields(act))
     return result
 
 

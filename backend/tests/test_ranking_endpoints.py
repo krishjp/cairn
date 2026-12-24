@@ -4,6 +4,7 @@ from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.core.config import settings
+from tests.conftest import add_hike
 from app.main import app
 from app.models.models import (
     Activity,
@@ -33,7 +34,7 @@ def _rating(session: Session, user: User, route: CanonicalRoute, mu=5.0, comment
         public_comment=comment,
     )
     session.add(rating)
-    session.flush()
+    add_hike(session, user.id, route.id)
     return rating
 
 
@@ -110,6 +111,8 @@ def test_initialize_blank_comment_stored_as_none_and_strip(session: Session, cli
     session.flush()
     blank = _route(session, "Blank")
     padded = _route(session, "Padded")
+    for route in (blank, padded):
+        add_hike(session, user.id, route.id)
     _as_user(user)
 
     r1 = client.post(

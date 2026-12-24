@@ -20,6 +20,7 @@ from app.models.models import (
     CanonicalRoute,
     SectionSuggestion,
     User,
+    activity_fields,
 )
 from app.services.gpx import GpxError, GpxTrack, parse_gpx
 from app.services.matching import (
@@ -27,6 +28,7 @@ from app.services.matching import (
     get_suggestion,
     match_activity_to_route,
 )
+from app.services.ranking_service import lock_user
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -58,7 +60,7 @@ class SectionChoice(BaseModel):
 
 def _result(activity: Activity, already_logged: bool) -> dict:
     return {
-        "activity": activity.model_dump(exclude={"raw_polyline"}),
+        "activity": activity_fields(activity),
         "route_id": activity.canonical_route_id,
         "already_logged": already_logged,
     }
@@ -74,7 +76,9 @@ def log_hike(
     # The hiker's "today" can be a day ahead of UTC.
     latest = datetime.now(timezone.utc).date() + timedelta(days=1)
     if not EARLIEST_HIKE <= log.hiked_on <= latest:
-        raise HTTPException(status_code=400, detail="Pick a date that isn't in the future.")
+        raise HTTPException(
+            status_code=400, detail="Pick a date that isn't in the future."
+        )
 
     route = session.get(CanonicalRoute, log.route_id)
     if not route:
@@ -82,6 +86,7 @@ def log_hike(
 
     start_date = datetime.combine(log.hiked_on, time.min)
     # Logging the same trail and day again (e.g. a double tap) changes nothing.
+    lock_user(current_user, session)
     existing = session.exec(
         select(Activity).where(
             Activity.user_id == current_user.id,
@@ -91,6 +96,7 @@ def log_hike(
         )
     ).first()
     if existing:
+        _unhide(existing, session)
         return _result(existing, already_logged=True)
 
     activity = Activity(
@@ -105,6 +111,15 @@ def log_hike(
     session.commit()
     session.refresh(activity)
     return _result(activity, already_logged=False)
+
+
+def _unhide(activity: Activity, session: Session) -> None:
+    """Logging a hidden hike again brings it back."""
+    if activity.is_ignored:
+        activity.is_ignored = False
+        session.add(activity)
+        session.commit()
+        session.refresh(activity)
 
 
 def _find_recording(
@@ -185,6 +200,7 @@ def upload_gpx(
 
     existing = _find_recording(track, current_user, session)
     if existing:
+        _unhide(existing, session)
         return {
             **_result(existing, already_logged=True),
             "suggestion": describe_suggestion(existing, session),
@@ -270,7 +286,7 @@ def accept_section(
 
 def _section_result(activity: Activity, created: bool) -> dict:
     return {
-        "activity": activity.model_dump(exclude={"raw_polyline"}),
+        "activity": activity_fields(activity),
         "route_id": activity.canonical_route_id,
         "created": created,
     }

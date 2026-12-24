@@ -49,6 +49,4 @@ app.include_router(
 app.include_router(
     activities.router, prefix=f"{settings.API_V1_STR}/activities", tags=["activities"]
 )
-app.include_router(
-    auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"]
-)
+app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])

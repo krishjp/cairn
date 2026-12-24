@@ -1,9 +1,11 @@
+# ruff: noqa: E402
 import os
 
 # Before the app is imported: it refuses to start with development settings otherwise
 os.environ.setdefault("ENVIRONMENT", "development")
 
 import pytest
+from sqlalchemy import event, inspect
 from sqlmodel import Session, select
 import uuid
 from app.main import app
@@ -17,6 +19,13 @@ def session_fixture():
     connection = engine.connect()
     transaction = connection.begin()
     session = Session(bind=connection)
+    # Users in the order added. A query returns rows in no particular order.
+    session.info["added_users"] = added = []
+    event.listen(
+        session,
+        "after_attach",
+        lambda _, obj: added.append(obj) if isinstance(obj, User) else None,
+    )
 
     yield session
 
@@ -25,8 +34,8 @@ def session_fixture():
     connection.close()
 
 
-from app.api.deps import get_current_user, get_current_admin_user
-from app.models.models import User
+from app.api.deps import get_current_user, get_current_admin_user, get_optional_user
+from app.models.models import SOURCE_MANUAL, Activity, User
 
 
 @pytest.fixture(name="client")
@@ -35,16 +44,22 @@ def client_fixture(session: Session):
         return session
 
     def mock_get_current_user():
-        # Return the first user in the session or a dummy one
+        # Return the first user added to the session, or a dummy one
+        for user in session.info["added_users"]:
+            state = inspect(user)
+            if state.pending:
+                session.flush()
+            if state.persistent:
+                return user
         all_users = session.exec(select(User)).all()
         if all_users:
             user = all_users[0]
             return user
 
         user = User(
-            display_name="Test User", 
-            id=uuid.uuid4(), 
-            username=f"testuser_{uuid.uuid4().hex[:8]}"
+            display_name="Test User",
+            id=uuid.uuid4(),
+            username=f"testuser_{uuid.uuid4().hex[:8]}",
         )
         session.add(user)
         session.flush()
@@ -59,8 +74,21 @@ def client_fixture(session: Session):
 
     app.dependency_overrides[get_session] = get_session_override
     app.dependency_overrides[get_current_user] = mock_get_current_user
+    app.dependency_overrides[get_optional_user] = lambda: app.dependency_overrides[
+        get_current_user
+    ]()
     app.dependency_overrides[get_current_admin_user] = mock_get_current_admin_user
 
     client = TestClient(app)
     yield client
     app.dependency_overrides.clear()
+
+
+def add_hike(session, user_id, route_id, **fields):
+    """A hand-logged hike: ratings only count while there is one."""
+    activity = Activity(
+        user_id=user_id, canonical_route_id=route_id, source=SOURCE_MANUAL, **fields
+    )
+    session.add(activity)
+    session.flush()
+    return activity

@@ -1,4 +1,3 @@
-import ipaddress
 import logging
 import re
 from typing import Optional
@@ -9,7 +8,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
-from app.core.config import settings
+from app.core.client_ip import client_ip
 from app.core.db import get_session
 from app.models.models import AuthIdentity, User
 from app.core.redirects import require_allowed_redirect
@@ -37,7 +36,11 @@ SIGNUP_EXPIRE_MINUTES = 15
 
 def _normalize_email(value: str) -> str:
     email = value.strip().lower()
-    if len(email) > 254 or not email.isprintable() or not EMAIL_PATTERN.fullmatch(email):
+    if (
+        len(email) > 254
+        or not email.isprintable()
+        or not EMAIL_PATTERN.fullmatch(email)
+    ):
         raise ValueError("not an email address")
     return email
 
@@ -66,24 +69,6 @@ class EmailSignup(BaseModel):
         return " ".join(value.split())
 
 
-def _client_ip(request: Request) -> str:
-    """The visitor's address, with IPv6 cut to the block one customer usually gets."""
-    address = request.client.host if request.client else ""
-    if settings.CLIENT_IP_HEADER:
-        # If proxies add to a list, only the last entry comes from ours
-        forwarded = request.headers.get(settings.CLIENT_IP_HEADER, "")
-        address = forwarded.split(",")[-1].strip() or address
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return address
-    if ip.version == 6 and ip.ipv4_mapped:
-        return str(ip.ipv4_mapped)
-    if ip.version == 6:
-        return str(ipaddress.ip_network((ip, 64), strict=False))
-    return str(ip)
-
-
 def _signed_in(user: User, session: Session) -> dict:
     return {
         "status": "signed_in",
@@ -103,9 +88,7 @@ def start_email_login(
     except ValueError:
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     try:
-        token = email_login.start(
-            email, body.redirect_uri, _client_ip(request), session
-        )
+        token = email_login.start(email, body.redirect_uri, client_ip(request), session)
     except email_login.TooManyEmails:
         raise HTTPException(
             status_code=429,
@@ -211,7 +194,7 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
 async def mock_login(
     display_name: str,
     session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_admin_user)
+    current_user: User = Depends(get_current_admin_user),
 ):
     """
     Mock login for development/testing.
@@ -225,13 +208,13 @@ async def mock_login(
     # Try to find user by username
     stmt = select(User).where(User.username == uname)
     user = session.exec(stmt).first()
-    
+
     if not user:
         user = User(display_name=display_name, username=uname)
         session.add(user)
         session.commit()
         session.refresh(user)
-    
+
     access_token = create_access_token(subject=str(user.id))
     return {
         "status": "success",

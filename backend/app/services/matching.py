@@ -303,7 +303,12 @@ def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSugg
     if not saved:
         # Never checked, or trails were imported since. Assigning the hike is left to
         # its owner here, because this runs when they only look at their list.
-        _, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+        match, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+        if match and match[0].parent_id:  # The section exists already, so offer it
+            section = match[0]
+            trail = session.get(CanonicalRoute, section.parent_id)
+            fit = Fit(match[1], section.start_m, section.end_m, section.length_m)
+            partial = (trail, fit)
         saved = _save_suggestion(activity, partial, session)
     return saved if saved.route_id else None
 

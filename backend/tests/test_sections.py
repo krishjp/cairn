@@ -11,6 +11,7 @@ from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
 from sqlmodel import Session, delete, select
 
+from tests.conftest import add_hike
 from app.core.config import settings
 from app.core.db import engine
 from app.models.models import (
@@ -22,7 +23,11 @@ from app.models.models import (
     UserRouteRating,
 )
 from app.services import osm, strava, strava_mock
-from app.services.matching import find_match, match_activity_to_route
+from app.services.matching import (
+    describe_suggestion,
+    find_match,
+    match_activity_to_route,
+)
 from app.services.sections import get_or_create_section
 from app.services.trail_line import TrailLine
 
@@ -360,7 +365,7 @@ def test_sections_are_best_rated_first_once_scores_show(client, session, me, jmt
     session.add(
         UserRouteRating(user_id=friend.id, canonical_route_id=ids[1], rating_score=9)
     )
-    session.flush()
+    add_hike(session, friend.id, ids[1])
 
     body = client.get(f"{API}/routes/{jmt.id}/sections").json()
     assert body["trail"]["length_m"] == jmt.length_m
@@ -375,7 +380,7 @@ def test_sections_are_best_rated_first_once_scores_show(client, session, me, jmt
         session.add(route)
         session.flush()
         session.add(UserRouteRating(user_id=me.id, canonical_route_id=route.id))
-    session.flush()
+        add_hike(session, me.id, route.id)
     body = client.get(f"{API}/routes/{jmt.id}/sections").json()
     assert [(s["id"], s["rating"]) for s in body["sections"]] == [
         (ids[1], 9),
@@ -520,3 +525,20 @@ def test_two_people_creating_the_same_section_at_once():
             )
             session.exec(delete(CanonicalRoute).where(CanonicalRoute.id == trail_id))
             session.commit()
+
+
+def test_existing_section_is_suggested_for_an_unchecked_hike(session, jmt, me):
+    """As after trails are imported again: the section is there, the hike unassigned."""
+    section, _ = get_or_create_section(jmt.id, 20_000, 30_000, None, session)
+    hike = add_hike(
+        session,
+        me.id,
+        None,
+        raw_polyline=from_shape(LineString(walk(part(jmt, 20_000, 30_000))), 4326),
+    )
+
+    suggestion = describe_suggestion(hike, session)
+
+    assert suggestion["trail"]["id"] == jmt.id
+    assert suggestion["existing_section"]["id"] == section.id
+    assert hike.canonical_route_id is None  # Its owner still has to say so

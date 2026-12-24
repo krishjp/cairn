@@ -3,10 +3,10 @@
 from typing import Optional
 
 from geoalchemy2.shape import from_shape
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.models.models import CanonicalRoute, TrailPoint, UserRouteRating
+from app.models.models import CanonicalRoute, TrailPoint
 from app.services.trail_line import TrailLine
 
 MIN_SECTION_M = 400.0
@@ -146,20 +146,6 @@ def get_or_create_section(
     session.add(section)
     session.flush()
     return section, True
-
-
-def section_ratings(route_ids: list[int], session: Session) -> dict:
-    """Global rating and number of ratings by route id, for routes that have any."""
-    rows = session.exec(
-        select(
-            UserRouteRating.canonical_route_id,
-            func.avg(UserRouteRating.rating_score),
-            func.count(),
-        )
-        .where(UserRouteRating.canonical_route_id.in_(route_ids))
-        .group_by(UserRouteRating.canonical_route_id)
-    ).all()
-    return {route_id: (rating, count) for route_id, rating, count in rows}
 
 
 def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -> dict:

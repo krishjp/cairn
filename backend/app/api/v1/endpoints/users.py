@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, select, or_
+from sqlmodel import Session, select
 from typing import List, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict
@@ -54,6 +54,14 @@ async def update_my_profile(
         changes.pop("is_private", None)
     for key, value in changes.items():
         setattr(current_user, key, value)
+    if changes.get("is_private") is False:  # Nobody needs approval any more
+        for follow in session.exec(
+            select(Follow).where(
+                Follow.followed_id == current_user.id, Follow.status == "pending"
+            )
+        ).all():
+            follow.status = "accepted"
+            session.add(follow)
 
     session.add(current_user)
     session.commit()
@@ -69,32 +77,38 @@ async def search_users(
 ):
     """Search for users by display name or username."""
     from sqlalchemy import or_
-    stmt = select(User).where(
-        or_(
-            User.display_name.ilike(f"%{query}%"),
-            User.username.ilike(f"%{query}%")
-        ),
-        User.id != current_user.id
-    ).limit(20)
+
+    stmt = (
+        select(User)
+        .where(
+            or_(
+                User.display_name.ilike(f"%{query}%"), User.username.ilike(f"%{query}%")
+            ),
+            User.id != current_user.id,
+        )
+        .limit(20)
+    )
     users = session.exec(stmt).all()
-    
+
     result = []
     for user in users:
         # Check follow status
         follow_stmt = select(Follow).where(
-            Follow.follower_id == current_user.id,
-            Follow.followed_id == user.id
+            Follow.follower_id == current_user.id, Follow.followed_id == user.id
         )
         follow = session.exec(follow_stmt).first()
-        
-        result.append({
-            "id": user.id,
-            "display_name": user.display_name,
-            "username": user.username,
-            "is_private": user.is_private,
-            "follow_status": follow.status if follow else None
-        })
+
+        result.append(
+            {
+                "id": user.id,
+                "display_name": user.display_name,
+                "username": user.username,
+                "is_private": user.is_private,
+                "follow_status": follow.status if follow else None,
+            }
+        )
     return result
+
 
 @router.post("/follow/{user_id}")
 async def follow_user(
@@ -105,46 +119,54 @@ async def follow_user(
     """Send a follow request or follow a public user."""
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot follow yourself.")
-    
+
     target_user = session.get(User, user_id)
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found.")
-    
+
     # Check if already following
     existing_stmt = select(Follow).where(
-        Follow.follower_id == current_user.id,
-        Follow.followed_id == user_id
+        Follow.follower_id == current_user.id, Follow.followed_id == user_id
     )
     existing = session.exec(existing_stmt).first()
     if existing:
+        if existing.status == "pending" and not target_user.is_private:
+            existing.status = "accepted"
+            session.add(existing)
+            session.commit()
         return {"status": existing.status}
-    
+
     status = "accepted" if not target_user.is_private else "pending"
-    new_follow = Follow(
-        follower_id=current_user.id,
-        followed_id=user_id,
-        status=status
-    )
+    new_follow = Follow(follower_id=current_user.id, followed_id=user_id, status=status)
     session.add(new_follow)
     session.commit()
     return {"status": status}
 
+
 @router.post("/unfollow/{user_id}")
 async def unfollow_user(
     user_id: uuid.UUID,
+    pending_only: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Unfollow a user or cancel a request."""
-    follow_stmt = select(Follow).where(
-        Follow.follower_id == current_user.id,
-        Follow.followed_id == user_id
+    """
+    Unfollow a user or cancel a request. With `pending_only`, only a request is
+    removed: one approved meanwhile stays, and `status` says so.
+    """
+    follow_stmt = (
+        select(Follow)
+        .where(Follow.follower_id == current_user.id, Follow.followed_id == user_id)
+        .with_for_update()
     )
     follow = session.exec(follow_stmt).first()
+    if follow and pending_only and follow.status != "pending":
+        return {"message": "Already approved.", "status": follow.status}
     if follow:
         session.delete(follow)
         session.commit()
-    return {"message": "Unfollowed successfully."}
+    return {"message": "Unfollowed successfully.", "status": None}
+
 
 @router.get("/requests", response_model=List[dict])
 async def get_follow_requests(
@@ -158,16 +180,17 @@ async def get_follow_requests(
         .where(Follow.followed_id == current_user.id, Follow.status == "pending")
     )
     results = session.exec(stmt).all()
-    
+
     return [
         {
             "follower_id": user.id,
             "display_name": user.display_name,
             "username": user.username,
-            "created_at": follow.created_at
+            "created_at": follow.created_at,
         }
         for follow, user in results
     ]
+
 
 @router.post("/requests/{follower_id}/approve")
 async def approve_request(
@@ -179,16 +202,17 @@ async def approve_request(
     follow_stmt = select(Follow).where(
         Follow.follower_id == follower_id,
         Follow.followed_id == current_user.id,
-        Follow.status == "pending"
+        Follow.status == "pending",
     )
     follow = session.exec(follow_stmt).first()
     if not follow:
         raise HTTPException(status_code=404, detail="Follow request not found.")
-    
+
     follow.status = "accepted"
     session.add(follow)
     session.commit()
     return {"message": "Request approved."}
+
 
 @router.post("/requests/{follower_id}/reject")
 async def reject_request(
@@ -200,15 +224,16 @@ async def reject_request(
     follow_stmt = select(Follow).where(
         Follow.follower_id == follower_id,
         Follow.followed_id == current_user.id,
-        Follow.status == "pending"
+        Follow.status == "pending",
     )
     follow = session.exec(follow_stmt).first()
     if not follow:
         raise HTTPException(status_code=404, detail="Follow request not found.")
-    
+
     session.delete(follow)
     session.commit()
     return {"message": "Request rejected."}
+
 
 @router.delete("/followers/{follower_id}")
 async def remove_follower(
@@ -220,13 +245,14 @@ async def remove_follower(
     follow_stmt = select(Follow).where(
         Follow.follower_id == follower_id,
         Follow.followed_id == current_user.id,
-        Follow.status == "accepted"
+        Follow.status == "accepted",
     )
     follow = session.exec(follow_stmt).first()
     if follow:
         session.delete(follow)
         session.commit()
     return {"message": "Follower removed."}
+
 
 @router.get("/friends", response_model=dict)
 async def get_friends(
@@ -241,7 +267,7 @@ async def get_friends(
         .where(Follow.follower_id == current_user.id, Follow.status == "accepted")
     )
     following = session.exec(following_stmt).all()
-    
+
     # Users who follow me
     followers_stmt = (
         select(User)
@@ -249,7 +275,7 @@ async def get_friends(
         .where(Follow.followed_id == current_user.id, Follow.status == "accepted")
     )
     followers = session.exec(followers_stmt).all()
-    
+
     # Pending requests I sent
     sent_stmt = (
         select(User)
@@ -257,9 +283,18 @@ async def get_friends(
         .where(Follow.follower_id == current_user.id, Follow.status == "pending")
     )
     sent = session.exec(sent_stmt).all()
-    
+
     return {
-        "following": [{"id": u.id, "display_name": u.display_name, "username": u.username} for u in following],
-        "followers": [{"id": u.id, "display_name": u.display_name, "username": u.username} for u in followers],
-        "sent": [{"id": u.id, "display_name": u.display_name, "username": u.username} for u in sent]
+        "following": [
+            {"id": u.id, "display_name": u.display_name, "username": u.username}
+            for u in following
+        ],
+        "followers": [
+            {"id": u.id, "display_name": u.display_name, "username": u.username}
+            for u in followers
+        ],
+        "sent": [
+            {"id": u.id, "display_name": u.display_name, "username": u.username}
+            for u in sent
+        ],
     }

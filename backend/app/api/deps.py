@@ -4,6 +4,7 @@ from jose import jwt
 from pydantic import ValidationError
 from sqlmodel import Session
 import uuid
+from typing import Optional
 
 from app.core.config import settings
 from app.core.db import get_session
@@ -37,6 +38,24 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return user
+
+
+optional_oauth2 = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.API_V1_STR}/login/access-token", auto_error=False
+)
+
+
+def get_optional_user(
+    session: Session = Depends(get_session),
+    token: Optional[str] = Depends(optional_oauth2),
+) -> Optional[User]:
+    """The signed-in user on a public endpoint, or None. A bad token is ignored."""
+    if not token:
+        return None
+    try:
+        return get_current_user(session, token)
+    except HTTPException:
+        return None
 
 
 def get_current_admin_user(

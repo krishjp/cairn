@@ -64,7 +64,7 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 comparisons with high efficiency. The system tracks both **Quality ($\mu$)** and **Uncertainty ($\sigma$)**.
 
 *   **Pairwise Comparisons:** Users calibrate their list by comparing two trails. The system uses **Active Selection** to suggest pairs that drive convergence as fast as possible.
-*   **Dynamic Percentile Bucketing**: Hikes are categorized into **Peak** (Top 25%), **Another Hike** (Mid 50%), and **A Hill** (Bottom 25%).
+*   **Buckets**: Hikes are labelled **Peak** (7.0 - 10.0), **Another Hike** (4.0 - 6.9) or **A Hill** (0.0 - 3.9) from your own score.
 
 ### 3. Social Feed & Engagement
 The **Mountain Circle** feed aggregates hiking activities from the user and their followed friends, ordered by **recency of ranking/calibration**.

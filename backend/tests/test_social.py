@@ -1,4 +1,6 @@
 import pytest
+from tests.conftest import add_hike
+from app.models.models import UserRouteRating
 from app.models.models import User, Follow, CanonicalRoute
 from sqlmodel import Session
 from app.services.ranking import record_comparison
@@ -67,6 +69,14 @@ def test_friends_leaderboard(session: Session):
 
     # friend likes r1 more than r2
     record_comparison(session, friend.id, r1.id, r2.id)
+    for route in (r1, r2):
+        add_hike(session, friend.id, route.id)
+    for i in range(5):  # Enough for me to see scores
+        mine = CanonicalRoute(name=f"Mine {i}", geometry="LINESTRING(0 0, 1 1)")
+        session.add(mine)
+        session.flush()
+        session.add(UserRouteRating(user_id=me.id, canonical_route_id=mine.id))
+        add_hike(session, me.id, mine.id)
 
     # query friends leaderboard for 'me'
     from app.api.v1.endpoints.ranking import get_friends_leaderboard

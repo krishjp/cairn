@@ -1,5 +1,5 @@
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
@@ -47,7 +47,9 @@ class User(SQLModel, table=True):
     display_name: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
-    username: str = Field(sa_column=Column(Text, unique=True, index=True, nullable=False))
+    username: str = Field(
+        sa_column=Column(Text, unique=True, index=True, nullable=False)
+    )
     is_private: bool = Field(default=False)
     is_admin: bool = Field(default=False)
 
@@ -256,6 +258,30 @@ class Activity(SQLModel, table=True):
     canonical_route: Optional[CanonicalRoute] = Relationship(
         back_populates="activities"
     )
+
+
+# Fields of a route that must not be sent as they are: scores go through
+# services.ranking_service, which decides who may see them
+ROUTE_UNSENT = {"geometry", "rating_score", "rating_mu", "rating_sigma"}
+
+
+def as_utc(moment: Optional[datetime]) -> Optional[datetime]:
+    """Times are stored in UTC without a zone. Without one, clients read them as local."""
+    return moment.replace(tzinfo=timezone.utc) if moment else None
+
+
+def start_of(activity: "Activity") -> Optional[datetime]:
+    """When a hike started. A hand-logged one is a calendar day, so it gets no zone."""
+    if activity.source == SOURCE_MANUAL:
+        return activity.start_date
+    return as_utc(activity.start_date)
+
+
+def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
+    """An activity as the API sends it."""
+    fields = activity.model_dump(exclude={"raw_polyline", *exclude})
+    fields["start_date"] = start_of(activity)
+    return fields
 
 
 class SectionSuggestion(SQLModel, table=True):

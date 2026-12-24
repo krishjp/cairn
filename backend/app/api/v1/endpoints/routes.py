@@ -5,14 +5,13 @@ from sqlmodel import Session, func, or_, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.models.models import Activity, Bookmark, CanonicalRoute, TrailPoint, User
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user
 from app.services.geometry import trim_linestring_by_meters, simplify_geometry
-from app.services.ranking_service import can_see_scores
+from app.services.ranking_service import can_see_scores, public_ratings
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
     get_or_create_section,
-    section_ratings,
     section_summary,
     trail_length,
 )
@@ -37,7 +36,11 @@ class NewSection(BaseModel):
 
 
 @router.get("/search")
-def search_routes(q: str, session: Session = Depends(get_session)):
+def search_routes(
+    q: str,
+    session: Session = Depends(get_session),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
     """Search trails and sections by name or alias. Trails come before sections."""
     q = q.strip()
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
@@ -67,16 +70,20 @@ def search_routes(q: str, session: Session = Depends(get_session)):
         )
         .limit(MAX_SEARCH_RESULTS)
     )
+    rows = session.exec(stmt).all()
+    ratings = {}
+    if current_user and can_see_scores(current_user, session):
+        ratings = public_ratings([r.id for r, _, _ in rows], session)
     return [
         {
             "id": r.id,
             "name": r.name,
-            "rating": r.rating_score,
+            "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "length_m": r.length_m,
             "parent": {"id": r.parent_id, "name": parent_name} if r.parent_id else None,
             "section_count": sections,
         }
-        for r, parent_name, sections in session.exec(stmt).all()
+        for r, parent_name, sections in rows
     ]
 
 
@@ -102,7 +109,7 @@ def get_sections(
         .order_by(TrailPoint.distance_m, TrailPoint.id)
     ).all()
 
-    ratings = section_ratings([s.id for s in sections], session)
+    ratings = public_ratings([s.id for s in sections], session)
     show_scores = can_see_scores(current_user, session)
 
     def rank(section: CanonicalRoute):
@@ -140,7 +147,7 @@ def create_section(
         raise HTTPException(status_code=400, detail=str(e))
     session.commit()
     session.refresh(section)
-    ratings = section_ratings([section.id], session)
+    ratings = public_ratings([section.id], session)
     show_scores = can_see_scores(current_user, session)
     return {
         "section": section_summary(section, ratings, show_scores),
@@ -155,6 +162,8 @@ def toggle_bookmark(
     current_user: User = Depends(get_current_user),
 ):
     """Toggle a bookmark for a trail."""
+    if not session.get(CanonicalRoute, route_id):
+        raise HTTPException(status_code=404, detail="Trail not found")
     stmt = select(Bookmark).where(
         Bookmark.user_id == current_user.id, Bookmark.canonical_route_id == route_id
     )
@@ -181,7 +190,17 @@ def get_bookmarks(
         select(CanonicalRoute).join(Bookmark).where(Bookmark.user_id == current_user.id)
     )
     results = session.exec(stmt).all()
-    return [{"id": r.id, "name": r.name, "rating": r.rating_score} for r in results]
+    ratings = {}
+    if can_see_scores(current_user, session):
+        ratings = public_ratings([r.id for r in results], session)
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
+        }
+        for r in results
+    ]
 
 
 @router.post("/promote-activity/{activity_id}")

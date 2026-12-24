@@ -30,10 +30,13 @@ Unlike restaurants, hikes are lines, not points.
 ### C. The Ranking Engine (The "Beli" Logic)
 - **Algorithm:** **TrueSkill Bayesian Inference**.
 - **Metrics:** Tracks Quality ($\mu$) and Uncertainty ($\sigma$) for every trail.
-- **Dynamic Bucketing**: Automatically partitions trails into **Peak (Top 25%)**, **Another Hike (Middle 50%)**, and **A Hill (Bottom 25%)** based on percentile rank.
+- **Buckets**: Labelled from the hiker's own score, with the ranges the bucket screen shows: **Peak (7.0 - 10.0)**, **Another Hike (4.0 - 6.9)** and **A Hill (0.0 - 3.9)**.
 - **Active Selection**: Calibration is driven by match quality, prioritizing comparisons between trails with similar scores and high uncertainty to maximize information gain.
 - **Metric:** Human-readable **1.00 - 10.00 scale**.
-- **Calibration Phase**: Users must rank **5 trails** before their scores are visible to the public feed.
+- **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
+- **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
+- **Public averages**: A private hiker's rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average and count use public hikers only, and with none there is no score. Circle scores include every followed hiker.
+- **Logging a trail again**: The hiker can update their comment and bucket. The score is reset only if the bucket changes. The feed shows each hiker's trail once, and comparison votes don't reorder it.
 - **Workflow:**
     - User promotes an activity to a Canonical Route.
     - UI presents: "Which was better: [New Hike] or [Previous Hike]?"
@@ -66,7 +69,7 @@ CREATE TABLE canonical_routes (
     geometry GEOMETRY(LineString, 4326),
     description TEXT,
     images JSONB, -- Array of public photo URLs
-    rating_score FLOAT, -- Unified 1.0-10.0 score
+    rating_score FLOAT, -- Unused: public averages are worked out from user_route_ratings
     rating_mu FLOAT, -- Bayesian Mean
     rating_sigma FLOAT, -- Bayesian Uncertainty
     aliases TEXT, -- Other names, one per line
@@ -135,7 +138,7 @@ CREATE TABLE user_route_ratings (
 
 ### Phase 4: Ranking & Social Discovery (Active)
 - [x] Implement TrueSkill Bayesian engine with $\mu$ and $\sigma$ updates.
-- [x] Implement Dynamic Percentile Bucketing (25/50/25).
+- [x] Implement score-based bucket labels.
 - [x] **New:** Automated Test Suite expanded to 20 integration tests covering authentication and webhook flows.
 - [x] Build "Recently Ranked" Social Feed with outer-join ordering.
 - [x] Implement Immersive Trail Detail page with Banner Overlap design.

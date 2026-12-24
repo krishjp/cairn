@@ -1,0 +1,332 @@
+"""Problems found by testing the user flows, one test each."""
+
+from datetime import datetime
+
+import pytest
+from sqlmodel import Session, select
+
+from app.api.deps import get_current_user, get_optional_user
+from app.main import app
+from app.models.models import (
+    Activity,
+    CanonicalRoute,
+    Comparison,
+    Follow,
+    User,
+    UserRouteRating,
+)
+from tests.conftest import add_hike
+
+API = "/api/v1"
+
+
+def person(session: Session, name: str, private=False) -> User:
+    user = User(display_name=name, username=f"fix_{name}", is_private=private)
+    session.add(user)
+    session.flush()
+    return user
+
+
+def trail(session: Session, name: str = "Fix Trail") -> CanonicalRoute:
+    route = CanonicalRoute(
+        name=name, geometry="LINESTRING(0 0, 0 0.01)", length_m=1100.0
+    )
+    session.add(route)
+    session.flush()
+    return route
+
+
+def rate(session, user, route, score, comment=None) -> Activity:
+    session.add(
+        UserRouteRating(
+            user_id=user.id,
+            canonical_route_id=route.id,
+            rating_score=score,
+            rating_mu=score,
+            rating_sigma=1.0,
+            public_comment=comment,
+            last_ranked_at=datetime(2026, 1, 2, 3, 0),
+        )
+    )
+    return add_hike(
+        session, user.id, route.id, start_date=datetime(2026, 1, 1), name=route.name
+    )
+
+
+def calibrate(session, user):
+    for i in range(5):
+        rate(session, user, trail(session, f"{user.display_name} warm-up {i}"), 1.0)
+
+
+def as_user(user: User):
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+def public_score(client, route):
+    """The global score on every surface that shows one, which must agree."""
+    detail = client.get(f"{API}/ranking/route/{route.id}").json()
+    search = client.get(f"{API}/routes/search", params={"q": route.name}).json()
+    board = client.get(f"{API}/ranking/leaderboard", params={"limit": 100}).json()
+    trending = client.get(f"{API}/ranking/trending", params={"limit": 100}).json()
+    listed = [
+        {r["id"]: r["global_rating"] for r in rows}.get(route.id)
+        for rows in (board, trending)
+    ]
+    scores = {detail["global_rating"], search[0]["rating"], *listed}
+    assert len(scores) == 1, scores
+    return scores.pop()
+
+
+def test_private_scores_need_three_ratings(client, session):
+    viewer = person(session, "viewer")
+    calibrate(session, viewer)
+    route = trail(session)
+    as_user(viewer)
+
+    private = person(session, "private", private=True)
+    rate(session, private, route, 9.0)
+    assert public_score(client, route) is None
+
+    rate(session, person(session, "public"), route, 3.0)
+    assert public_score(client, route) == 3.0  # Not the average, which gives 9 away
+
+    rate(session, person(session, "third"), route, 6.0)
+    assert public_score(client, route) == 6.0
+
+    private.is_private = False
+    session.add(private)
+    session.flush()
+    assert public_score(client, route) == 6.0
+
+
+def test_turning_private_takes_effect_at_once(client, session):
+    viewer = person(session, "viewer")
+    calibrate(session, viewer)
+    route = trail(session)
+    hiker = person(session, "hiker")
+    rate(session, hiker, route, 9.0)
+    as_user(viewer)
+    assert public_score(client, route) == 9.0
+
+    as_user(hiker)
+    client.patch(f"{API}/users/me", json={"is_private": True})
+    as_user(viewer)
+    assert public_score(client, route) is None
+
+
+def test_no_scores_before_calibration(client, session):
+    viewer = person(session, "viewer")
+    friend = person(session, "friend")
+    session.add(Follow(follower_id=viewer.id, followed_id=friend.id))
+    route = trail(session)
+    rate(session, friend, route, 9.0)
+    rate(session, viewer, route, 4.0)
+    as_user(viewer)
+    client.post(f"{API}/routes/bookmark/{route.id}")
+
+    mine = client.get(f"{API}/ranking/personal-leaderboard").json()
+    assert mine["hikes_until_scores"] == 4
+    assert [(r["personal_score"], r["bucket"]) for r in mine["routes"]] == [
+        (None, None)
+    ]
+    friends = client.get(f"{API}/ranking/friends-leaderboard").json()
+    assert friends[0]["friends_avg_score"] is None
+    search = client.get(f"{API}/routes/search", params={"q": route.name}).json()
+    bookmarks = client.get(f"{API}/routes/bookmarks").json()
+    assert search[0]["rating"] is None and bookmarks[0]["rating"] is None
+    detail = client.get(f"{API}/ranking/route/{route.id}").json()
+    pair = client.get(f"{API}/ranking/next-pair", params={"fixed_route_id": route.id})
+    for body in (mine["routes"][0], friends[0], detail, pair.json()["route_a"]):
+        assert not {"rating_score", "rating_mu"} & set(body)
+
+
+def test_search_signed_out_has_no_scores(client, session):
+    route = trail(session, "Signed Out Trail")
+    rate(session, person(session, "hiker"), route, 9.0)
+    app.dependency_overrides[get_optional_user] = lambda: None
+
+    res = client.get(f"{API}/routes/search", params={"q": route.name})
+
+    assert res.json()[0]["rating"] is None
+
+
+def test_unrated_trail_has_no_score(client, session):
+    viewer = person(session, "viewer")
+    calibrate(session, viewer)
+    route = trail(session, "Nobody Rated This")
+    as_user(viewer)
+    assert public_score(client, route) is None
+
+
+def test_hidden_hike_hides_its_rating_until_restored(client, session):
+    viewer = person(session, "viewer")
+    calibrate(session, viewer)
+    hiker = person(session, "hiker")
+    session.add(Follow(follower_id=viewer.id, followed_id=hiker.id))
+    route = trail(session)
+    activity = rate(session, hiker, route, 9.0, comment="Secret spot")
+
+    def seen():
+        as_user(viewer)
+        detail = client.get(f"{API}/ranking/route/{route.id}").json()
+        return (
+            public_score(client, route),
+            detail["circle_avg"],
+            len(detail["reviews"]["global"]),
+        )
+
+    def act(path):
+        as_user(hiker)
+        client.post(f"{API}/strava/{path}", params={"activity_id": str(activity.id)})
+
+    assert seen() == (9.0, 9.0, 1)
+    act("ignore")
+    assert seen() == (None, None, 0)
+    as_user(hiker)
+    assert client.get(f"{API}/ranking/personal-leaderboard").json()["routes"] == []
+    act("restore")
+    assert seen() == (9.0, 9.0, 1)
+
+
+def test_moving_a_hike_leaves_no_rating_behind(client, session):
+    hiker = person(session, "hiker")
+    old, new = trail(session, "Old One"), trail(session, "New One")
+    activity = rate(session, hiker, old, 9.0, comment="Great")
+    calibrate(session, hiker)
+    as_user(hiker)
+
+    client.post(
+        f"{API}/strava/promote",
+        params={"activity_id": str(activity.id), "route_id": new.id},
+    )
+
+    detail = client.get(f"{API}/ranking/route/{old.id}").json()
+    assert detail["global_rating"] is None and detail["personal_rating"] is None
+    assert detail["reviews"]["global"] == []
+
+
+def test_cannot_rank_a_hike_never_logged(client, session):
+    hiker = person(session, "hiker")
+    route = trail(session)
+    as_user(hiker)
+
+    res = client.post(
+        f"{API}/ranking/initialize-with-bucket",
+        params={"route_id": route.id, "bucket": 3},
+    )
+
+    assert res.status_code == 400 and "Log this hike" in res.json()["detail"]
+    assert session.exec(select(UserRouteRating)).all() == []
+
+
+def test_logging_again_updates_comment_and_bucket(client, session):
+    hiker = person(session, "hiker")
+    route = trail(session)
+    rate(session, hiker, route, 7.4, comment="First visit")
+    as_user(hiker)
+
+    def update(bucket, comment):
+        client.post(
+            f"{API}/ranking/initialize-with-bucket",
+            params={
+                "route_id": route.id,
+                "bucket": bucket,
+                "public_comment": comment,
+                "update": True,
+            },
+        )
+        rating = session.get(UserRouteRating, (hiker.id, route.id))
+        return rating.rating_score, rating.public_comment
+
+    assert update(3, "Still great") == (7.4, "Still great")  # Same bucket, same score
+    assert update(1, "Crowded") == (2.0, "Crowded")
+
+
+def test_feed_shows_a_trail_once_and_votes_do_not_reorder_it(client, session):
+    hiker = person(session, "hiker")
+    first, second = trail(session, "Older"), trail(session, "Newer")
+    rate(session, hiker, first, 5.0)
+    rate(session, hiker, second, 6.0)
+    session.get(UserRouteRating, (hiker.id, second.id)).last_ranked_at = datetime(
+        2026, 2, 1
+    )
+    latest = add_hike(
+        session, hiker.id, first.id, start_date=datetime(2026, 3, 1), name="Again"
+    )
+    as_user(hiker)
+
+    def feed():
+        return client.get(f"{API}/strava/feed").json()["activities"]
+
+    assert [a["trail_name"] for a in feed()] == ["Newer", "Older"]
+    assert feed()[1]["id"] == str(latest.id)
+
+    params = {"winner_id": first.id, "loser_id": second.id}
+    client.post(f"{API}/ranking/vote", params=params)
+    assert [a["trail_name"] for a in feed()] == ["Newer", "Older"]
+
+    # The same vote sent twice counts once
+    score = session.get(UserRouteRating, (hiker.id, first.id)).rating_score
+    client.post(f"{API}/ranking/vote", params=params)
+    assert session.get(UserRouteRating, (hiker.id, first.id)).rating_score == score
+    assert len(session.exec(select(Comparison)).all()) == 1
+
+
+def test_times_carry_a_zone_but_logged_days_do_not(client, session):
+    hiker = person(session, "hiker")
+    route = trail(session)
+    rate(session, hiker, route, 5.0, comment="Evening")
+    add_hike(session, hiker.id, trail(session, "x").id, start_date=datetime(2026, 1, 1))
+    as_user(hiker)
+
+    detail = client.get(f"{API}/ranking/route/{route.id}").json()
+    assert detail["reviews"]["global"][0]["date"] == "2026-01-02T03:00:00+00:00"
+    feed = client.get(f"{API}/strava/feed").json()["activities"]
+    assert feed[0]["start_date"] == "2026-01-01T00:00:00"
+
+
+@pytest.mark.parametrize("method", ["public", "follow_again"])
+def test_pending_request_is_accepted_once_public(client, session, method):
+    fan, star = person(session, "fan"), person(session, "star", private=True)
+    as_user(fan)
+    client.post(f"{API}/users/follow/{star.id}")
+    if method == "public":
+        as_user(star)
+        client.patch(f"{API}/users/me", json={"is_private": False})
+    else:
+        star.is_private = False
+        session.add(star)
+        session.flush()
+        client.post(f"{API}/users/follow/{star.id}")
+
+    assert session.get(Follow, (fan.id, star.id)).status == "accepted"
+
+
+def test_cancelling_a_request_keeps_an_approved_follow(client, session):
+    fan, star = person(session, "fan"), person(session, "star", private=True)
+    session.add(Follow(follower_id=fan.id, followed_id=star.id, status="accepted"))
+    session.flush()
+    as_user(fan)
+
+    res = client.post(f"{API}/users/unfollow/{star.id}", params={"pending_only": True})
+
+    assert res.json()["status"] == "accepted"
+    assert session.get(Follow, (fan.id, star.id))
+
+
+def test_logging_a_hidden_hike_again_brings_it_back(client, session):
+    hiker = person(session, "hiker")
+    route = trail(session)
+    as_user(hiker)
+    body = {"route_id": route.id, "hiked_on": "2026-05-01"}
+    first = client.post(f"{API}/activities/manual", json=body).json()["activity"]
+    client.post(f"{API}/strava/ignore", params={"activity_id": first["id"]})
+
+    again = client.post(f"{API}/activities/manual", json=body).json()
+
+    assert again["already_logged"] and again["activity"]["is_ignored"] is False
+
+
+def test_bookmarking_a_missing_trail_is_404(client, session):
+    as_user(person(session, "hiker"))
+    assert client.post(f"{API}/routes/bookmark/999999").status_code == 404

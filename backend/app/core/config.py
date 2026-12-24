@@ -72,8 +72,6 @@ class Settings(BaseSettings):
     RANKING_CALIBRATION_THRESHOLD: int = 5
 
     # Dynamic Bucket Percentiles (Must sum to 1.0)
-    RANKING_PERCENTILE_PEAK: float = 0.25  # Top 25%
-    RANKING_PERCENTILE_HIKE: float = 0.50  # Next 50%
     NGROK_AUTHTOKEN: Optional[str] = None
     NGROK_URL: Optional[str] = None
 
@@ -89,7 +87,9 @@ class Settings(BaseSettings):
         """Settings that would let someone sign in as another person in production."""
         problems = []
         if self.SECRET_KEY in PLACEHOLDER_SECRETS or len(self.SECRET_KEY) < 32:
-            problems.append("SECRET_KEY must be a random value of 32 or more characters")
+            problems.append(
+                "SECRET_KEY must be a random value of 32 or more characters"
+            )
         if self.STRAVA_MOCK:
             problems.append("STRAVA_MOCK must be off")
         entries = [e.strip() for e in self.ALLOWED_REDIRECT_ORIGINS.split(",")]

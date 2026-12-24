@@ -1,23 +1,85 @@
 import math
 from typing import Tuple
 
+from sqlalchemy import case, exists
 from sqlmodel import Session, func, select
 
 from app.core.config import settings
-from app.models.models import User, UserRouteRating
+from app.models.models import Activity, User, UserRouteRating
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
 
 
+# With fewer ratings than this, a private hiker's score could be read off the average
+PRIVATE_RATINGS_MIN = 3
+
+
+def is_live():
+    """
+    Where clause: a rating counts and shows only while its hiker has a hike on that
+    trail that isn't hidden.
+    """
+    return exists().where(
+        Activity.user_id == UserRouteRating.user_id,
+        Activity.canonical_route_id == UserRouteRating.canonical_route_id,
+        Activity.is_ignored.is_(False),
+    )
+
+
+def public_ratings_query():
+    """
+    The public average and number of ratings of each route. Private hikers count only
+    on routes with enough ratings; a route left with none has a null score.
+    """
+    total = func.count()
+    public = func.count().filter(User.is_private.is_(False))
+    everyone = total >= PRIVATE_RATINGS_MIN
+    return (
+        select(
+            UserRouteRating.canonical_route_id.label("route_id"),
+            case(
+                (everyone, func.avg(UserRouteRating.rating_score)),
+                else_=func.avg(UserRouteRating.rating_score).filter(
+                    User.is_private.is_(False)
+                ),
+            ).label("score"),
+            case((everyone, total), else_=public).label("count"),
+        )
+        .join(User, User.id == UserRouteRating.user_id)
+        .where(is_live())
+        .group_by(UserRouteRating.canonical_route_id)
+    )
+
+
+def public_ratings(route_ids: list[int], session: Session) -> dict:
+    """(score, number of ratings) by route id, for routes with a public score."""
+    stmt = public_ratings_query().where(
+        UserRouteRating.canonical_route_id.in_(route_ids)
+    )
+    return {
+        route_id: (score, count)
+        for route_id, score, count in session.exec(stmt).all()
+        if count
+    }
+
+
+def hikes_until_scores(user: User, session: Session) -> int:
+    """How many more hikes someone must rank before they see scores."""
+    ranked = session.exec(
+        select(func.count()).where(UserRouteRating.user_id == user.id, is_live())
+    ).one()
+    return max(settings.RANKING_CALIBRATION_THRESHOLD - ranked, 0)
+
+
 def can_see_scores(user: User, session: Session) -> bool:
     """Scores stay hidden until someone has ranked enough hikes of their own."""
-    ranked = session.exec(
-        select(func.count(UserRouteRating.canonical_route_id)).where(
-            UserRouteRating.user_id == user.id
-        )
-    ).one()
-    return ranked >= settings.RANKING_CALIBRATION_THRESHOLD
+    return hikes_until_scores(user, session) == 0
+
+
+def lock_user(user: User, session: Session) -> None:
+    """Makes identical requests sent at once take turns, until the next commit."""
+    session.exec(select(User.id).where(User.id == user.id).with_for_update()).one()
 
 
 def calculate_v_w(difference: float, draw_margin: float):
@@ -96,23 +158,9 @@ def calculate_match_quality(
     return quality
 
 
-def assign_bucket_label(index: int, total_ranked: int) -> str:
-    """
-    Assigns a bucket label based on percentile rank.
-    25% Peak, 50% Another Hike, 25% A Hill.
-    """
-    if total_ranked == 0:
-        return "A Hill"
-
-    peak_threshold = int(total_ranked * settings.RANKING_PERCENTILE_PEAK)
-    hike_threshold = int(
-        total_ranked
-        * (settings.RANKING_PERCENTILE_PEAK + settings.RANKING_PERCENTILE_HIKE)
-    )
-
-    if index < peak_threshold:
+def assign_bucket_label(score: float) -> str:
+    """The bucket a score falls in, with the ranges the bucket screen shows."""
+    score = round(score, 2)  # As shown to the hiker
+    if score >= 7:
         return "Peak"
-    elif index < hike_threshold:
-        return "Another Hike"
-    else:
-        return "A Hill"
+    return "Another Hike" if score >= 4 else "A Hill"
