@@ -49,8 +49,10 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | C6 | Rank the 5th hike | Scores appear in the feed, My Rankings and trail pages |
 | C7 | Winner and loser of a vote | Winner's score goes up, loser's goes down, both within 0 to 10 |
 | C8 | Double tap a bucket or a vote | Counts once |
-| C9 | Log the same trail a second time | No second rating; can update the comment and bucket; the feed shows the trail once |
+| C9 | Log the same trail a second time | Both hikes count; no second rating; can keep or redo the rating; the feed shows the trail once |
 | C10 | Hide a ranked hike, or move it to another trail | Its score and review stop showing on the old trail; restoring brings them back |
+| C11 | Rerank a hike, same bucket | Compared again, starting from the score it has; closing early keeps that score |
+| C12 | Keep the rating but change the comment | Only the comment changes |
 
 ## D. Two hikers and the same trail
 

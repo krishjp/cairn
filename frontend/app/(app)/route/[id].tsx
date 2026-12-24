@@ -198,8 +198,14 @@ export default function RouteDetailScreen() {
         <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.screen }]}>
           <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
             <Ionicons name="checkmark" size={20} color={Colors.onPrimary} />
-            <Text style={styles.logButtonText}>I hiked this</Text>
+            <Text style={styles.logButtonText}>{route.times_hiked > 0 ? 'I hiked this again' : 'I hiked this'}</Text>
           </TouchableOpacity>
+          {route.times_hiked > 0 && (
+            <Text style={styles.timesHiked}>
+              You've hiked this {route.times_hiked === 1 ? 'once' : `${route.times_hiked} times`}
+              {route.last_hiked ? `, last on ${new Date(route.last_hiked).toLocaleDateString()}` : ''}.
+            </Text>
+          )}
 
           <View style={styles.ratingGrid}>
             {[
@@ -224,7 +230,7 @@ export default function RouteDetailScreen() {
               onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
               accessibilityRole="button"
             >
-              <Text style={styles.changeRatingText}>Change my rating or review</Text>
+              <Text style={styles.changeRatingText}>Rerank or edit my review</Text>
             </TouchableOpacity>
           )}
 
@@ -463,6 +469,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  timesHiked: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: 12 - Spacing.section, marginBottom: Spacing.section },
   hiddenScores: {
     color: Colors.textSecondary,
     fontSize: 13,

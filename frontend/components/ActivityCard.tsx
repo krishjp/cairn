@@ -110,7 +110,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
         </Text>
       )}
 
-      {(hasMetrics || isStaging || needsRanking) && <View style={styles.cardFooter}>
+      {(hasMetrics || isStaging || isRankView) && <View style={styles.cardFooter}>
         {hasMetrics && <View style={styles.metricsGroup}>
           <View style={styles.footerMetric}>
             <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
@@ -177,6 +177,15 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
           >
             <Text style={styles.primaryActionText}>Rank This Hike</Text>
             <Ionicons name="arrow-forward" size={12} color={Colors.onPrimary} />
+          </TouchableOpacity>
+        ) : isRankView ? (
+          <TouchableOpacity
+            style={styles.secondaryAction}
+            onPress={() => router.push(`/ranking?fixed_id=${routeId}&again=1`)}
+            accessibilityRole="button"
+            accessibilityLabel={`Rerank ${item.name}`}
+          >
+            <Text style={styles.secondaryActionText}>Rerank</Text>
           </TouchableOpacity>
         ) : null}
       </View>}

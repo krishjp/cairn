@@ -190,6 +190,16 @@ export default function Ranking() {
       await loadNextPair(hike.id);
     });
 
+  /** Only the comment changes: the score and past comparisons stay. */
+  const keepRating = () =>
+    submit(async () => {
+      if (publicComment.trim() !== savedComment.current.trim()) {
+        await api(`/ranking/comment/${hike.id}`, { method: 'PUT', body: { public_comment: publicComment } });
+      }
+      await storage.remove(draftKey(hike.id)).catch(() => {});
+      await finish(hike.id);
+    });
+
   const vote = (winnerId: number, loserId: number) =>
     submit(async () => {
       await api('/ranking/vote', { method: 'POST', query: { winner_id: winnerId, loser_id: loserId } });
@@ -280,7 +290,7 @@ export default function Ranking() {
                 ? `${wasJustLogged ? 'Your hike was added. ' : ''}How do you feel now about `
                 : 'How would you broadly categorize your experience on '}
               <Text style={{ fontWeight: '700', color: Colors.text }}>{hike.name}</Text>?
-              {isAgain ? ' Close this to keep your rating and comment as they were.' : ''}
+              {isAgain ? ' Pick one to compare it with your other hikes again.' : ''}
             </Text>
           </View>
 
@@ -332,11 +342,24 @@ export default function Ranking() {
                 <View style={styles.bucketTextContainer}>
                   <Text style={styles.bucketTitle}>{bucket.title}</Text>
                   <Text style={styles.bucketSub}>{bucket.sub}</Text>
+                  {isAgain && hike.bucket?.toLowerCase() === bucket.title && <Text style={styles.bucketNow}>Your rating now</Text>}
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={Colors.border} />
               </TouchableOpacity>
             ))}
           </View>
+          {isAgain && (
+            <TouchableOpacity
+              style={[styles.quietButton, isSubmitting && styles.disabled]}
+              onPress={keepRating}
+              disabled={isSubmitting}
+              accessibilityRole="button"
+            >
+              <Text style={styles.quietButtonText}>
+                {publicComment.trim() === savedComment.current.trim() ? 'Keep my rating' : 'Keep my rating, save my comment'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
       </Screen>
     );
@@ -472,7 +495,7 @@ const styles = StyleSheet.create({
   emptySub: { fontSize: 16, color: Colors.textSecondary, textAlign: 'center', lineHeight: 24, fontWeight: '300', marginBottom: Spacing.section },
   doneButton: { backgroundColor: Colors.primary, paddingHorizontal: 32, paddingVertical: 16, borderRadius: Radius.control },
   doneButtonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
-  quietButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginTop: Spacing.gap },
+  quietButton: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 12, marginTop: Spacing.gap },
   quietButtonText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
   bucketContainer: { paddingHorizontal: Spacing.screen, gap: Spacing.gap },
   bucketCard: { 
@@ -488,6 +511,7 @@ const styles = StyleSheet.create({
   bucketIcon: { width: 48, alignItems: 'center' },
   bucketTextContainer: { flex: 1 },
   bucketTitle: { fontSize: 20, fontWeight: '800', color: Colors.text, textTransform: 'lowercase' },
+  bucketNow: { fontSize: 12, fontWeight: '700', color: Colors.primary, marginTop: 4 },
   bucketSub: { fontSize: 13, color: Colors.textSecondary, marginTop: 4, fontWeight: '300' },
   commentContainer: { paddingHorizontal: Spacing.screen, marginBottom: 24 },
   commentHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },

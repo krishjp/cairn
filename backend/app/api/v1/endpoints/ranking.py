@@ -430,9 +430,9 @@ def initialize_with_bucket(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Sets the initial score for a hike based on the selected bucket. With `update`, for
-    a trail already ranked, replaces the comment. If the bucket changed, the score and
-    the choices about the trail start over.
+    Sets the initial score for a hike based on the selected bucket. With `update`, a
+    trail already ranked is ranked again: the comment is replaced, the choices about
+    the trail start over, and so does the score if the bucket changed.
     """
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Route not found")
@@ -473,16 +473,36 @@ def initialize_with_bucket(
     is_new_score = not rating or assign_bucket_label(rating.rating_score) != name
     if not rating:
         rating = UserRouteRating(user_id=current_user.id, canonical_route_id=route_id)
-    if is_new_score:
-        forget_choices(current_user, route_id, session)
+    if is_new_score:  # In the same bucket, new choices move the score it has
         rating.rating_score = rating.rating_mu = score
-        rating.rating_sigma = 1.0
+    forget_choices(current_user, route_id, session)
+    rating.rating_sigma = 1.0
     rating.public_comment = public_comment
     # When the hiker last said what they think: dates the review and orders the feed
     rating.last_ranked_at = datetime.utcnow()
     session.add(rating)
     session.commit()
 
+    return {"status": "success"}
+
+
+@router.put("/comment/{route_id}")
+def change_comment(
+    route_id: int,
+    review: Review,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Change the comment on a trail already ranked, and keep its rating."""
+    lock_user(current_user, session)
+    rating = session.get(UserRouteRating, (current_user.id, route_id))
+    if not rating:
+        raise HTTPException(status_code=404, detail="Rank this hike first.")
+    comment = (review.public_comment or "").strip() or None
+    if comment != rating.public_comment:
+        rating.public_comment = comment
+        rating.last_ranked_at = datetime.utcnow()
+        session.commit()
     return {"status": "success"}
 
 
@@ -633,6 +653,19 @@ def get_route_detail(
         )
     ).first()
 
+    hiked = (
+        Activity.user_id == current_user.id,
+        Activity.canonical_route_id == route_id,
+        Activity.is_ignored.is_(False),
+    )
+    times_hiked = session.exec(select(func.count(Activity.id)).where(*hiked)).one()
+    last_hike = session.exec(
+        select(Activity)
+        .where(*hiked, Activity.start_date.is_not(None))
+        .order_by(Activity.start_date.desc())
+        .limit(1)
+    ).first()
+
     # Friend Circle Rating
     friend_ids = []
     if current_user:
@@ -723,6 +756,8 @@ def get_route_detail(
         if personal and show_scores
         else None,
         "is_ranked": personal is not None,
+        "times_hiked": times_hiked,
+        "last_hiked": start_of(last_hike) if last_hike else None,
         "circle_avg": round(circle_avg, 2)
         if circle_avg is not None and show_scores
         else None,

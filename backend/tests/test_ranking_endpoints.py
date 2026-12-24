@@ -1,4 +1,5 @@
 import random
+from datetime import datetime
 
 
 from geoalchemy2.shape import from_shape
@@ -302,15 +303,58 @@ def test_changed_answer_replaces_the_old_one(session: Session, client):
     assert _score(session, user, b) > _score(session, user, a)
 
 
+def test_reranking_in_the_same_bucket_compares_again(session: Session, client):
+    user, (a, b, c) = _hiker(session, "rerank", [8.5, 8.4, 8.3])
+    _vote(client, a, b)
+    _vote(client, a, c)
+    before = _score(session, user, a)
+    pair = {"fixed_route_id": a.id}
+    assert client.get(f"{BASE}/next-pair", params=pair).status_code == 404
+
+    params = {"route_id": a.id, "bucket": 3, "update": True}
+    client.post(f"{BASE}/initialize-with-bucket", params=params)
+    assert _score(session, user, a) == before  # Closing now loses nothing
+    assert client.get(f"{BASE}/next-pair", params=pair).json()["status"] == "COMPARE"
+
+    _vote(client, b, a)
+    assert _score(session, user, a) < _score(session, user, b)
+
+
+def test_changing_only_the_comment(session: Session, client):
+    user, (a, b) = _hiker(session, "wording", [8.5, 8.4])
+    _vote(client, a, b)
+    before = _score(session, user, a)
+
+    url = f"{BASE}/comment/{a.id}"
+    assert client.put(url, json={"public_comment": " Icy "}).status_code == 200
+    rating = session.get(UserRouteRating, (user.id, a.id))
+    assert (rating.public_comment, rating.rating_score) == ("Icy", before)
+    assert len(session.exec(select(Comparison)).all()) == 1
+    client.put(url, json={"public_comment": ""})
+    assert session.get(UserRouteRating, (user.id, a.id)).public_comment is None
+
+    unranked = _route(session, "Never ranked")
+    session.flush()
+    res = client.put(f"{BASE}/comment/{unranked.id}", json={"public_comment": "x"})
+    assert res.status_code == 404
+
+
+def test_route_detail_counts_every_hike(session: Session, client):
+    user, (route,) = _hiker(session, "repeat", [8.5])
+    for day in (3, 9):
+        add_hike(session, user.id, route.id, start_date=datetime(2026, 5, day))
+    add_hike(session, user.id, route.id, is_ignored=True)
+    detail = client.get(f"{BASE}/route/{route.id}").json()
+    assert detail["times_hiked"] == 3  # One has no date, and the hidden one is left out
+    assert detail["last_hiked"] == "2026-05-09T00:00:00"
+
+
 def test_new_bucket_starts_the_choices_over(session: Session, client):
     user, (a, b, c) = _hiker(session, "mind", [8.5, 8.4, 8.3])
     _vote(client, a, b)
     _vote(client, b, c)
 
     params = {"route_id": a.id, "update": True}
-    client.post(f"{BASE}/initialize-with-bucket", params={**params, "bucket": 3})
-    assert len(session.exec(select(Comparison)).all()) == 2  # Same bucket keeps them
-
     client.post(f"{BASE}/initialize-with-bucket", params={**params, "bucket": 1})
     votes = session.exec(select(Comparison)).all()
     assert [(v.winner_route_id, v.loser_route_id) for v in votes] == [(b.id, c.id)]
