@@ -288,6 +288,7 @@ def start_of(activity: "Activity") -> Optional[datetime]:
 
 def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
     """An activity as the API sends it."""
+    activity.id  # Reloads it after a commit, or model_dump would leave fields out
     fields = activity.model_dump(exclude={"raw_polyline", "track_breaks", *exclude})
     fields["start_date"] = start_of(activity)
     return fields

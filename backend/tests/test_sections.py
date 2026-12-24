@@ -542,3 +542,14 @@ def test_existing_section_is_suggested_for_an_unchecked_hike(session, jmt, me):
     assert suggestion["trail"]["id"] == jmt.id
     assert suggestion["existing_section"]["id"] == section.id
     assert hike.canonical_route_id is None  # Its owner still has to say so
+
+
+def test_unchecked_hikes_keep_their_names(client, session, me):
+    """Saving the first one's suggestion must not blank the ones after it."""
+    line = "SRID=4326;LINESTRING(0 0, 0.1 0.1)"
+    for name in ("One", "Two", "Three"):
+        session.add(Activity(user_id=me.id, name=name, raw_polyline=line))
+    session.commit()
+    board = client.get(f"{API}/ranking/personal-leaderboard").json()
+    names = {hike["name"] for hike in board["unmatched_activities"]}
+    assert names == {"One", "Two", "Three"}
