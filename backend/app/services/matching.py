@@ -230,6 +230,11 @@ def find_match(
     return None, None
 
 
+def _hike_line(activity: Activity) -> TrailLine:
+    """The recorded track, without the straight lines across its gaps."""
+    return TrailLine.of(activity.raw_polyline, activity.track_breaks)
+
+
 def match_activity_to_route(
     activity_id: str, session: Optional[Session] = None
 ) -> Optional[Tuple[int, float]]:
@@ -256,7 +261,7 @@ def _match_activity_to_route_with_session(
     if activity.raw_polyline is None:
         return None  # Logged by hand: there is no track to match
 
-    match, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+    match, partial = find_match(_hike_line(activity), session)
     if match:
         route, score = match
         activity.canonical_route_id = route.id
@@ -303,7 +308,7 @@ def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSugg
     if not saved:
         # Never checked, or trails were imported since. Assigning the hike is left to
         # its owner here, because this runs when they only look at their list.
-        match, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+        match, partial = find_match(_hike_line(activity), session)
         if match and match[0].parent_id:  # The section exists already, so offer it
             section = match[0]
             trail = session.get(CanonicalRoute, section.parent_id)

@@ -210,6 +210,7 @@ def upload_gpx(
         user_id=current_user.id,
         source=SOURCE_GPX,
         raw_polyline=from_shape(track.line, srid=4326),
+        track_breaks=track.breaks or None,
         name=track.name or "GPX hike",
         sport_type="Hike",
         distance=track.distance_m,

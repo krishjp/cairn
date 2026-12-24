@@ -217,7 +217,7 @@ class Activity(SQLModel, table=True):
         ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id")
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     strava_activity_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
@@ -229,6 +229,10 @@ class Activity(SQLModel, table=True):
     raw_polyline: Optional[str] = Field(
         default=None,
         sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=True),
+    )
+    # Vertices of raw_polyline reached by a gap in the recording, not on foot
+    track_breaks: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
     )
     name: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     sport_type: Optional[str] = Field(
@@ -279,7 +283,7 @@ def start_of(activity: "Activity") -> Optional[datetime]:
 
 def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
     """An activity as the API sends it."""
-    fields = activity.model_dump(exclude={"raw_polyline", *exclude})
+    fields = activity.model_dump(exclude={"raw_polyline", "track_breaks", *exclude})
     fields["start_date"] = start_of(activity)
     return fields
 
@@ -313,7 +317,7 @@ class SectionSuggestion(SQLModel, table=True):
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id")
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     winner_route_id: int = Field(foreign_key="canonical_routes.id")
     loser_route_id: int = Field(foreign_key="canonical_routes.id")
     timestamp: datetime = Field(

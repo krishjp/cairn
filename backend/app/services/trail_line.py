@@ -12,6 +12,8 @@ GEOD = pyproj.Geod(ellps="WGS84")
 METERS_PER_DEGREE = 111_320.0
 # Longer segments are split, so that treating each one as straight stays accurate.
 MAX_SEGMENT_M = 1000.0
+# Stops a line of huge jumps, saved before uploads were checked, from filling memory
+MAX_ADDED_POINTS = 100_000
 # How far a simplified line may stray, unless that leaves too many points
 SIMPLIFY_M = 5.0
 
@@ -27,12 +29,17 @@ def geodesic_length(coords) -> float:
 class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 
-    def __init__(self, coords):
+    def __init__(self, coords, breaks=None):
+        """`breaks` are vertices reached by a gap in a recording, which has no length."""
         points = np.asarray(coords, dtype=float)[:, :2]
         steps = GEOD.inv(points[:-1, 0], points[:-1, 1], points[1:, 0], points[1:, 1])[
             2
         ]
-        parts = np.maximum(np.ceil(steps / MAX_SEGMENT_M), 1).astype(int)
+        if breaks:
+            steps = np.array(steps)
+            steps[np.asarray(breaks) - 1] = 0.0
+        longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
+        parts = np.maximum(np.ceil(steps / longest), 1).astype(int)
         if parts.max(initial=1) > 1:
             pieces = [
                 np.linspace(a, b, n, endpoint=False)
@@ -45,7 +52,7 @@ class TrailLine:
         self.at = np.concatenate([[0.0], np.cumsum(steps)])
 
     @classmethod
-    def of(cls, geometry) -> "TrailLine":
+    def of(cls, geometry, breaks=None) -> "TrailLine":
         """
         From a shapely line or a geometry column's value, which is still the text it
         was set to until the row is loaded from the database.
@@ -54,7 +61,7 @@ class TrailLine:
             geometry = wkt.loads(geometry)
         elif not isinstance(geometry, LineString):
             geometry = to_shape(geometry)
-        return cls(geometry.coords)
+        return cls(geometry.coords, breaks)
 
     @property
     def length(self) -> float:

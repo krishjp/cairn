@@ -230,6 +230,12 @@ def promote_activity(
             detail="This hike was logged without a track, so it can't become a trail.",
         )
 
+    if activity.track_breaks:
+        raise HTTPException(
+            status_code=400,
+            detail="This recording has gaps, so it can't become a trail.",
+        )
+
     try:
         # Convert to Shapely and Clean
         # activity.raw_polyline is a WKBElement
