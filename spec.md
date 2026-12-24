@@ -44,7 +44,7 @@ Unlike restaurants, hikes are lines, not points.
 
 ### E. Immersive Trail Discovery
 - **Route Detail Page**: Rich dictionary-inspired view for every trail.
-- **Dynamic Imagery**: Automated photo galleries sourced from Wikimedia Commons (Public API).
+- **Trail Photos**: The trail page's header shows free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without one has no photo space.
 - **Consensus Rankings**: Displays Personal, Mountain Circle Average, and Global Consensus scores.
 - **Social Proof**: Toggleable reviews between friends and the global community.
 - **Automated Content**: Automatic Wikipedia summary fetching and Wikimedia Commons photo population during seeding.
@@ -68,7 +68,7 @@ CREATE TABLE canonical_routes (
     name TEXT,
     geometry GEOMETRY(LineString, 4326),
     description TEXT,
-    images JSONB, -- Array of public photo URLs
+    images JSONB, -- Array of photos: url, credit, license, source, name
     rating_score FLOAT, -- Unused: public averages are worked out from user_route_ratings
     rating_mu FLOAT, -- Bayesian Mean
     rating_sigma FLOAT, -- Bayesian Uncertainty

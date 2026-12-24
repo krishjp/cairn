@@ -61,12 +61,22 @@ docker compose exec backend python -m app.seed_osm --bbox "lat_min,lon_min,lat_m
 docker compose exec backend python -m app.seed_osm --sample
 ```
 
+To try the app with people in it, fill the database with demo data. This adds 76 trails and sections from 13 national and state parks and 24 made-up hikers who follow, rank and review them, without the network. It only runs with `ENVIRONMENT=development`:
+
+```bash
+docker compose exec backend python -m app.seed_demo
+```
+
+Trails with a photo show it from Wikimedia's servers, so that part needs a connection. `services/photos.py` finds photos for imported trails by matching Wikidata landmarks to the trail's line. About one in ten isn't a good header, so look through them after importing a park.
+
+It prints four hikers to [sign in](#signing-in) as. Running it again starts the made-up hikers over, and leaves other accounts alone.
+
 Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
 
 > [!IMPORTANT]
 > Trails seeded before sections were added have wrong shapes and lengths. After running the migration, seed the same areas again to repair them.
 
-Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, which the tests also use. Anything that shows it to people needs that credit.
+Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, part of which the tests use. Anything that shows it to people needs that credit.
 
 ### 5. Trail Sections
 A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
