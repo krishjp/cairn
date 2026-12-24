@@ -1,0 +1,41 @@
+import { useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+
+const MIN_QUERY_LENGTH = 3;
+
+/** Search-as-you-type over the trail database. */
+export function useTrailSearch() {
+  const { api } = useAuth();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [hasNoResults, setHasNoResults] = useState(false);
+  const latestQuery = useRef('');
+
+  const search = async (text: string) => {
+    setQuery(text);
+    setHasNoResults(false);
+    const q = text.trim();
+    latestQuery.current = q;
+    if (q.length < MIN_QUERY_LENGTH) {
+      setResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const data = await api<any[]>('/routes/search', { query: { q } });
+      if (latestQuery.current !== q) return; // A newer search has replaced this one
+      setResults(data);
+      setHasNoResults(data.length === 0);
+    } catch (err) {
+      console.error('Trail search failed:', err);
+      if (latestQuery.current === q) setResults([]);
+    } finally {
+      if (latestQuery.current === q) setIsSearching(false);
+    }
+  };
+
+  return { query, results, isSearching, hasNoResults, search, clear: () => search('') };
+}

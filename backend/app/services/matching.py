@@ -1,6 +1,6 @@
 import logging
 from typing import Optional, Tuple
-from geoalchemy2.shape import to_shape
+from geoalchemy2.shape import from_shape, to_shape
 from geoalchemy2.elements import WKBElement, WKTElement
 from shapely import wkt
 from shapely.geometry import LineString
@@ -76,6 +76,9 @@ def _match_activity_to_route_with_session(
         logger.error(f"Activity {activity_id} not found.")
         return None
 
+    if activity.raw_polyline is None:
+        return None  # Logged by hand: there is no track to match
+
     # Convert activity geometry to Shapely
     activity_shape = _to_shapely(activity.raw_polyline)
 
@@ -83,7 +86,8 @@ def _match_activity_to_route_with_session(
     candidates_statement = select(CanonicalRoute).where(
         func.ST_DWithin(
             func.ST_Transform(CanonicalRoute.geometry, 3857),
-            func.ST_Transform(activity.raw_polyline, 3857),
+            # A newly added activity still holds plain WKT, which PostGIS can't type
+            func.ST_Transform(from_shape(activity_shape, srid=4326), 3857),
             settings.MATCH_SEARCH_RADIUS_METERS,
         )
     )

@@ -1,51 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Dimensions, SafeAreaView, TextInput, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Pressable, ActivityIndicator, Platform } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { CairnLogo } from '../components/CairnLogo';
-import { StravaLogo } from '../components/StravaLogo';
-import { PoweredByStrava } from '../components/PoweredByStrava';
-
-const { height } = Dimensions.get('window');
+import { Ionicons } from '@expo/vector-icons';
+import { MAX_CONTENT_WIDTH, Screen } from '../components/Screen';
+import { apiRequest } from '../lib/api';
 
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
-  const [mockName, setMockName] = useState('');
-  const { signIn, user, isLoading } = useAuth();
+  const { user, isLoading } = useAuth();
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const contentFadeAnim = useRef(new Animated.Value(0)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
   const [isTrendingLoading, setIsTrendingLoading] = useState(true);
 
-  const segments = require('expo-router').useSegments();
+  const dismissSplash = () => {
+    Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => {
+      setShowSplash(false);
+      Animated.timing(contentFadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+    });
+  };
 
   useEffect(() => {
-    // Only redirect if we are on the landing page (segments empty)
-    if (!isLoading && user && segments.length === 0) {
-      router.replace('/(app)/dashboard');
-    }
-  }, [user, isLoading, segments]);
-
-  useEffect(() => {
-    // Splash sequence
-    const timer = setTimeout(() => {
-      // Fade out splash
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 1000,
-        useNativeDriver: true,
-      }).start(() => {
-        setShowSplash(false);
-        // Fade in content
-        Animated.timing(contentFadeAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }).start();
-      });
-    }, 2500); // Show splash for 2.5s
-
+    const timer = setTimeout(dismissSplash, 2500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -55,14 +34,7 @@ export default function Home() {
 
   const fetchTrending = async () => {
     try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/ranking/trending?limit=3`,
-        { headers: { 'ngrok-skip-browser-warning': 'true' } }
-      );
-      const data = await response.json();
-      if (Array.isArray(data)) {
-        setTrendingRoutes(data);
-      }
+      setTrendingRoutes(await apiRequest('/ranking/trending', { query: { limit: 3 } }));
     } catch (err) {
       console.error("Failed to fetch trending:", err);
     } finally {
@@ -70,11 +42,14 @@ export default function Home() {
     }
   };
 
+  if (!isLoading && user) {
+    return <Redirect href="/dashboard" />;
+  }
 
   if (showSplash) {
     return (
       <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]}>
-        <View style={styles.splashContent}>
+        <Pressable style={styles.splashContent} onPress={dismissSplash} accessibilityLabel="Skip intro">
           <CairnLogo size={120} color={Colors.primary} />
 
           <View style={styles.definitionContainer}>
@@ -87,19 +62,19 @@ export default function Home() {
               a mound of rough stones built as a memorial or landmark, typically on a hilltop or skyline.
             </Text>
           </View>
-        </View>
+        </Pressable>
       </Animated.View>
     );
   }
 
   return (
     <Animated.View style={[styles.container, { opacity: contentFadeAnim }]}>
-      <SafeAreaView style={styles.safeArea}>
+      <Screen>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>
             <CairnLogo size={32} color={Colors.primary} />
-            <TouchableOpacity onPress={() => router.push('/auth/strava')}>
+            <TouchableOpacity onPress={() => router.push('/auth/email')} style={{ paddingVertical: 12 }} accessibilityRole="button">
               <Text style={styles.loginText}>Sign In</Text>
             </TouchableOpacity>
           </View>
@@ -118,12 +93,19 @@ export default function Home() {
           {/* Primary CTA */}
           <View style={styles.actionContainer}>
             <TouchableOpacity
-              style={styles.stravaButton}
-              onPress={() => router.push('/auth/strava')}
+              style={styles.beginButton}
+              onPress={() => router.push('/auth/email')}
+              accessibilityRole="button"
             >
-              <StravaLogo size={20} color={Colors.text} />
-              <Text style={styles.stravaButtonText}>Begin with Strava</Text>
+              <Ionicons name="mail-outline" size={20} color={Colors.text} />
+              <Text style={styles.beginButtonText}>Begin with email</Text>
             </TouchableOpacity>
+            {/* Needs no account and no signal, so it must be reachable while sign-in can't finish */}
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity onPress={() => router.push('/record')} style={{ paddingVertical: 12 }} accessibilityRole="button">
+                <Text style={styles.loginText}>Record a hike</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={styles.divider} />
@@ -153,12 +135,8 @@ export default function Home() {
             </View>
 
           </View>
-
-          <View style={styles.footer}>
-            <PoweredByStrava />
-          </View>
         </ScrollView>
-      </SafeAreaView>
+      </Screen>
     </Animated.View>
   );
 }
@@ -168,9 +146,7 @@ function PreviewItem({ rank, name, rating }: { rank: number; name: string; ratin
     <View style={styles.previewItem}>
       <View style={styles.previewItemInfo}>
         <Text style={styles.rankText}>{rank}.</Text>
-        <View>
-          <Text style={styles.trailName}>{name}</Text>
-        </View>
+        <Text style={styles.trailName}>{name}</Text>
       </View>
       <View style={styles.ratingBadge}>
         <Text style={styles.ratingText}>{rating.toFixed(2)} rating</Text>
@@ -184,9 +160,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  safeArea: {
-    flex: 1,
-  },
   splashContainer: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -194,8 +167,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   splashContent: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     width: '80%',
+    maxWidth: MAX_CONTENT_WIDTH / 2,
   },
   definitionContainer: {
     marginTop: 40,
@@ -286,7 +262,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
     marginBottom: 40,
   },
-  stravaButton: {
+  beginButton: {
     backgroundColor: Colors.surface,
     flexDirection: 'row',
     height: 64,
@@ -297,7 +273,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     gap: 12,
   },
-  stravaButtonText: {
+  beginButtonText: {
     color: Colors.text,
     fontSize: 18,
     fontWeight: '700',
@@ -338,6 +314,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     backgroundColor: Colors.surface,
     padding: 20,
     borderRadius: 0,
@@ -345,6 +322,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   previewItemInfo: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -355,6 +333,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   trailName: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '300',
     color: Colors.text,
@@ -378,9 +357,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 20,
     fontStyle: 'italic',
-  },
-  footer: {
-    marginTop: 60,
-    paddingBottom: 40,
   },
 });

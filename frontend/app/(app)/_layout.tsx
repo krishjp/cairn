@@ -5,8 +5,11 @@ import { Redirect } from 'expo-router';
 export default function AppLayout() {
   const { user, isLoading } = useAuth();
 
+  // Wait for the saved session, so a reload on a deep link doesn't bounce to the landing page
+  if (isLoading) return null;
+
   // If the user is not authenticated, redirect to the landing page
-  if (!isLoading && !user) {
+  if (!user) {
     return <Redirect href="/" />;
   }
 

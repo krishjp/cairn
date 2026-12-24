@@ -1,6 +1,7 @@
 import argparse
 import uuid
 import random
+from typing import Optional
 from datetime import datetime
 from sqlmodel import Session, select
 from app.core.db import engine
@@ -85,9 +86,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Simulate Strava Webhook activity ingestion.")
     parser.add_argument("--username", type=str, required=True, help="Username to receive the activity")
     parser.add_argument("--route", type=str, help="Optional trail name to use as geometry template")
-    
-    import sys
-    from typing import Optional
     
     args = parser.parse_args()
     mock_strava_webhook(args.username, args.route)

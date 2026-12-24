@@ -7,7 +7,7 @@ A social platform for hikers to connect, track activity via Strava or custom har
 - **Frontend:** React Native (Expo) for cross-platform mobile access and Bluetooth/Map integration.
 - **Backend:** FastAPI (Python) - chosen for superior geospatial libraries (`Shapely`, `GeoPandas`, `MovingPandas`).
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
-- **Data Ingestion:** Strava API (OAuth2 + Webhooks).
+- **Data Ingestion:** Manual logs, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
 - **Map Data:** OpenStreetMap (OSM) via Overpass API.
 
 ## 3. Core Modules & Logic
@@ -73,6 +73,7 @@ CREATE TABLE activities (
     id UUID PRIMARY KEY,
     user_id UUID REFERENCES users(id),
     strava_activity_id BIGINT,
+    source TEXT NOT NULL DEFAULT 'strava', -- manual, gpx or strava; only manual may have no raw_polyline
     raw_polyline GEOMETRY(LineString, 4326),
     canonical_route_id INT REFERENCES canonical_routes(id),
     is_ignored BOOLEAN DEFAULT FALSE,

@@ -16,10 +16,34 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 1 week
 
+    # Fakes Strava for local development. Anyone can log in as the mock hiker, so
+    # never turn this on in production.
+    STRAVA_MOCK: bool = False
     STRAVA_CLIENT_ID: Optional[str] = None
     STRAVA_CLIENT_SECRET: Optional[str] = None
     STRAVA_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
     STRAVA_REDIRECT_URI: str = "http://localhost:8000/api/v1/strava/callback"
+
+    # Comma-separated places the OAuth flow may send a login token to. An entry
+    # with only a scheme (custom app schemes) allows any host/path; http(s) entries
+    # must name a host and match scheme, host and port exactly.
+    # exp:// is for Expo Go and should be removed in production.
+    ALLOWED_REDIRECT_ORIGINS: str = (
+        "cairn-app://,http://localhost:8081,http://localhost:19006,exp://"
+    )
+
+    # Email sign-in. PUBLIC_API_URL is this server as a phone or browser reaches it.
+    PUBLIC_API_URL: str = "http://localhost:8000"
+    # Without SMTP_HOST, sign-in emails are written to the log instead of sent, so
+    # set it in production.
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587  # STARTTLS, or implicit TLS on 465
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    EMAIL_FROM: str = "Cairn <no-reply@localhost>"
+
+    # GPX uploads
+    GPX_MAX_BYTES: int = 10 * 1024 * 1024
 
     # Matching Constants
     MATCH_OVERLAP_THRESHOLD: float = 0.8

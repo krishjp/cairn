@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlmodel import Session, select, func, text, or_
-from typing import Optional
+from typing import List, Optional
 from app.core.db import get_session
 from app.models.models import (
     CanonicalRoute,
@@ -228,8 +228,13 @@ def get_personal_leaderboard(
             }
         )
 
+    # `limit` applies to ranked hikes only; unranked hikes are always returned
+    # so they can still be ranked (ranked first, then unranked).
+    ranked_out = [r for r in processed_routes if r["is_ranked"]][:limit]
+    unranked_out = [r for r in processed_routes if not r["is_ranked"]]
+
     return {
-        "routes": processed_routes[:limit],
+        "routes": ranked_out + unranked_out,
         "unmatched_activities": [
             a.model_dump(exclude={"raw_polyline"}) for a in unmatched_activities
         ],
@@ -240,6 +245,7 @@ def get_personal_leaderboard(
 @router.get("/next-pair")
 def get_next_pair(
     fixed_route_id: Optional[int] = Query(None),
+    exclude_route_ids: List[int] = Query([]),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -247,6 +253,7 @@ def get_next_pair(
     Suggests the next two trails for a user to compare.
     - Always compares pinned hike (A) against ALREADY RANKED hikes (B).
     - Returns status 'FIRST' if no ranked hikes exist yet.
+    - `exclude_route_ids` are opponents the user skipped, so they aren't suggested again.
     """
     # Get the pinned route
     if not fixed_route_id:
@@ -347,7 +354,7 @@ def get_next_pair(
     candidates = []
     for b_route, b_rating in ranked_results:
         pair = tuple(sorted((route_a.id, b_route.id)))
-        if pair not in seen_pairs:
+        if pair not in seen_pairs and b_route.id not in exclude_route_ids:
             quality = calculate_match_quality(
                 rating_a_mu, rating_a_sigma, b_rating.rating_mu, b_rating.rating_sigma
             )
@@ -373,11 +380,6 @@ def get_next_pair(
         "match_quality": round(best_match_quality, 3),
     }
 
-    raise HTTPException(
-        status_code=404,
-        detail="Pinned hike has been compared against all ranked trails.",
-    )
-
 
 def sync_global_route_rating(route_id: int, session: Session):
     """Calculates and persists the global average for a route to the CanonicalRoute table."""
@@ -396,12 +398,19 @@ def sync_global_route_rating(route_id: int, session: Session):
 @router.post("/initialize-with-bucket")
 def initialize_with_bucket(
     route_id: int,
-    bucket: int,  # 1, 2, or 3
+    bucket: int = Query(..., ge=1, le=3),  # 1, 2, or 3
     public_comment: Optional[str] = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """Sets the initial score for a hike based on the selected bucket."""
+    if not session.get(CanonicalRoute, route_id):
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    # Blank or whitespace-only comments are stored as None
+    if public_comment is not None:
+        public_comment = public_comment.strip() or None
+
     # Check if already ranked
     existing = session.get(UserRouteRating, (current_user.id, route_id))
     if existing:
@@ -448,13 +457,12 @@ def post_vote(
     """
     Records a comparison and updates scores using TrueSkill Bayesian logic.
     """
-    # Record the comparison for history
-    comparison = Comparison(
-        user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
-    )
-    session.add(comparison)
+    if winner_id == loser_id:
+        raise HTTPException(
+            status_code=400, detail="A hike cannot be compared against itself."
+        )
 
-    # Fetch the ratings for both routes
+    # Fetch the ratings for both routes before recording anything
     winner_rating = session.get(UserRouteRating, (current_user.id, winner_id))
     loser_rating = session.get(UserRouteRating, (current_user.id, loser_id))
 
@@ -463,6 +471,12 @@ def post_vote(
             status_code=400,
             detail="One of the routes is not yet initialized for this user.",
         )
+
+    # Record the comparison for history
+    comparison = Comparison(
+        user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
+    )
+    session.add(comparison)
 
     # Apply TrueSkill Update
     (new_w_mu, new_w_sigma), (new_l_mu, new_l_sigma) = update_rating(
@@ -605,6 +619,7 @@ def get_route_detail(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.user_id.in_(relevant_user_ids),
             UserRouteRating.public_comment.is_not(None),
+            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
         )
         .order_by(UserRouteRating.last_ranked_at.desc())
         .limit(10)
@@ -625,6 +640,7 @@ def get_route_detail(
         .where(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.public_comment.is_not(None),
+            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
             or_(
                 User.is_private == False,
                 User.id.in_(relevant_user_ids)

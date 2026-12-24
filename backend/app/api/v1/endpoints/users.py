@@ -2,36 +2,63 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select, or_
 from typing import List, Optional
 import uuid
+from pydantic import BaseModel, ConfigDict
 
 from app.core.db import get_session
 from app.models.models import User, Follow
 from app.api.deps import get_current_user
+from app.services.accounts import own_profile
 
 router = APIRouter()
 
-@router.get("/me", response_model=User)
+
+class UserUpdate(BaseModel):
+    """The only profile fields a user may change; anything else is ignored."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    is_private: Optional[bool] = None
+    display_name: Optional[str] = None
+
+
+class OwnProfile(BaseModel):
+    """A user's own profile. `email` is private, so never return this for other users."""
+
+    id: uuid.UUID
+    display_name: Optional[str]
+    username: str
+    is_private: bool
+    is_admin: bool
+    email: Optional[str]
+    strava_linked: bool
+
+
+@router.get("/me", response_model=OwnProfile)
 async def get_my_profile(
     current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
 ):
     """Get current user's profile."""
-    return current_user
+    return own_profile(current_user, session)
 
 
-@router.patch("/me", response_model=User)
+@router.patch("/me", response_model=OwnProfile)
 async def update_my_profile(
-    user_update: dict,
+    user_update: UserUpdate,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     """Update current user's profile."""
-    for key, value in user_update.items():
-        if hasattr(current_user, key):
-            setattr(current_user, key, value)
-    
+    changes = user_update.model_dump(exclude_unset=True)
+    if changes.get("is_private") is None:
+        changes.pop("is_private", None)
+    for key, value in changes.items():
+        setattr(current_user, key, value)
+
     session.add(current_user)
     session.commit()
     session.refresh(current_user)
-    return current_user
+    return own_profile(current_user, session)
 
 
 @router.get("/search", response_model=List[dict])
@@ -136,6 +163,7 @@ async def get_follow_requests(
         {
             "follower_id": user.id,
             "display_name": user.display_name,
+            "username": user.username,
             "created_at": follow.created_at
         }
         for follow, user in results

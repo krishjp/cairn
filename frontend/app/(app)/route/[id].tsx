@@ -1,102 +1,85 @@
-import React, { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Image,
-  ActivityIndicator,
-  SafeAreaView,
-  StatusBar,
-  Dimensions,
-} from 'react-native';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-import { useLocalSearchParams, router } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
+import { LogHikeSheet } from '../../../components/LogHikeSheet';
+import { Screen } from '../../../components/Screen';
+import { ApiError } from '../../../lib/api';
+import { goBack } from '../../../lib/navigation';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
+const formatRating = (rating?: number | null) => (typeof rating === 'number' ? rating.toFixed(2) : '--');
 
 export default function RouteDetailScreen() {
-  const { id } = useLocalSearchParams();
-  const { user, token } = useAuth();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { api } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<any>(null);
   const [viewMode, setViewMode] = useState<'friends' | 'global'>('friends');
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [isLogging, setIsLogging] = useState(false);
 
-  const nextImage = () => {
-    if (route?.images) {
-      setCurrentImageIndex((prev) => (prev + 1) % route.images.length);
-    }
-  };
-
-  const prevImage = () => {
-    if (route?.images) {
-      setCurrentImageIndex((prev) => (prev - 1 + route.images.length) % route.images.length);
-    }
-  };
-
-  useEffect(() => {
-    fetchRouteDetail();
-  }, [id, user?.id]);
-
-  const fetchRouteDetail = async () => {
-    try {
-      const url = `${API_URL}/api/v1/ranking/route/${id}`;
-
-      const response = await fetch(url, {
-        headers: {
-          'ngrok-skip-browser-warning': 'true',
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const data = await response.json();
-      setRoute(data);
-      setCurrentImageIndex(0);
-    } catch (error) {
-      console.error('Error fetching route detail:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Also runs on return from ranking, to show the new score; the page stays up meanwhile
+  useFocusEffect(useCallback(() => {
+    let isCurrent = true;
+    api(`/ranking/route/${id}`)
+      .then((data) => {
+        if (!isCurrent) return;
+        setRoute(data);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!isCurrent) return;
+        const isMissing = e instanceof ApiError && [404, 422].includes(e.status);
+        setError(isMissing ? 'Hike not found.' : "Couldn't load this hike. Please try again.");
+      })
+      .finally(() => isCurrent && setLoading(false));
+    return () => {
+      isCurrent = false;
+    };
+  }, [id, api]));
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={Colors.accent} />
-      </View>
+      <Screen>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      </Screen>
     );
   }
 
-  if (!route) {
+  if (error || !route) {
     return (
-      <View style={styles.errorContainer}>
-        <Text style={styles.errorText}>Hike not found.</Text>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Text style={styles.backButtonText}>Go Back</Text>
-        </TouchableOpacity>
-      </View>
+      <Screen>
+        <View style={styles.centered}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={goBack} style={styles.backButton} accessibilityRole="button">
+            <Text style={styles.backButtonText}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      </Screen>
     );
   }
 
-  const reviews = viewMode === 'friends' ? route.reviews.friends : route.reviews.global;
+  const images: string[] = route.images ?? [];
+  const showImage = (offset: number) =>
+    setCurrentImageIndex((prev) => (prev + offset + images.length) % images.length);
+  // Older ratings may have been saved with an empty comment
+  const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" />
-      
-      {/* Header Image Section - Horizontal Gallery */}
-      <View style={styles.headerWrapper}>
+    <Screen>
+      <ScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.imageHeader}>
-          {route.images && route.images.length > 0 ? (
-            <Image 
-              source={{ uri: route.images[currentImageIndex] }} 
-              style={styles.headerImage} 
+          {images.length > 0 ? (
+            <Image
+              source={{ uri: images[currentImageIndex] }}
+              style={styles.headerImage}
               resizeMode="cover"
+              accessibilityLabel={`Photo of ${route.name}`}
             />
           ) : (
             <View style={[styles.headerImage, styles.placeholderImage]}>
@@ -104,146 +87,213 @@ export default function RouteDetailScreen() {
             </View>
           )}
 
-          {/* Slider Controls - Bottom Left */}
-          {route.images && route.images.length > 1 && (
-            <View style={styles.sliderControls}>
-              <TouchableOpacity onPress={prevImage} style={styles.sliderBtn}>
-                <Ionicons name="chevron-back" size={14} color="#FFF" />
-              </TouchableOpacity>
-              <View style={styles.sliderDivider} />
-              <TouchableOpacity onPress={nextImage} style={styles.sliderBtn}>
-                <Ionicons name="chevron-forward" size={14} color="#FFF" />
-              </TouchableOpacity>
-            </View>
-          )}
-          
-          <TouchableOpacity style={styles.backCircle} onPress={() => router.back()}>
+          <TouchableOpacity style={styles.backCircle} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={24} color="#FFF" />
           </TouchableOpacity>
 
-          {route.images && route.images.length > 1 && (
-            <View style={styles.galleryIndicator}>
-              <Ionicons name="images-outline" size={12} color="#FFF" />
-              <Text style={styles.galleryIndicatorText}>{currentImageIndex + 1} / {route.images.length}</Text>
+          {images.length > 1 && (
+            <View style={styles.sliderControls}>
+              <TouchableOpacity onPress={() => showImage(-1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Previous photo">
+                <Ionicons name="chevron-back" size={18} color="#FFF" />
+              </TouchableOpacity>
+              <Text style={styles.sliderText}>{currentImageIndex + 1} / {images.length}</Text>
+              <TouchableOpacity onPress={() => showImage(1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Next photo">
+                <Ionicons name="chevron-forward" size={18} color="#FFF" />
+              </TouchableOpacity>
             </View>
           )}
         </View>
 
-        {/* Overlapping Title Box */}
-        <View style={styles.titleOverlapBox}>
-          <Text style={styles.routeName}>{route.name}</Text>
-          <Text style={styles.locationSub}>Yosemite National Park • California</Text>
-        </View>
-      </View>
-
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Spacer for overlapping title */}
-        <View style={{ height: 50 }} />
-        {/* Rating Tiers */}
-        <View style={styles.ratingGrid}>
-          <View style={styles.ratingBox}>
-            <Text style={styles.ratingValue}>
-              {route.show_scores ? (route.personal_rating ? route.personal_rating.toFixed(2) : '--') : '--'}
-            </Text>
-            <Text style={styles.ratingLabel}>Personal</Text>
-          </View>
-          <View style={styles.ratingBox}>
-            <Text style={styles.ratingValue}>
-              {route.show_scores ? (route.circle_avg ? route.circle_avg.toFixed(2) : '--') : '--'}
-            </Text>
-            <Text style={styles.ratingLabel}>Circle</Text>
-          </View>
-          <View style={styles.ratingBox}>
-            <Text style={styles.ratingValue}>
-              {route.show_scores ? (route.global_rating ? route.global_rating.toFixed(2) : '--') : '--'}
-            </Text>
-            <Text style={styles.ratingLabel}>Global</Text>
-          </View>
-        </View>
-
-
-        {/* Description */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>About this hike</Text>
-          <Text style={styles.descriptionText}>
-            {route.description || "No description available yet for this trail. Calibration events will help define its status in the community."}
+        {/* Overlaps the photo by a fixed amount and grows downward for long names */}
+        <View style={styles.titleBox}>
+          <Text style={[styles.routeName, route.name.length > 24 && styles.routeNameLong]} accessibilityRole="header">
+            {route.name}
           </Text>
+          <Text style={styles.titleSub}>noun • trail</Text>
         </View>
 
-        {/* Reviews Section */}
-        <View style={styles.section}>
-          <View style={styles.reviewHeader}>
-            <Text style={styles.sectionTitle}>Reviews</Text>
-            <View style={styles.toggleContainer}>
-              <TouchableOpacity 
-                onPress={() => setViewMode('friends')}
-                style={[styles.toggleBtn, viewMode === 'friends' && styles.toggleBtnActive]}
-              >
-                <Text style={[styles.toggleText, viewMode === 'friends' && styles.toggleTextActive]}>Circle</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                onPress={() => setViewMode('global')}
-                style={[styles.toggleBtn, viewMode === 'global' && styles.toggleBtnActive]}
-              >
-                <Text style={[styles.toggleText, viewMode === 'global' && styles.toggleTextActive]}>Global</Text>
-              </TouchableOpacity>
-            </View>
+        <View style={styles.content}>
+          <TouchableOpacity style={styles.logButton} onPress={() => setIsLogging(true)} accessibilityRole="button">
+            <Ionicons name="checkmark" size={20} color="white" />
+            <Text style={styles.logButtonText}>I hiked this</Text>
+          </TouchableOpacity>
+
+          <View style={styles.ratingGrid}>
+            {[
+              ['Personal', route.personal_rating],
+              ['Circle', route.circle_avg],
+              ['Global', route.global_rating],
+            ].map(([label, rating]) => (
+              <View key={label} style={styles.ratingBox}>
+                <Text style={styles.ratingValue}>{formatRating(rating)}</Text>
+                <Text style={styles.ratingLabel}>{label}</Text>
+              </View>
+            ))}
           </View>
 
-          {reviews.length > 0 ? (
-            reviews.map((review: any, index: number) => (
-              <View key={index} style={styles.reviewCard}>
-                <View style={styles.reviewUserRow}>
-                  <View>
-                    <Text style={styles.reviewUser}>{review.user}</Text>
-                    <Text style={styles.reviewDate}>{new Date(review.date).toLocaleDateString()}</Text>
-                  </View>
-                  {review.rating && route.show_scores && (
-                    <View style={styles.reviewRatingBadge}>
-                      <Text style={styles.reviewRatingText}>{review.rating.toFixed(2)}</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.reviewText}>"{review.text}"</Text>
-
-              </View>
-            ))
-          ) : (
-            <Text style={styles.emptyText}>No reviews from your {viewMode} group yet.</Text>
+          {!route.show_scores && (
+            <Text style={styles.hiddenScores}>Scores stay hidden until you rank at least 5 hikes.</Text>
           )}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>About this hike</Text>
+            <Text style={styles.descriptionText}>
+              {route.description || 'No description available yet for this trail.'}
+            </Text>
+          </View>
+
+          <View style={styles.section}>
+            <View style={styles.reviewHeader}>
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Reviews</Text>
+              <View style={styles.toggleContainer}>
+                {(['friends', 'global'] as const).map((mode) => (
+                  <TouchableOpacity
+                    key={mode}
+                    onPress={() => setViewMode(mode)}
+                    style={[styles.toggleBtn, viewMode === mode && styles.toggleBtnActive]}
+                    accessibilityRole="tab"
+                    aria-selected={viewMode === mode}
+                  >
+                    <Text style={[styles.toggleText, viewMode === mode && styles.toggleTextActive]}>
+                      {mode === 'friends' ? 'Circle' : 'Global'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            {reviews.length > 0 ? (
+              reviews.map((review: any, index: number) => (
+                <View key={index} style={styles.reviewCard}>
+                  <View style={styles.reviewUserRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reviewUser}>{review.user}</Text>
+                      <Text style={styles.reviewDate}>{new Date(review.date).toLocaleDateString()}</Text>
+                    </View>
+                    {typeof review.rating === 'number' && (
+                      <View style={styles.reviewRatingBadge}>
+                        <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.reviewText}>"{review.text}"</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.emptyText}>
+                {viewMode === 'friends' ? 'No reviews from your circle yet.' : 'No reviews yet.'}
+              </Text>
+            )}
+          </View>
         </View>
-        
-        <View style={{ height: 40 }} />
       </ScrollView>
-    </SafeAreaView>
+      <LogHikeSheet trail={isLogging ? route : null} onClose={() => setIsLogging(false)} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  loadingContainer: {
+  centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: Colors.background,
+    padding: 24,
   },
-  errorContainer: {
-    flex: 1,
+  backButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    backgroundColor: Colors.primary,
+  },
+  backCircle: {
+    position: 'absolute',
+    top: 16,
+    left: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  sliderControls: {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 4,
+  },
+  sliderBtn: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sliderText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  titleBox: {
+    marginTop: -64,
+    marginHorizontal: 24,
+    backgroundColor: Colors.cardBackground,
+    padding: 20,
+    borderRadius: 2, // Minimalist dictionary feel
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  routeName: {
+    color: Colors.text,
+    fontSize: 40, // Large dictionary word
+    fontWeight: '300',
+    letterSpacing: -1,
+  },
+  routeNameLong: {
+    fontSize: 28,
+    letterSpacing: -0.5,
+  },
+  titleSub: {
+    color: Colors.primary,
+    fontSize: 14,
+    marginTop: 4,
+    fontStyle: 'italic', // Part of speech style
+  },
+  content: {
+    padding: 24,
+    paddingTop: 32,
+  },
+  logButton: {
+    flexDirection: 'row',
+    minHeight: 48,
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    marginBottom: 32,
+  },
+  logButtonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  hiddenScores: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: -16,
+    marginBottom: 32,
+  },
+  toggleBtn: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
   },
   errorText: {
     color: Colors.text,
     fontSize: 16,
     marginBottom: 20,
-  },
-  backButton: {
-    padding: 10,
-    backgroundColor: Colors.accent,
-    borderRadius: 8,
   },
   backButtonText: {
     color: '#FFF',
@@ -252,108 +302,15 @@ const styles = StyleSheet.create({
   imageHeader: {
     height: 300,
     width: '100%',
-    position: 'relative',
-  },
-  headerWrapper: {
-    position: 'relative',
-    marginBottom: 0,
-  },
-  titleOverlapBox: {
-    position: 'absolute',
-    bottom: -40,
-    left: 24,
-    right: 24,
-    backgroundColor: Colors.cardBackground,
-    padding: 20,
-    borderRadius: 2, // Minimalist dictionary feel
-    borderWidth: 1,
-    borderColor: Colors.border,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 5,
-    zIndex: 10,
   },
   headerImage: {
     width: '100%',
     height: '100%',
   },
-  galleryImage: {
-    width: SCREEN_WIDTH,
-    height: 300,
-  },
-  galleryIndicator: {
-    position: 'absolute',
-    top: 20,
-    right: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 2,
-    gap: 4,
-  },
-  galleryIndicatorText: {
-    color: '#FFF',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
   placeholderImage: {
     backgroundColor: Colors.cardBackground,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  backCircle: {
-    position: 'absolute',
-    top: 50,
-    left: 20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sliderControls: {
-    position: 'absolute',
-    bottom: 70, // Above the title overlap box
-    left: 20,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 4,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    zIndex: 20, // Above overlap box if needed
-  },
-  sliderBtn: {
-    padding: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sliderDivider: {
-    width: 1,
-    height: '100%',
-    backgroundColor: 'rgba(255,255,255,0.2)',
-  },
-  routeName: {
-    color: Colors.text,
-    fontSize: 42, // Large dictionary word
-    fontFamily: 'Inter-Light',
-    fontWeight: '300',
-    letterSpacing: -1,
-  },
-  locationSub: {
-    color: Colors.primary,
-    fontSize: 14,
-    marginTop: 4,
-    fontStyle: 'italic', // Part of speech style
-  },
-  content: {
-    flex: 1,
-    padding: 24,
   },
   ratingGrid: {
     flexDirection: 'row',
@@ -370,7 +327,6 @@ const styles = StyleSheet.create({
   ratingValue: {
     fontSize: 28,
     color: Colors.text,
-    fontFamily: 'Inter-Bold',
     fontWeight: '300',
   },
   ratingLabel: {
@@ -387,7 +343,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     color: Colors.text,
-    fontFamily: 'Inter-Bold',
     fontWeight: '700',
     marginBottom: 12,
     textTransform: 'lowercase',
@@ -413,11 +368,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  toggleBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 1, // Sharp
-  },
   toggleBtnActive: {
     backgroundColor: Colors.border,
   },
@@ -441,6 +391,7 @@ const styles = StyleSheet.create({
   reviewUserRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 12,
     marginBottom: 8,
   },
   reviewUser: {
@@ -466,7 +417,6 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: 12,
     fontWeight: '700',
-    fontFamily: 'Inter-Bold',
   },
   reviewText: {
     color: Colors.text,

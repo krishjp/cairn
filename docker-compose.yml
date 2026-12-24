@@ -24,10 +24,19 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-cairn_user}:${POSTGRES_PASSWORD:-cairn_password}@db:5432/${POSTGRES_DB:-cairn_db}
+      STRAVA_MOCK: ${STRAVA_MOCK:-false}
       STRAVA_CLIENT_ID: ${STRAVA_CLIENT_ID}
       STRAVA_CLIENT_SECRET: ${STRAVA_CLIENT_SECRET}
       STRAVA_WEBHOOK_VERIFY_TOKEN: ${STRAVA_WEBHOOK_VERIFY_TOKEN}
       SECRET_KEY: ${SECRET_KEY}
+      # The rest are passed through only when set in .env
+      ALLOWED_REDIRECT_ORIGINS:
+      PUBLIC_API_URL:
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_USERNAME:
+      SMTP_PASSWORD:
+      EMAIL_FROM:
     depends_on:
       db:
         condition: service_healthy

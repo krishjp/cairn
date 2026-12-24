@@ -24,7 +24,8 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="auth/strava" options={{ title: 'Strava Login' }} />
+          <Stack.Screen name="auth/email" options={{ headerShown: false }} />
+          <Stack.Screen name="auth/strava" options={{ title: 'Connect Strava' }} />
           <Stack.Screen name="(app)" options={{ headerShown: false }} />
         </Stack>
       </SafeAreaProvider>

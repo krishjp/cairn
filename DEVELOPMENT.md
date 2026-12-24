@@ -78,6 +78,23 @@ docker compose exec backend python -m app.manage_mock_data --attach-user <USERNA
 docker compose exec backend python -m app.manage_mock_data --attach <YOUR_USER_ID>
 ```
 
+### Signing In
+People sign in with a link or a six-digit code sent by email. Without `SMTP_HOST` in `.env`, the email is written to the backend log instead:
+```bash
+docker compose logs backend | grep -A3 "sign-in code"
+```
+To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL. Set the `SMTP_*` values in production.
+
+Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
+
+### Adding Hikes Without Strava
+Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file) or `strava`.
+
+### Mock Strava
+Set `STRAVA_MOCK=true` in `.env` to develop without a Strava account or API subscription. "Sign in with Strava" then signs you in as `mockhiker` (or connects it to your account, from Settings), and **Settings > Strava Sync** pulls hikes along the first few trails in your database (seed some first), plus one that matches no trail.
+
+Never turn this on in production: anyone could log in as the mock hiker.
+
 ### Mock Strava Webhooks
 Simulate the end-to-end ingestion flow (creation + matching) without real Strava API calls:
 ```bash
@@ -106,6 +123,13 @@ npm install
 npm run web  # For browser access
 # OR
 npx expo start  # Scan QR code with Expo Go on your phone
+```
+
+### Hike recorder
+The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:
+
+```bash
+cd frontend && npm test
 ```
 
 ## API Documentation

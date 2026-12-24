@@ -3,7 +3,20 @@ from datetime import datetime
 import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
-from sqlalchemy import BigInteger, Float, DateTime, Text, JSON
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Float,
+    DateTime,
+    Text,
+    JSON,
+    UniqueConstraint,
+)
+
+# Where an activity came from. Only a manual log may have no track.
+SOURCE_MANUAL = "manual"
+SOURCE_GPX = "gpx"
+SOURCE_STRAVA = "strava"
 
 
 class UserRouteRating(SQLModel, table=True):
@@ -77,6 +90,36 @@ class StravaAccount(SQLModel, table=True):
     user: User = Relationship(back_populates="strava_account")
 
 
+class AuthIdentity(SQLModel, table=True):
+    """A way to sign in to an account. `subject` is the provider's id for the person."""
+
+    __tablename__ = "auth_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_auth_identities_subject"),
+    )
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    provider: str = Field(sa_column=Column(Text, nullable=False))  # "email" for now
+    # For "email", the normalized address. Private: never include it in API output
+    # about anyone but the signed-in user.
+    subject: str = Field(sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class EmailLogin(SQLModel, table=True):
+    """A sign-in email: one link and one code, either of which works once."""
+
+    __tablename__ = "email_logins"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(sa_column=Column(Text, index=True, nullable=False))
+    token_hash: str = Field(sa_column=Column(Text, unique=True, nullable=False))
+    code_hash: str = Field(sa_column=Column(Text, nullable=False))
+    code_attempts: int = Field(default=0)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
+    used_at: Optional[datetime] = None
+
+
 class Follow(SQLModel, table=True):
     __tablename__ = "follows"
     follower_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
@@ -114,13 +157,28 @@ class CanonicalRoute(SQLModel, table=True):
 
 class Activity(SQLModel, table=True):
     __tablename__ = "activities"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('manual', 'gpx', 'strava')", name="ck_activities_source"
+        ),
+        CheckConstraint(
+            "source = 'manual' OR raw_polyline IS NOT NULL",
+            name="ck_activities_track",
+        ),
+    )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(foreign_key="users.id")
     strava_activity_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
-    raw_polyline: str = Field(
-        sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=False)
+    source: str = Field(
+        default=SOURCE_STRAVA,
+        sa_column=Column(Text, nullable=False, server_default=SOURCE_STRAVA),
+    )
+    # Missing for hikes logged by hand
+    raw_polyline: Optional[str] = Field(
+        default=None,
+        sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=True),
     )
     name: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     sport_type: Optional[str] = Field(

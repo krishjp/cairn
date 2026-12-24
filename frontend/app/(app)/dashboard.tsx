@@ -1,459 +1,178 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Dimensions, SafeAreaView, ActivityIndicator, TextInput } from 'react-native';
-import { useAuth } from '../../context/AuthContext';
+import React, { useCallback, useRef, useState } from 'react';
+import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
+import { ActivityCard } from '../../components/ActivityCard';
 import { CairnLogo } from '../../components/CairnLogo';
+import { LogHikeSheet } from '../../components/LogHikeSheet';
+import { MAX_CONTENT_WIDTH, Screen } from '../../components/Screen';
+import { StravaLogo } from '../../components/StravaLogo';
+import { useGpxUpload } from '../../hooks/useGpxUpload';
+import { useTrailSearch } from '../../hooks/useTrailSearch';
+import { notify } from '../../lib/dialogs';
 import { router, useFocusEffect } from 'expo-router';
 
-const { width, height } = Dimensions.get('window');
+type ViewMode = 'feed' | 'mylist';
 
 export default function Dashboard() {
-  const { user, token, signOut, signIn } = useAuth();
+  const { user, api, signOut, signIn } = useAuth();
   const [showProfile, setShowProfile] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [bookmarks, setBookmarks] = useState<string[]>([]);
-  const [mockRankingCount, setMockRankingCount] = useState(7);
-  const [viewMode, setViewMode] = useState<'feed' | 'mylist'>('feed');
-  const [showFilters, setShowFilters] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
   const [activities, setActivities] = useState<any[]>([]);
   const [userRankings, setUserRankings] = useState<any[]>([]);
   const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>([]);
   const [showScores, setShowScores] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  // The spinner only shows until a view first loads; later refreshes happen in place
+  const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: false, mylist: false });
+  const [hasError, setHasError] = useState(false);
   const [requestCount, setRequestCount] = useState(0);
   const [mockName, setMockName] = useState('');
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
+  const trailSearch = useTrailSearch();
+  const [loggingTrail, setLoggingTrail] = useState<any>(null);
+  const { pickAndUpload, isUploading } = useGpxUpload();
 
   // Matching Modal State
-  const [isMatchModalVisible, setIsMatchModalVisible] = useState(false);
   const [matchingActivity, setMatchingActivity] = useState<any>(null);
-  const [matchSearchQuery, setMatchSearchQuery] = useState('');
-  const [matchSearchResults, setMatchSearchResults] = useState<any[]>([]);
-  const [isMatchSearching, setIsMatchSearching] = useState(false);
   const [isPromoting, setIsPromoting] = useState(false);
+  const matchSearch = useTrailSearch();
+
+  const loadView = useCallback(
+    async (mode: ViewMode) => {
+      try {
+        if (mode === 'feed') {
+          const data = await api('/strava/feed');
+          setActivities(data.activities);
+          setShowScores(data.show_scores);
+        } else {
+          const data = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
+          // Unranked hikes go first, since they need the user's attention
+          setUserRankings([
+            ...data.routes.filter((r: any) => !r.is_ranked),
+            ...data.routes.filter((r: any) => r.is_ranked),
+          ]);
+          setUnmatchedActivities(data.unmatched_activities);
+          setShowScores(data.show_scores);
+        }
+        setHasError(false);
+      } catch (err) {
+        console.error(`Failed to load ${mode}:`, err);
+        setHasError(true);
+      } finally {
+        setLoadedViews((prev) => ({ ...prev, [mode]: true }));
+      }
+    },
+    [api]
+  );
+
+  const loadSocialCounts = useCallback(async () => {
+    try {
+      const [requests, friends] = await Promise.all([api('/users/requests'), api('/users/friends')]);
+      setRequestCount(requests.length);
+      setFollowingCount(friends.following?.length || 0);
+      setFollowersCount(friends.followers?.length || 0);
+      setSentCount(friends.sent?.length || 0);
+    } catch (err) {
+      console.error('Failed to fetch social stats:', err);
+    }
+  }, [api]);
 
   // Re-fetch data whenever the screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      if (user?.id) {
-        if (viewMode === 'feed') {
-          fetchActivities();
-        } else {
-          fetchUserRankings();
-        }
-        fetchRequestCount();
-      }
-    }, [user, viewMode])
+      loadView(viewMode);
+      loadSocialCounts();
+    }, [viewMode, loadView, loadSocialCounts])
   );
 
-  const fetchActivities = async () => {
-    if (!user?.id) return;
-    setIsLoading(true);
-    try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/strava/feed`,
-        { 
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          } 
-        }
-      );
-      const data = await response.json();
-      if (data && data.activities) {
-        setActivities(data.activities);
-        setShowScores(data.show_scores);
-      }
-
-    } catch (err) {
-      console.error("Failed to fetch feed:", err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchUserRankings = async () => {
-    if (!user?.id) return;
-    setIsLoading(true);
-    try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/ranking/personal-leaderboard`,
-        { 
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          } 
-        }
-      );
-      const data = await response.json();
-      if (data) {
-        if (data.routes) {
-          // Sort so unranked (is_ranked = false) are always at the top
-          const sorted = data.routes.sort((a: any, b: any) => {
-            if (a.is_ranked === b.is_ranked) return 0;
-            return a.is_ranked ? 1 : -1;
-          });
-          setUserRankings(sorted);
-        } else {
-          setUserRankings([]);
-        }
-
-        if (data.unmatched_activities) {
-          setUnmatchedActivities(data.unmatched_activities);
-        } else {
-          setUnmatchedActivities([]);
-        }
-
-        setShowScores(data.show_scores);
-      } else {
-        setUserRankings([]);
-        setUnmatchedActivities([]);
-        setShowScores(false);
-      }
-    } catch (err) {
-      console.error("Failed to fetch rankings:", err);
-      setUserRankings([]);
-      setUnmatchedActivities([]);
-      setShowScores(false);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchRequestCount = async () => {
-    if (!token) return;
-    try {
-      // Fetch incoming requests
-      const reqResponse = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/users/requests`,
-        { 
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          } 
-        }
-      );
-      const reqData = await reqResponse.json();
-      if (Array.isArray(reqData)) {
-        setRequestCount(reqData.length);
-      }
-
-      // Fetch friends/following/sent
-      const friendsResponse = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/users/friends`,
-        { 
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          } 
-        }
-      );
-      const friendsData = await friendsResponse.json();
-      if (friendsData) {
-        setFollowingCount(friendsData.following?.length || 0);
-        setFollowersCount(friendsData.followers?.length || 0);
-        setSentCount(friendsData.sent?.length || 0);
-      }
-    } catch (err) {
-      console.error("Failed to fetch social stats:", err);
-    }
-  };
-
   const handleMockLogin = async () => {
-    if (!mockName.trim() || !token) return;
+    if (!mockName.trim()) return;
     try {
-      const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/v1/auth/mock-login?display_name=${encodeURIComponent(mockName)}`, {
-        method: 'POST',
-        headers: {
-          'ngrok-skip-browser-warning': 'true',
-          'Authorization': `Bearer ${token}`
-        },
-      });
-      const data = await response.json();
-      if (data.status === 'success') {
-        setShowProfile(false);
-        signIn({
-          id: data.user.id,
-          name: data.user.display_name,
-          username: data.user.username,
-          isAdmin: data.user.is_admin,
-          isPrivate: data.user.is_private,
-          token: data.token,
-        });
-      }
-    } catch (error) {
-      console.error('Mock login failed:', error);
+      const data = await api('/auth/mock-login', { method: 'POST', query: { display_name: mockName.trim() } });
+      setShowProfile(false);
+      signIn(toSessionUser(data.user, data.token));
+    } catch (err: any) {
+      notify('Mock login failed', err.message);
     }
   };
 
-  const handleSearch = async (text: string) => {
-    setSearchQuery(text);
-    if (text.length > 2) {
-      try {
-        setIsSearching(true);
-        const response = await fetch(
-          `${process.env.EXPO_PUBLIC_API_URL}/api/v1/routes/search?q=${text}`,
-          { 
-            headers: { 
-              'ngrok-skip-browser-warning': 'true',
-              'Authorization': `Bearer ${token}`
-            } 
-          }
-        );
-        const data = await response.json();
-        if (Array.isArray(data)) {
-          setSearchResults(data);
-        } else {
-          setSearchResults([]);
-        }
-      } catch (err) {
-        console.error('Search error:', err);
-        setSearchResults([]);
-      } finally {
-        setIsSearching(false);
-      }
-    } else {
-      setSearchResults([]);
-    }
-  };
-
-  const handleMatchSearch = async (text: string) => {
-    setMatchSearchQuery(text);
-    if (text.length > 2) {
-      try {
-        setIsMatchSearching(true);
-        const response = await fetch(
-          `${process.env.EXPO_PUBLIC_API_URL}/api/v1/routes/search?q=${text}`,
-          { 
-            headers: { 
-              'ngrok-skip-browser-warning': 'true',
-              'Authorization': `Bearer ${token}`
-            } 
-          }
-        );
-        const data = await response.json();
-        if (Array.isArray(data)) {
-          setMatchSearchResults(data);
-        } else {
-          setMatchSearchResults([]);
-        }
-      } catch (err) {
-        console.error('Match search error:', err);
-        setMatchSearchResults([]);
-      } finally {
-        setIsMatchSearching(false);
-      }
-    } else {
-      setMatchSearchResults([]);
-    }
+  const closeMatchModal = () => {
+    setMatchingActivity(null);
+    matchSearch.clear();
   };
 
   const promoteActivity = async (routeId: number) => {
     if (!matchingActivity || isPromoting) return;
-
     setIsPromoting(true);
     try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/strava/promote?activity_id=${matchingActivity.id}&route_id=${routeId}`,
-        {
-          method: 'POST',
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          }
-        }
-      );
-      const data = await response.json();
-      if (data.status === 'success') {
-        setIsMatchModalVisible(false);
-        setMatchingActivity(null);
-        setMatchSearchQuery('');
-        setMatchSearchResults([]);
-        fetchUserRankings(); // Refresh
-      }
-    } catch (err) {
-      console.error('Promotion error:', err);
+      await api('/strava/promote', {
+        method: 'POST',
+        query: { activity_id: matchingActivity.id, route_id: routeId },
+      });
+      closeMatchModal();
+      loadView('mylist');
+    } catch (err: any) {
+      notify("Couldn't match this activity", err.message);
     } finally {
       setIsPromoting(false);
     }
   };
 
+  const addGpx = async () => {
+    const upload = await pickAndUpload();
+    if (!upload) return;
+    if (upload.already_logged) {
+      setViewMode('mylist');
+      notify('Already added', 'This hike is already in your list.');
+      return;
+    }
+    if (upload.route_id) {
+      router.push(`/ranking?fixed_id=${upload.route_id}`);
+      return;
+    }
+    // No trail matched: it waits in the staging area, and the user can pick the trail right away
+    setViewMode('mylist');
+    loadView('mylist');
+    setMatchingActivity(upload.activity);
+  };
+
   const ignoreActivity = async (activityId: string) => {
     try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/strava/ignore?activity_id=${activityId}`,
-        {
-          method: 'POST',
-          headers: { 
-            'ngrok-skip-browser-warning': 'true',
-            'Authorization': `Bearer ${token}`
-          }
-        }
-      );
-      const data = await response.json();
-      if (data.status === 'success') {
-        fetchUserRankings(); // Refresh
-      }
-    } catch (err) {
-      console.error('Ignore error:', err);
+      await api('/strava/ignore', { method: 'POST', query: { activity_id: activityId } });
+      loadView('mylist');
+    } catch (err: any) {
+      notify("Couldn't hide this activity", err.message);
     }
   };
 
-  const toggleBookmark = async (routeId: string) => {
-    if (!user?.id) return;
-    setBookmarks(prev =>
-      prev.includes(routeId)
-        ? prev.filter(id => id !== routeId)
-        : [...prev, routeId]
-    );
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/settings' | '/record') => {
+    setShowProfile(false);
+    router.push(path);
   };
 
   const scrollToTop = () => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  const ActivityCard = ({ item, isRankView = false, isStaging = false }: { item: any, isRankView?: boolean, isStaging?: boolean }) => (
-    <View key={item.id} style={[
-      styles.activityCard,
-      !item.is_ranked && isRankView && styles.unrankedCard,
-      isStaging && styles.stagingCard
-    ]}>
-      <View style={styles.cardHeader}>
-        <TouchableOpacity 
-          style={styles.trailTitleRow} 
-          onPress={() => {
-            const routeId = item.canonical_route_id || item.id;
-            if (routeId && !isStaging) {
-              router.push(`/route/${routeId}`);
-            }
-          }}
-        >
-          <Text style={styles.trailNameText}>{item.trail_name || item.name}</Text>
-        </TouchableOpacity>
-        <View style={[styles.ratingBadge, isStaging && { borderColor: Colors.border }]}>
-          <Text style={[styles.ratingValueText, isStaging && { color: Colors.textSecondary }]}>
-            {isStaging
-              ? '--'
-              : (!isRankView)
-                ? (item.global_rating !== null ? (item.global_rating || 0).toFixed(2) : '--')
-                : (item.is_ranked && showScores)
-                  ? (item.personal_score || 0).toFixed(2)
-                  : '--'}
-          </Text>
-          <Text style={[styles.ratingLabelText, isStaging && { color: Colors.textSecondary }]}>
-            {(isRankView && item.bucket) ? item.bucket : 'rating'}
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.cardMetadata}>
-        <Text style={styles.userName}>{item.user_name || user?.name || 'Explorer'}</Text>
-        <Text style={styles.dotSeparator}> • </Text>
-        <Text style={styles.dateText}>
-          {item.start_date ? new Date(item.start_date).toLocaleDateString() : 'recent'}
-        </Text>
-        {isStaging && (
-          <>
-            <Text style={styles.dotSeparator}> • </Text>
-            <View style={styles.stagingBadge}>
-              <Text style={styles.stagingBadgeText}>Unmatched Activity</Text>
-            </View>
-          </>
-        )}
-        {!item.is_ranked && isRankView && !isStaging && (
-          <>
-            <Text style={styles.dotSeparator}> • </Text>
-            <View style={styles.pendingBadge}>
-              <Text style={styles.pendingText}>Pending Calibration</Text>
-            </View>
-          </>
-        )}
-      </View>
-
-      {(isRankView ? (item.public_comment || item.notes) : item.public_comment) ? (
-        <Text style={styles.activityNotes} numberOfLines={2}>
-          "{isRankView ? (item.public_comment || item.notes) : item.public_comment}"
-        </Text>
-      ) : null}
-
-      <View style={styles.cardFooter}>
-        <View style={styles.metricsGroup}>
-          <View style={styles.footerMetric}>
-            <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricLabel}>
-              {((item.distance || item.distance_meters || 0) / 1609.34).toFixed(1)} mi
-            </Text>
-          </View>
-          <View style={styles.footerMetric}>
-            <Ionicons name="timer-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricLabel}>
-              {item.moving_time ? Math.floor(item.moving_time / 60) : '—'} min
-            </Text>
-          </View>
-        </View>
-
-        {isStaging ? (
-          <View style={styles.stagingActions}>
-            <TouchableOpacity
-              style={styles.ignoreAction}
-              onPress={() => ignoreActivity(item.id)}
-            >
-              <Ionicons name="eye-off-outline" size={16} color={Colors.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.promoteAction}
-              onPress={() => {
-                setMatchingActivity(item);
-                setIsMatchModalVisible(true);
-              }}
-            >
-              <Text style={styles.rankNowActionText}>Promote to Trail</Text>
-              <Ionicons name="sparkles" size={12} color="white" />
-            </TouchableOpacity>
-          </View>
-        ) : !item.is_ranked && isRankView ? (
-          <TouchableOpacity
-            style={styles.rankNowAction}
-            onPress={() => router.push(`/ranking?fixed_id=${item.canonical_route_id || item.id}`)}
-          >
-            <Text style={styles.rankNowActionText}>Rank This Hike</Text>
-            <Ionicons name="arrow-forward" size={12} color="white" />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.socialGroup}>
-            <View style={styles.socialItem}>
-              <Ionicons name="heart-outline" size={16} color={Colors.textSecondary} />
-              <Text style={styles.socialCount}>{item.reactions_count || 0}</Text>
-            </View>
-            <View style={styles.socialItem}>
-              <Ionicons name="chatbubble-outline" size={16} color={Colors.textSecondary} />
-              <Text style={styles.socialCount}>{item.comments_count || 0}</Text>
-            </View>
-          </View>
-        )}
-      </View>
-    </View>
-  );
-
   return (
-    <View style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
+    <>
+      <Screen>
         {/* Minimal Nav */}
         <View style={styles.navBar}>
-          <TouchableOpacity onPress={scrollToTop} style={styles.logoTouch}>
+          <TouchableOpacity onPress={scrollToTop} style={styles.logoTouch} accessibilityRole="button" accessibilityLabel="Scroll to top">
             <CairnLogo size={32} color={Colors.primary} />
           </TouchableOpacity>
           <View style={styles.navRight}>
             <TouchableOpacity
               onPress={() => setShowProfile(true)}
               style={styles.profileTrigger}
+              accessibilityRole="button"
+              accessibilityLabel={requestCount > 0 ? `Profile, ${requestCount} pending requests` : 'Profile'}
             >
               <View style={styles.avatarMini}>
                 <Text style={styles.avatarTextMini}>{user?.name?.[0] || 'U'}</Text>
@@ -487,77 +206,98 @@ export default function Dashboard() {
             <TouchableOpacity
               style={[styles.switchTab, viewMode === 'feed' && styles.switchTabActive]}
               onPress={() => setViewMode('feed')}
+              accessibilityRole="tab"
+              aria-selected={viewMode === 'feed'}
             >
               <Text style={[styles.switchText, viewMode === 'feed' && styles.switchTextActive]}>Mountain Circle</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.switchTab, viewMode === 'mylist' && styles.switchTabActive]}
               onPress={() => setViewMode('mylist')}
+              accessibilityRole="tab"
+              aria-selected={viewMode === 'mylist'}
             >
               <Text style={[styles.switchText, viewMode === 'mylist' && styles.switchTextActive]}>My Rankings</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Search & Filter Row */}
-          <View style={styles.searchAndFilter}>
-            <View style={styles.searchInputWrapper}>
-              <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
-              <TextInput
-                style={[styles.searchInput, { outlineStyle: 'none' } as any]}
-                placeholder="search trails..."
-                placeholderTextColor={Colors.textSecondary}
-                value={searchQuery}
-                onChangeText={handleSearch}
-                autoCapitalize="none"
-                selectionColor={Colors.primary}
-              />
-              {isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
-            </View>
-            <TouchableOpacity
-              style={[styles.filterButton, showFilters && styles.filterButtonActive]}
-              onPress={() => setShowFilters(!showFilters)}
-            >
-              <Ionicons name="options-outline" size={20} color={showFilters ? 'white' : Colors.textSecondary} />
-            </TouchableOpacity>
+          {/* Search */}
+          <View style={styles.searchInputWrapper}>
+            <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
+            <TextInput
+              style={[styles.searchInput, { outlineStyle: 'none' } as any]}
+              placeholder="search trails..."
+              placeholderTextColor={Colors.textSecondary}
+              accessibilityLabel="Search trails"
+              value={trailSearch.query}
+              onChangeText={trailSearch.search}
+              autoCapitalize="none"
+              autoCorrect={false}
+              selectionColor={Colors.primary}
+            />
+            {trailSearch.isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
           </View>
 
-          {/* Search Results */}
-          {searchResults.length > 0 && (
+          {trailSearch.results.length > 0 && (
             <View style={styles.searchResults}>
-              {searchResults.map((result) => (
-                <TouchableOpacity
-                  key={result.id}
-                  style={styles.searchResultItem}
-                  onPress={() => {
-                    setSearchQuery('');
-                    setSearchResults([]);
-                    router.push(`/route/${result.id}`);
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
+              {trailSearch.results.map((result) => (
+                <View key={result.id} style={styles.searchResultItem}>
+                  <TouchableOpacity
+                    style={styles.searchResultLink}
+                    onPress={() => {
+                      trailSearch.clear();
+                      router.push(`/route/${result.id}`);
+                    }}
+                    accessibilityRole="link"
+                  >
                     <Text style={styles.resultName}>{result.name}</Text>
-                    <Text style={styles.resultRating}>{(result.rating || 0).toFixed(2)} rating</Text>
-                  </View>
-                  <Ionicons
-                    name="chevron-forward"
-                    size={20}
-                    color={Colors.border}
-                  />
-                </TouchableOpacity>
+                    {showScores && <Text style={styles.resultRating}>{(result.rating || 0).toFixed(2)} rating</Text>}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.logButton}
+                    onPress={() => {
+                      trailSearch.clear();
+                      setLoggingTrail(result);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`I hiked ${result.name}`}
+                  >
+                    <Text style={styles.logButtonText}>I hiked this</Text>
+                  </TouchableOpacity>
+                </View>
               ))}
             </View>
           )}
+          {trailSearch.hasNoResults && (
+            <Text style={styles.noResultsText}>No trails found matching "{trailSearch.query}"</Text>
+          )}
+
+          <TouchableOpacity style={styles.gpxButton} onPress={addGpx} disabled={isUploading} accessibilityRole="button">
+            {isUploading ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <Ionicons name="cloud-upload-outline" size={18} color={Colors.primary} />
+            )}
+            <Text style={styles.gpxButtonText}>{isUploading ? 'Adding your hike...' : 'Upload a GPX file'}</Text>
+          </TouchableOpacity>
 
           <View style={styles.divider} />
 
           {/* Content View */}
-          {isLoading ? (
+          {!loadedViews[viewMode] ? (
             <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+          ) : hasError ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyText}>Couldn't load your hikes.</Text>
+              <TouchableOpacity onPress={() => loadView(viewMode)} style={styles.retryButton} accessibilityRole="button">
+                <Text style={styles.retryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
           ) : viewMode === 'feed' ? (
             activities.length === 0 ? (
               <View style={styles.emptyState}>
-                <Text style={styles.emptyText}>No matched trails yet.</Text>
-                <Text style={styles.emptySub}>Sync your Strava activities in Settings.</Text>
+                <Text style={styles.emptyText}>No ranked hikes yet.</Text>
+                <Text style={styles.emptySub}>Search for a trail you've hiked and tap "I hiked this", or follow other hikers.</Text>
               </View>
             ) : (
               activities.map((item) => <ActivityCard key={item.id} item={item} />)
@@ -566,9 +306,7 @@ export default function Dashboard() {
             userRankings.length === 0 && unmatchedActivities.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyText}>No hikes found.</Text>
-                <Text style={styles.emptySub}>
-                  Sync your activities in Settings to start building your mountain circle.
-                </Text>
+                <Text style={styles.emptySub}>Search for a trail you've hiked and tap "I hiked this" to rank it.</Text>
               </View>
             ) : (
               <>
@@ -578,13 +316,23 @@ export default function Dashboard() {
                     <Text style={styles.stagingAreaSub}>Promote these activities to trails to start ranking.</Text>
                   </View>
                 )}
-                {unmatchedActivities.map((item) => <ActivityCard key={item.id} item={item} isRankView={true} isStaging={true} />)}
+                {unmatchedActivities.map((item) => (
+                  <ActivityCard
+                    key={item.id}
+                    item={item}
+                    isRankView
+                    isStaging
+                    userName={user?.name}
+                    onIgnore={() => ignoreActivity(item.id)}
+                    onPromote={() => setMatchingActivity(item)}
+                  />
+                ))}
 
                 {(userRankings.length > 0 || unmatchedActivities.length > 0) && <View style={styles.divider} />}
 
                 {userRankings.length > 0 && (
                   <View style={styles.stagingAreaHeader}>
-                    <Text style={styles.stagingAreaTitle}>ranked trails</Text>
+                    <Text style={styles.stagingAreaTitle}>my trails</Text>
                   </View>
                 )}
 
@@ -596,30 +344,34 @@ export default function Dashboard() {
                     </Text>
                   </View>
                 )}
-                {userRankings.map((item) => <ActivityCard key={item.id} item={item} isRankView={true} />)}
+                {userRankings.map((item) => (
+                  <ActivityCard key={item.id} item={item} isRankView showScores={showScores} userName={user?.name} />
+                ))}
               </>
             )
           )}
         </ScrollView>
-      </SafeAreaView>
+      </Screen>
+
+      <LogHikeSheet trail={loggingTrail} onClose={() => setLoggingTrail(null)} />
 
       {/* Match Trail Modal */}
       <Modal
-        visible={isMatchModalVisible}
+        visible={matchingActivity !== null}
         animationType="fade"
         transparent={true}
-        onRequestClose={() => setIsMatchModalVisible(false)}
+        onRequestClose={closeMatchModal}
       >
         <View style={styles.matchModalOverlay}>
           <View style={styles.matchModalContent}>
             <View style={styles.matchModalHeader}>
               <Text style={styles.matchModalTitle}>promote to trail</Text>
-              <TouchableOpacity onPress={() => setIsMatchModalVisible(false)}>
+              <TouchableOpacity onPress={closeMatchModal} style={styles.modalClose} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={24} color={Colors.text} />
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.matchModalSub}>Search for the trail you hiked:</Text>
+            <Text style={styles.matchModalSub}>This track isn't on a trail we know. Search for the one you hiked:</Text>
 
             <View style={styles.matchSearchInputWrapper}>
               <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
@@ -627,16 +379,16 @@ export default function Dashboard() {
                 style={[styles.matchSearchInput, { outlineStyle: 'none' } as any]}
                 placeholder="search trail database..."
                 placeholderTextColor={Colors.textSecondary}
-                value={matchSearchQuery}
-                onChangeText={handleMatchSearch}
+                value={matchSearch.query}
+                onChangeText={matchSearch.search}
                 autoFocus={true}
                 selectionColor={Colors.primary}
               />
-              {isMatchSearching && <ActivityIndicator size="small" color={Colors.primary} />}
+              {matchSearch.isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
             </View>
 
-            <ScrollView style={styles.matchSearchResultsList}>
-              {matchSearchResults.map((result) => (
+            <ScrollView style={styles.matchSearchResultsList} keyboardShouldPersistTaps="handled">
+              {matchSearch.results.map((result) => (
                 <TouchableOpacity
                   key={result.id}
                   style={styles.matchResultItem}
@@ -649,8 +401,8 @@ export default function Dashboard() {
                   <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
                 </TouchableOpacity>
               ))}
-              {matchSearchQuery.length > 2 && matchSearchResults.length === 0 && !isMatchSearching && (
-                <Text style={styles.noResultsText}>No trails found matching "{matchSearchQuery}"</Text>
+              {matchSearch.hasNoResults && (
+                <Text style={styles.noResultsText}>No trails found matching "{matchSearch.query}"</Text>
               )}
             </ScrollView>
           </View>
@@ -670,16 +422,17 @@ export default function Dashboard() {
             activeOpacity={1}
             onPress={() => setShowProfile(false)}
           />
-          <View style={styles.modalContent}>
+          <SafeAreaView edges={['bottom']} style={styles.modalContent}>
             <View style={styles.modalHandle} />
+            <ScrollView showsVerticalScrollIndicator={false}>
 
             <View style={styles.profileHeader}>
               <View style={styles.avatarLarge}>
                 <Text style={styles.avatarTextLarge}>{user?.name?.[0] || 'U'}</Text>
               </View>
-              <View>
+              <View style={{ flex: 1 }}>
                 <View style={styles.modalWordRow}>
-                  <Text style={styles.profileName}>{user?.name || 'Explorer'}</Text>
+                  <Text style={styles.profileName} numberOfLines={2}>{user?.name || 'Explorer'}</Text>
                 </View>
                 <Text style={styles.profilePart}>hiker • <Text style={styles.handleSub}>@{user?.username}</Text></Text>
               </View>
@@ -688,30 +441,21 @@ export default function Dashboard() {
             <View style={styles.statsRow}>
               <TouchableOpacity 
                 style={styles.statItem}
-                onPress={() => {
-                  setShowProfile(false);
-                  router.push('/following');
-                }}
+                onPress={() => openFromProfile('/following')}
               >
                 <Text style={styles.statValue}>{followingCount}</Text>
                 <Text style={styles.statLabel}>Following</Text>
               </TouchableOpacity>
               <TouchableOpacity 
                 style={styles.statItem}
-                onPress={() => {
-                  setShowProfile(false);
-                  router.push('/followers');
-                }}
+                onPress={() => openFromProfile('/followers')}
               >
                 <Text style={styles.statValue}>{followersCount}</Text>
                 <Text style={styles.statLabel}>Followers</Text>
               </TouchableOpacity>
               <TouchableOpacity 
                 style={styles.statItem}
-                onPress={() => {
-                  setShowProfile(false);
-                  router.push('/requests');
-                }}
+                onPress={() => openFromProfile('/requests')}
               >
                 <Text style={styles.statValue}>{requestCount}/{sentCount}</Text>
                 <Text style={styles.statLabel}>Requests</Text>
@@ -736,21 +480,35 @@ export default function Dashboard() {
                   </View>
                 </View>
               )}
-              <TouchableOpacity style={styles.menuItem}>
-                <Ionicons name="logo-octocat" size={22} color={Colors.text} />
+              {user?.stravaLinked && <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => Linking.openURL('https://www.strava.com/dashboard')}
+              >
+                <StravaLogo size={22} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>go to strava</Text>
-                  <Text style={styles.menuItemSub}>View your full profile</Text>
+                  <Text style={styles.menuItemSub}>Open your dashboard</Text>
                 </View>
                 <Ionicons name="open-outline" size={18} color={Colors.border} />
-              </TouchableOpacity>
+              </TouchableOpacity>}
+
+              {Platform.OS !== 'web' && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => openFromProfile('/record')}
+                >
+                  <Ionicons name="footsteps-outline" size={22} color={Colors.primary} />
+                  <View style={styles.menuItemContent}>
+                    <Text style={styles.menuItemTitle}>record a hike</Text>
+                    <Text style={styles.menuItemSub}>Low-battery test recorder</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 style={styles.menuItem}
-                onPress={() => {
-                  setShowProfile(false);
-                  router.push('/find_friends');
-                }}
+                onPress={() => openFromProfile('/find_friends')}
               >
                 <Ionicons name="people-outline" size={22} color={Colors.primary} />
                 <View style={styles.menuItemContent}>
@@ -762,15 +520,12 @@ export default function Dashboard() {
 
               <TouchableOpacity
                 style={styles.menuItem}
-                onPress={() => {
-                  setShowProfile(false);
-                  router.push('/settings');
-                }}
+                onPress={() => openFromProfile('/settings')}
               >
                 <Ionicons name="settings-outline" size={22} color={Colors.primary} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>settings</Text>
-                  <Text style={styles.menuItemSub}>Sync & Preferences</Text>
+                  <Text style={styles.menuItemSub}>Connections & Preferences</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Colors.border} />
               </TouchableOpacity>
@@ -782,20 +537,19 @@ export default function Dashboard() {
                 </View>
               </TouchableOpacity>
             </View>
-          </View>
+            </ScrollView>
+          </SafeAreaView>
         </View>
       </Modal>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  safeArea: { flex: 1 },
   navBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 12 },
-  logoTouch: { padding: 4 },
+  logoTouch: { padding: 6 },
   navRight: { flexDirection: 'row', alignItems: 'center', gap: 15 },
-  profileTrigger: { padding: 4 },
+  profileTrigger: { padding: 6 },
   avatarMini: { width: 32, height: 32, borderRadius: 4, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, justifyContent: 'center', alignItems: 'center', position: 'relative' },
   avatarTextMini: { color: Colors.text, fontSize: 14, fontWeight: '700' },
   notificationDot: {
@@ -821,129 +575,32 @@ const styles = StyleSheet.create({
   switchTabActive: { backgroundColor: Colors.background, elevation: 2 },
   switchText: { fontSize: 14, color: Colors.textSecondary, fontWeight: '500' },
   switchTextActive: { color: Colors.text, fontWeight: '700' },
-  searchAndFilter: { flexDirection: 'row', gap: 12, marginBottom: 12, zIndex: 10 },
-  searchInputWrapper: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 44, borderWidth: 1, borderColor: Colors.border, gap: 8 },
-  searchInput: { flex: 1, color: Colors.text, fontSize: 15, fontWeight: '300', outlineStyle: 'none', borderWidth: 0 } as any,
-  filterButton: { width: 44, height: 44, backgroundColor: Colors.surfaceSecondary, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: Colors.border },
-  filterButtonActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  filtersDrawer: { marginBottom: 12 },
-  filterChips: { gap: 8 },
-  filterChip: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
-  chipText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '300' },
-  searchResults: { position: 'absolute', top: 110, left: 24, right: 24, backgroundColor: Colors.surface, zIndex: 100, borderWidth: 1, borderColor: Colors.border, elevation: 5 },
+  searchInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, gap: 8, marginBottom: 12 },
+  searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
+  searchResults: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, marginBottom: 12 },
   searchResultItem: { flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  searchResultLink: { flex: 1, minWidth: 0, minHeight: 40, justifyContent: 'center' },
+  logButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, marginLeft: 12, borderWidth: 1, borderColor: Colors.primary },
+  logButtonText: { color: Colors.primary, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  gpxButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start' },
+  gpxButtonText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
   resultName: { fontSize: 16, color: Colors.text, fontWeight: '600' },
   resultRating: { fontSize: 12, color: Colors.textSecondary, marginTop: 4 },
   divider: { height: 1, backgroundColor: Colors.border, marginVertical: 12, opacity: 0.5 },
-
-  // Shared Card Styles
-  activityCard: {
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 20,
-    backgroundColor: Colors.surface
-  },
-  unrankedCard: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.background,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12
-  },
-  trailTitleRow: { flex: 1 },
-  trailNameText: { fontSize: 20, fontWeight: '300', color: Colors.text, letterSpacing: -0.5 },
-  ratingBadge: {
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.primary,
-    alignItems: 'center'
-  },
-  ratingValueText: { color: Colors.primary, fontSize: 14, fontWeight: '800' },
-  ratingLabelText: { color: Colors.primary, fontSize: 8, fontWeight: '600', textTransform: 'uppercase' },
-  cardMetadata: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  userName: { fontSize: 12, color: Colors.primary, fontWeight: '700' },
-  dotSeparator: { fontSize: 12, color: Colors.textSecondary, marginHorizontal: 4 },
-  dateText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '300' },
-  pendingBadge: { backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: Colors.border },
-  pendingText: { fontSize: 8, color: Colors.textSecondary, fontWeight: '800', textTransform: 'uppercase' },
-  activityNotes: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    fontStyle: 'italic',
-    marginBottom: 16,
-    lineHeight: 20,
-    fontWeight: '300'
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 12,
-    borderTopWidth: 0.5,
-    borderTopColor: Colors.border
-  },
-  metricsGroup: { flexDirection: 'row', gap: 16 },
-  footerMetric: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metricLabel: { fontSize: 13, color: Colors.textSecondary, fontWeight: '300' },
-  socialGroup: { flexDirection: 'row', gap: 12 },
-  socialItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  socialCount: { fontSize: 12, color: Colors.textSecondary, fontWeight: '500' },
-  rankNowAction: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
-  rankNowActionText: { color: 'white', fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
-  promoteAction: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
-  stagingActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12
-  },
-  ignoreAction: {
-    padding: 6,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  stagingCard: {
-    borderStyle: 'dashed',
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  stagingBadge: { backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 2 },
-  stagingBadgeText: { fontSize: 8, color: 'white', fontWeight: '800', textTransform: 'uppercase' },
   stagingAreaHeader: { marginBottom: 12, marginTop: 8 },
   stagingAreaTitle: { fontSize: 24, fontWeight: '300', color: Colors.text, letterSpacing: -0.5 },
   stagingAreaSub: { fontSize: 12, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 2 },
-
   matchModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   matchModalContent: { backgroundColor: Colors.background, width: '100%', maxWidth: 400, padding: 24, borderWidth: 1, borderColor: Colors.border },
   matchModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   matchModalTitle: { fontSize: 28, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
   matchModalSub: { fontSize: 14, color: Colors.textSecondary, marginBottom: 20, fontStyle: 'italic' },
   matchSearchInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, gap: 8, marginBottom: 16 },
-  matchSearchInput: { flex: 1, color: Colors.text, fontSize: 16, fontWeight: '300', outlineStyle: 'none', borderWidth: 0 } as any,
+  matchSearchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
   matchSearchResultsList: { maxHeight: 300 },
   matchResultItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 0.5, borderBottomColor: Colors.border },
   matchResultName: { fontSize: 16, color: Colors.text, fontWeight: '400' },
   noResultsText: { textAlign: 'center', color: Colors.textSecondary, marginTop: 20, fontStyle: 'italic' },
-
   calibrationInfo: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -955,13 +612,21 @@ const styles = StyleSheet.create({
     marginBottom: 20
   },
   calibrationInfoText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '400' },
-
   emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 40 },
   emptyText: { fontSize: 18, fontWeight: '300', color: Colors.text, textAlign: 'center' },
   emptySub: { fontSize: 14, color: Colors.textSecondary, textAlign: 'center', marginTop: 10, fontWeight: '300' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalDismiss: { flex: 1 },
-  modalContent: { backgroundColor: Colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, minHeight: height * 0.7 },
+  modalDismiss: { ...StyleSheet.absoluteFillObject },
+  modalContent: {
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    maxHeight: '90%',
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+  },
   modalHandle: { width: 40, height: 4, backgroundColor: Colors.border, borderRadius: 2, alignSelf: 'center', marginBottom: 24 },
   profileHeader: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 30 },
   avatarLarge: { width: 64, height: 64, borderRadius: 8, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, justifyContent: 'center', alignItems: 'center' },
@@ -970,8 +635,8 @@ const styles = StyleSheet.create({
   profileName: { fontSize: 24, fontWeight: '800', color: Colors.text },
   profilePart: { fontSize: 12, color: Colors.primary, fontStyle: 'italic' },
   handleSub: { color: Colors.textSecondary, fontStyle: 'normal', fontWeight: '400' },
-  statsRow: { flexDirection: 'row', backgroundColor: Colors.surfaceSecondary, padding: 16, justifyContent: 'space-around', marginBottom: 30, borderWidth: 1, borderColor: Colors.border },
-  statItem: { alignItems: 'center' },
+  statsRow: { flexDirection: 'row', backgroundColor: Colors.surfaceSecondary, padding: 8, marginBottom: 30, borderWidth: 1, borderColor: Colors.border },
+  statItem: { flex: 1, alignItems: 'center', paddingVertical: 8 },
   statValue: { fontSize: 18, fontWeight: '800', color: Colors.text },
   statLabel: { fontSize: 12, color: Colors.textSecondary, marginTop: 4 },
   menuList: { gap: 2 },
@@ -988,7 +653,7 @@ const styles = StyleSheet.create({
   },
   devTitle: {
     fontSize: 10,
-    fontFamily: 'Outfit-Bold',
+    fontWeight: '700',
     color: Colors.primary,
     textTransform: 'uppercase',
     letterSpacing: 1.5,
@@ -1000,14 +665,14 @@ const styles = StyleSheet.create({
   },
   mockInput: {
     flex: 1,
+    minWidth: 0,
     height: 40,
     backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: 12,
     color: Colors.text,
-    fontSize: 14,
-    fontFamily: 'Outfit-Light',
+    fontSize: 16,
   },
   mockButton: {
     backgroundColor: Colors.primary,
@@ -1016,4 +681,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  retryButton: { padding: 16 },
+  retryText: { fontSize: 16, color: Colors.primary, fontWeight: '600' },
+  modalClose: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
 });

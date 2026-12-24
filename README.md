@@ -1,6 +1,6 @@
 # Cairn: Trail Rankings
 
-Cairn is a social platform for hikers to track Strava activities and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
+Cairn is a social platform for hikers to log hikes (by hand, from a GPX file or from Strava) and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
 
 ---
 
@@ -16,7 +16,7 @@ Cairn is a social platform for hikers to track Strava activities and rank trails
 *   **Database:** PostgreSQL 18 + PostGIS 3.6 (Geospatial indexing)
 *   **ORM:** SQLModel (SQLAlchemy-based) + GeoAlchemy2
 *   **Tunnels:** Dockerized ngrok for local webhook/OAuth testing
-*   **Integration:** Strava API (OAuth2 + Webhooks)
+*   **Integration (optional):** Strava API (OAuth2 + Webhooks)
 *   **Map Data:** OpenStreetMap (OSM) via Overpass API
 
 ## System Architecture

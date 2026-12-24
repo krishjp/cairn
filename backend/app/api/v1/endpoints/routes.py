@@ -78,6 +78,12 @@ def promote_activity(
     if activity.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="You do not own this activity.")
 
+    if activity.raw_polyline is None:
+        raise HTTPException(
+            status_code=400,
+            detail="This hike was logged without a track, so it can't become a trail.",
+        )
+
     try:
         # Convert to Shapely and Clean
         # activity.raw_polyline is a WKBElement

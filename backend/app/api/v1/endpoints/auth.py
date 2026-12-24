@@ -1,12 +1,169 @@
+import logging
+import re
+from typing import Optional
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 from app.core.db import get_session
-from app.models.models import User
-from app.core.security import create_access_token
+from app.models.models import AuthIdentity, User
+from app.core.redirects import require_allowed_redirect
+from app.core.security import (
+    create_access_token,
+    create_purpose_token,
+    read_purpose_token,
+)
 from app.api.deps import get_current_admin_user
-import uuid
+from app.services import email_login
+from app.services.accounts import (
+    EMAIL_PROVIDER,
+    find_user_by_email,
+    own_profile,
+    unique_username,
+)
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+EMAIL_PATTERN = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+SIGNUP_PURPOSE = "email-signup"
+SIGNUP_EXPIRE_MINUTES = 60
+
+
+def _normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if len(email) > 254 or not email.isprintable() or not EMAIL_PATTERN.fullmatch(email):
+        raise ValueError("not an email address")
+    return email
+
+
+class EmailStart(BaseModel):
+    email: str
+    redirect_uri: str = "cairn-app://auth/email"
+
+
+class EmailVerify(BaseModel):
+    """Either the token from the link, or the address and the code sent to it."""
+
+    token: Optional[str] = None
+    email: Optional[str] = None
+    code: Optional[str] = None
+
+
+class EmailSignup(BaseModel):
+    signup_token: str
+    display_name: str
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+def _signed_in(user: User, session: Session) -> dict:
+    return {
+        "status": "signed_in",
+        "token": create_access_token(subject=str(user.id)),
+        "user": own_profile(user, session),
+    }
+
+
+@router.post("/email/start")
+def start_email_login(body: EmailStart, session: Session = Depends(get_session)):
+    """Email a sign-in link and code. The answer is the same for new and known addresses."""
+    require_allowed_redirect(body.redirect_uri)
+    try:
+        email = _normalize_email(body.email)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    try:
+        email_login.start(email, body.redirect_uri, session)
+    except email_login.TooManyEmails:
+        raise HTTPException(
+            status_code=429,
+            detail="We've sent several emails to this address. Try again in an hour.",
+        )
+    except OSError as e:  # Includes every smtplib error
+        logger.error(f"Could not send a sign-in email: {e}")
+        raise HTTPException(
+            status_code=502, detail="We couldn't send that email. Please try again."
+        )
+    return {"status": "sent"}
+
+
+@router.get("/email/open")
+def open_email_link(token: str, redirect_uri: str):
+    """Pass an emailed link on to the app, which then verifies the token itself."""
+    require_allowed_redirect(redirect_uri)
+    separator = "&" if "?" in redirect_uri else "?"
+    return RedirectResponse(
+        url=f"{redirect_uri}{separator}{urlencode({'token': token})}"
+    )
+
+
+@router.post("/email/verify")
+def verify_email_login(body: EmailVerify, session: Session = Depends(get_session)):
+    """Sign in, or for a new address return a token to finish signing up with."""
+    if body.token:
+        email = email_login.verify_token(body.token, session)
+        problem = "This link has expired or was already used."
+    else:
+        try:
+            address = _normalize_email(body.email or "")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Enter a valid email address.")
+        email = email_login.verify_code(address, (body.code or "").strip(), session)
+        problem = "That code is wrong or has expired."
+    if not email:
+        raise HTTPException(status_code=400, detail=problem)
+
+    user = find_user_by_email(email, session)
+    if user:
+        return _signed_in(user, session)
+    return {
+        "status": "new",
+        "signup_token": create_purpose_token(
+            SIGNUP_PURPOSE, {"email": email}, SIGNUP_EXPIRE_MINUTES
+        ),
+    }
+
+
+@router.post("/email/signup")
+def finish_email_signup(body: EmailSignup, session: Session = Depends(get_session)):
+    """Create the account for a verified address."""
+    claims = read_purpose_token(SIGNUP_PURPOSE, body.signup_token)
+    if not claims:
+        raise HTTPException(
+            status_code=400, detail="This sign-up has expired. Please start again."
+        )
+    if not 1 <= len(body.display_name) <= 50:
+        raise HTTPException(
+            status_code=400, detail="Enter a name of up to 50 characters."
+        )
+
+    email = claims["email"]
+    user = find_user_by_email(email, session)
+    if user:  # Submitted twice
+        return _signed_in(user, session)
+    user = User(
+        display_name=body.display_name,
+        username=unique_username(body.display_name, session),
+    )
+    session.add(user)
+    try:
+        session.flush()
+        session.add(
+            AuthIdentity(user_id=user.id, provider=EMAIL_PROVIDER, subject=email)
+        )
+        session.commit()
+    except IntegrityError:  # Someone took the username or address in the meantime
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Please try that again.")
+    return _signed_in(user, session)
+
 
 @router.post("/mock-login")
 async def mock_login(
@@ -37,5 +194,5 @@ async def mock_login(
     return {
         "status": "success",
         "token": access_token,
-        "user": user
+        "user": own_profile(user, session),
     }

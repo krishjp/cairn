@@ -1,9 +1,12 @@
 from typing import Optional
+from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from sqlmodel import Session, select, func
 from app.core.db import get_session
 from app.core.config import settings
+from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
 from app.services.matching import match_activity_to_route
@@ -19,22 +22,115 @@ from app.api.deps import get_current_user
 import uuid
 import logging
 from datetime import datetime
-from app.core.security import create_access_token
+from app.core.security import (
+    create_access_token,
+    create_purpose_token,
+    read_purpose_token,
+)
+from app.services.accounts import own_profile, unique_username
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# Marks the OAuth `state` of someone linking Strava to an account they already have
+LINK_PURPOSE = "strava-link"
+LINK_EXPIRE_MINUTES = 15
+
+
+def _authorize_url(state: str) -> str:
+    if settings.STRAVA_MOCK:
+        # Skip Strava's consent page and go straight to our own callback.
+        query = urlencode({"code": "mock", "state": state})
+        return f"{settings.STRAVA_REDIRECT_URI}?{query}"
+    params = urlencode(
+        {
+            "client_id": settings.STRAVA_CLIENT_ID,
+            "response_type": "code",
+            "redirect_uri": settings.STRAVA_REDIRECT_URI,
+            "approval_prompt": "auto",
+            "scope": "read,activity:read_all",
+            "state": state,
+        }
+    )
+    return f"https://www.strava.com/oauth/authorize?{params}"
+
 
 @router.get("/authorize")
 def authorize(redirect_uri: str = "cairn-app://auth/strava"):
-    """Redirect user to Strava authorize page."""
-    scope = "read,activity:read_all"
-    url = (
-        f"https://www.strava.com/oauth/authorize?client_id={settings.STRAVA_CLIENT_ID}"
-        f"&response_type=code&redirect_uri={settings.STRAVA_REDIRECT_URI}"
-        f"&approval_prompt=auto&scope={scope}&state={redirect_uri}"
+    """Start signing in with Strava."""
+    require_allowed_redirect(redirect_uri)
+    return {"url": _authorize_url(redirect_uri)}
+
+
+@router.post("/link/start")
+def start_link(
+    redirect_uri: str = "cairn-app://auth/strava",
+    current_user: User = Depends(get_current_user),
+):
+    """Start connecting Strava to the signed-in account."""
+    require_allowed_redirect(redirect_uri)
+    state = create_purpose_token(
+        LINK_PURPOSE,
+        {"uid": str(current_user.id), "redirect_uri": redirect_uri},
+        LINK_EXPIRE_MINUTES,
     )
-    return {"url": url}
+    return {"url": _authorize_url(state)}
+
+
+class LinkFinish(BaseModel):
+    code: str
+    state: str
+
+
+@router.post("/link/finish")
+def finish_link(
+    link: LinkFinish,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Connect Strava, using what the callback handed to the app.
+    Done here and not in the callback, because only this request proves that whoever
+    approved access in Strava is also signed in to the account that asked for it.
+    """
+    claims = read_purpose_token(LINK_PURPOSE, link.state)
+    if not claims or claims.get("uid") != str(current_user.id):
+        raise HTTPException(
+            status_code=400, detail="This Strava request has expired. Please try again."
+        )
+    try:
+        token_data = strava_service.exchange_code_for_token(link.code)
+        strava_id = token_data["athlete"]["id"]
+    except Exception as e:
+        logger.error(f"Strava link error: {e}")
+        raise HTTPException(
+            status_code=400, detail="Strava didn't confirm the connection. Please try again."
+        )
+
+    account = session.get(StravaAccount, strava_id)
+    if account and account.user_id != current_user.id:
+        raise HTTPException(
+            status_code=409,
+            detail="That Strava account already belongs to another Cairn account.",
+        )
+    if not account:
+        other = session.exec(
+            select(StravaAccount).where(StravaAccount.user_id == current_user.id)
+        ).first()
+        if other:
+            raise HTTPException(
+                status_code=409,
+                detail="Your account is already connected to a different Strava account.",
+            )
+        account = StravaAccount(strava_id=strava_id, user_id=current_user.id)
+
+    account.access_token = token_data.get("access_token")
+    account.refresh_token = token_data.get("refresh_token")
+    account.expires_at = token_data.get("expires_at")
+    session.add(account)
+    session.commit()
+    session.refresh(current_user)
+    return own_profile(current_user, session)
 
 
 @router.get("/callback")
@@ -44,6 +140,16 @@ async def callback(
     session: Session = Depends(get_session),
 ):
     """Handle Strava OAuth2 callback."""
+    link = read_purpose_token(LINK_PURPOSE, state)
+    if link:
+        # Hand the code to the app, which finishes in finish_link.
+        target = link["redirect_uri"]
+        require_allowed_redirect(target)
+        query = urlencode({"status": "link", "code": code, "state": state})
+        return RedirectResponse(url=f"{target}{'&' if '?' in target else '?'}{query}")
+
+    # `state` is caller-controlled: check it before doing anything with the code.
+    require_allowed_redirect(state)
     try:
         token_data = strava_service.exchange_code_for_token(code)
         athlete = token_data.get("athlete", {})
@@ -56,20 +162,9 @@ async def callback(
         if not strava_acc:
             # Create user first
             display_name = f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip()
-            base_username = display_name.lower().replace(" ", "")
-            if not base_username:
-                base_username = "hiker"
-            
-            # Ensure uniqueness
-            username = base_username
-            count = 1
-            while session.exec(select(User).where(User.username == username)).first():
-                username = f"{base_username}{count}"
-                count += 1
-
             user = User(
                 display_name=display_name,
-                username=username,
+                username=unique_username(display_name, session),
             )
             session.add(user)
             session.flush()
@@ -114,8 +209,17 @@ async def sync_activities(
         raise HTTPException(status_code=400, detail="Strava account not linked")
 
     try:
+        access_token = strava_service.get_valid_access_token(strava_acc, session)
+    except strava_service.StravaTokenError:
+        logger.warning(f"Could not refresh Strava token for user {current_user.id}")
+        raise HTTPException(
+            status_code=400,
+            detail="Your Strava connection has expired. Please reconnect Strava.",
+        )
+
+    try:
         logger.info(f"Starting sync for user {current_user.id}")
-        activities = strava_service.get_recent_activities(strava_acc.access_token)
+        activities = strava_service.get_recent_activities(access_token)
         logger.info(f"Found {len(activities)} recent activities from Strava")
         synced_count = 0
 
@@ -142,7 +246,7 @@ async def sync_activities(
             logger.info(f"Processing new activity {activity_id} ({act.get('type')})")
 
             # Fetch stream and process
-            stream_data = get_activity_stream(activity_id, strava_acc.access_token)
+            stream_data = get_activity_stream(activity_id, access_token)
             wkt = stream_to_wkt(stream_data)
 
             if wkt:
@@ -196,6 +300,15 @@ async def get_user_activities(
     """Fetch a user's activities from the local database."""
     # Use provided user_id for public profiles, but default to current_user
     target_user_id = user_id or current_user.id
+    is_own = target_user_id == current_user.id
+    if not is_own:
+        target = session.get(User, target_user_id)
+        follow = session.get(Follow, (current_user.id, target_user_id))
+        if not target or (
+            target.is_private and not (follow and follow.status == "accepted")
+        ):
+            raise HTTPException(status_code=403, detail="This profile is private")
+        only_matched = True
     stmt = (
         select(Activity)
         .where(Activity.user_id == target_user_id)
@@ -211,7 +324,8 @@ async def get_user_activities(
 
     result = []
     for act in activities:
-        act_dict = act.model_dump(exclude={"raw_polyline"})
+        hidden = {"raw_polyline"} if is_own else {"raw_polyline", "notes"}
+        act_dict = act.model_dump(exclude=hidden)
 
         if act.canonical_route:
             act_dict["trail_name"] = act.canonical_route.name
@@ -417,10 +531,11 @@ async def webhook_listener(request: Request, session: Session = Depends(get_sess
         if strava_acc and strava_acc.access_token:
             user = strava_acc.user
             try:
-                act_data = strava_service.get_activity(
-                    activity_id, strava_acc.access_token
+                access_token = strava_service.get_valid_access_token(
+                    strava_acc, session
                 )
-                stream_data = get_activity_stream(activity_id, strava_acc.access_token)
+                act_data = strava_service.get_activity(activity_id, access_token)
+                stream_data = get_activity_stream(activity_id, access_token)
                 wkt = stream_to_wkt(stream_data)
 
                 if wkt:
