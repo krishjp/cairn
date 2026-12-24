@@ -39,6 +39,16 @@ export function useMatchActivity() {
     [api]
   );
 
-  return { acceptSection, matchTo, chooseTrails };
+  /** The route isn't on a known trail, so its hiker names it and an admin approves that. */
+  const proposeRoute = useCallback(
+    (activityId: string, name: string) => api<void>(`/activities/${activityId}/proposal`, { method: 'PUT', body: { name } }),
+    [api]
+  );
+  const withdrawRoute = useCallback(
+    (activityId: string) => api<void>(`/activities/${activityId}/proposal`, { method: 'DELETE' }),
+    [api]
+  );
+
+  return { acceptSection, matchTo, chooseTrails, proposeRoute, withdrawRoute };
 }
 

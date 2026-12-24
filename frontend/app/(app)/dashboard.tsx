@@ -54,6 +54,8 @@ export default function Dashboard() {
   const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: false, mylist: false });
   const [hasError, setHasError] = useState(false);
   const [requestCount, setRequestCount] = useState(0);
+  // Routes named by hikers that wait for an admin
+  const [newRouteCount, setNewRouteCount] = useState(0);
   const [mockName, setMockName] = useState('');
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
@@ -111,10 +113,11 @@ export default function Dashboard() {
       setFollowingCount(friends.following?.length || 0);
       setFollowersCount(friends.followers?.length || 0);
       setSentCount(friends.sent?.length || 0);
+      if (user?.isAdmin) setNewRouteCount((await api('/admin/proposals', { query: { limit: 0 } })).total);
     } catch (err) {
       console.error('Failed to fetch social stats:', err);
     }
-  }, [api]);
+  }, [api, user?.isAdmin]);
 
   // Re-fetch data whenever the screen comes into focus
   useFocusEffect(
@@ -196,7 +199,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/settings' | '/record') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/settings' | '/record') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -229,7 +232,7 @@ export default function Dashboard() {
             >
               <View style={styles.avatarMini}>
                 <Text style={styles.avatarTextMini} maxFontSizeMultiplier={AVATAR_SCALE}>{user?.name?.[0] || 'U'}</Text>
-                {requestCount > 0 && <View style={styles.notificationDot} />}
+                {requestCount + newRouteCount > 0 && <View style={styles.notificationDot} />}
               </View>
             </TouchableOpacity>
           </View>
@@ -534,6 +537,21 @@ export default function Dashboard() {
             </View>
 
             <View style={styles.menuList}>
+              {user?.isAdmin && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  accessibilityRole="button"
+                  accessibilityLabel={`New routes, ${newRouteCount} waiting`}
+                  onPress={() => openFromProfile('/new_routes')}
+                >
+                  <Ionicons name="map-outline" size={22} color={Colors.primary} />
+                  <View style={styles.menuItemContent}>
+                    <Text style={styles.menuItemTitle}>new routes</Text>
+                    <Text style={styles.menuItemSub}>{newRouteCount === 0 ? 'None waiting' : `${newRouteCount} waiting for approval`}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+                </TouchableOpacity>
+              )}
               {user?.isAdmin && (
                 <View style={styles.devPortal}>
                   <Text style={styles.devTitle}>developer portal</Text>

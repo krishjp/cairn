@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { formatDuration, formatMiles } from '../lib/format';
-import { onTrail, Suggestion } from '../lib/sections';
+import { onTrail, RouteProposal, Suggestion } from '../lib/sections';
 import { Radius, Spacing } from '../constants/Layout';
 
 interface Props {
@@ -41,7 +41,9 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
   const distance = item.distance || item.distance_meters;
   // Hikes logged by hand have neither
   const hasMetrics = Boolean(distance || item.moving_time);
-  const suggestion: Suggestion | null = (isStaging && item.suggestion) || null;
+  const proposal: RouteProposal | null = (isStaging && item.proposal) || null;
+  const isWaiting = proposal?.status === 'pending';
+  const suggestion: Suggestion | null = (isStaging && !isWaiting && item.suggestion) || null;
   const comment = item.public_comment || (isRankView ? item.notes : null);
   const openTrail = () => router.push(`/route/${routeId}`);
 
@@ -83,7 +85,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
         </Text>
         {isStaging && (
           <View style={styles.stagingBadge}>
-            <Text style={styles.stagingBadgeText}>No trail yet</Text>
+            <Text style={styles.stagingBadgeText}>{isWaiting ? 'Being checked' : 'No trail yet'}</Text>
           </View>
         )}
         {needsRanking && (
@@ -95,6 +97,13 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
 
       {comment ? <Text style={styles.activityNotes} numberOfLines={2}>"{comment}"</Text> : null}
 
+      {proposal && proposal.status !== 'approved' && (
+        <Text style={styles.suggestion}>
+          {isWaiting ? 'You named this route ' : "We couldn't add "}
+          <Text style={styles.suggestionName}>{proposal.name}</Text>
+          {isWaiting ? ". You can rank it once it's approved." : proposal.note ? `: ${proposal.note}` : '.'}
+        </Text>
+      )}
       {suggestion && (
         <Text style={styles.suggestion}>
           Looks like <Text style={styles.suggestionName}>{suggestion.name}</Text>{onTrail(suggestion)}
@@ -143,6 +152,15 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
                   <Text style={styles.primaryActionText}>Yes, rank it</Text>
                 </TouchableOpacity>
               </>
+            ) : isWaiting ? (
+              <TouchableOpacity
+                style={styles.secondaryAction}
+                onPress={onPromote}
+                accessibilityRole="button"
+                accessibilityLabel={`Change ${proposal.name}`}
+              >
+                <Text style={styles.secondaryActionText}>Change</Text>
+              </TouchableOpacity>
             ) : (
               <TouchableOpacity style={styles.primaryAction} onPress={onPromote} accessibilityRole="button" accessibilityLabel="Find the trail">
                 <Text style={styles.primaryActionText}>Find the trail</Text>

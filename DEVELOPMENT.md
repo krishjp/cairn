@@ -160,7 +160,7 @@ docker compose exec backend python -m app.mock_webhook --username <USERNAME> --r
 ```
 
 ### User Management
-Promote or demote users to admin status:
+Admins approve the routes hikers name, under **new routes** in the profile menu. Promote or demote users to admin status, then have them sign in again:
 ```bash
 # Promote a user to admin
 docker compose exec backend python -m app.manage_users --username <USERNAME> --admin

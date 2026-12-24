@@ -330,6 +330,35 @@ class SectionSuggestion(SQLModel, table=True):
     end_m: Optional[float] = Field(default=None, sa_column=Column(Float, nullable=True))
 
 
+class RouteProposal(SQLModel, table=True):
+    """
+    A name a hiker gave the route of their recording, for an admin to approve. Only
+    those two see it until then. Goes when the hike does.
+    """
+
+    __tablename__ = "route_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'declined')",
+            name="ck_route_proposals_status",
+        ),
+    )
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    # Why it was declined, for the hiker
+    note: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+
+
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

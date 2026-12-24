@@ -64,6 +64,13 @@ export interface Suggestion extends Range {
 /** What was hiked: a trail or section that exists, or a stretch that may still need creating. */
 export type Part = { name: string; length_m?: number | null } & ({ id: number } | Range);
 
+/** The name a hiker gave the route of an unmatched hike, and what an admin said to it. */
+export interface RouteProposal {
+  name: string;
+  status: 'pending' | 'approved' | 'declined';
+  note: string | null;
+}
+
 /** A trail, or part of one, that a recorded hike went along. */
 export interface HikedTrail extends Suggestion {
   is_whole: boolean;

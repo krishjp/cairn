@@ -7,9 +7,10 @@ import { useOneAtATime } from '../hooks/useOneAtATime';
 import { usePartRoute } from '../hooks/usePartRoute';
 import { useTrailSearch } from '../hooks/useTrailSearch';
 import { formatMiles } from '../lib/format';
-import { hasParts, onTrail, Part, Suggestion, TrailSummary } from '../lib/sections';
+import { hasParts, onTrail, Part, RouteProposal, Suggestion, TrailSummary } from '../lib/sections';
 import { HikedTrails } from './HikedTrails';
 import { LoadError } from './LoadError';
+import { NameRoute } from './NameRoute';
 import { PartPicker } from './PartPicker';
 import { SearchField } from './People';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
@@ -18,7 +19,7 @@ import { Spacing } from '../constants/Layout';
 
 interface Props {
   /** The recorded hike to match, or null while the sheet is closed. */
-  activity: { id: string; name: string; suggestion?: Suggestion | null } | null;
+  activity: { id: string; name: string; source?: string; suggestion?: Suggestion | null; proposal?: RouteProposal | null } | null;
   onClose: () => void;
 }
 
@@ -27,20 +28,22 @@ export function MatchSheet({ activity, onClose }: Props) {
   return activity && <Match key={activity.id} activity={activity} onClose={onClose} />;
 }
 
-type Step = 'suggestion' | 'search' | 'list' | 'range';
+type Step = 'suggestion' | 'search' | 'list' | 'range' | 'name';
 
 function Match({ activity, onClose }: Props & { activity: NonNullable<Props['activity']> }) {
   const suggestion = activity.suggestion ?? null;
-  const { acceptSection, matchTo, chooseTrails } = useMatchActivity();
+  const { acceptSection, matchTo, chooseTrails, proposeRoute, withdrawRoute } = useMatchActivity();
   const getPartRoute = usePartRoute();
   const { isBusy, run } = useOneAtATime();
   const search = useTrailSearch();
-  const [step, setStep] = useState<Step>(suggestion ? 'suggestion' : 'search');
+  const [step, setStep] = useState<Step>(activity.proposal?.status === 'pending' ? 'name' : suggestion ? 'suggestion' : 'search');
   // The trail whose parts are being chosen from: the suggested one, or one found by searching
   const [trail, setTrail] = useState<TrailSummary | null>(suggestion?.trail ?? null);
   const [error, setError] = useState<string | null>(null);
   // Not known until the trails on this hike have loaded
   const [hasTrails, setHasTrails] = useState<boolean | null>(null);
+  // Strava doesn't let others see what comes from it
+  const canName = activity.source === 'gpx';
   const isSuggestedTrail = suggestion !== null && trail?.id === suggestion.trail.id;
 
   const submit = (action: () => Promise<void>) =>
@@ -110,6 +113,20 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
     );
   }
 
+  if (step === 'name') {
+    return (
+      <Sheet visible title="name your route" onClose={onClose} onBack={() => goTo('search')}>
+        {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
+        <NameRoute
+          proposal={activity.proposal ?? null}
+          disabled={isBusy}
+          onSend={(name) => submit(() => proposeRoute(activity.id, name))}
+          onWithdraw={() => submit(() => withdrawRoute(activity.id))}
+        />
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet visible title="find the trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
       <HikedTrails
@@ -119,8 +136,14 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
         onLoaded={setHasTrails}
       />
       {error && <Text style={sheetStyles.error}>{error}</Text>}
-      <Text style={sheetStyles.sub}>
-        {hasTrails === false ? "This track isn't on a trail we know. Search for the one you hiked:" : 'Or search for another trail:'}
+      {hasTrails === false && (
+        <>
+          <Text style={sheetStyles.sub}>This track isn't on a trail we know.</Text>
+          {canName && <SheetButton label="Name this route" onPress={() => goTo('name')} disabled={isBusy} />}
+        </>
+      )}
+      <Text style={[sheetStyles.sub, styles.searchHint]}>
+        {hasTrails === false && !canName ? 'Search for the one you hiked:' : 'Or search for another trail:'}
       </Text>
       <View style={styles.search}>
         <SearchField
@@ -154,6 +177,11 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
       ))}
       {search.hasError && <LoadError message="Couldn't search trails." onRetry={() => search.search(search.query)} />}
       {search.hasNoResults && <Text style={styles.empty}>No trails found matching "{search.query}"</Text>}
+      {hasTrails && canName && (
+        <View style={styles.nameIt}>
+          <SheetButton quiet label="None of these: name my route" onPress={() => goTo('name')} disabled={isBusy} />
+        </View>
+      )}
     </Sheet>
   );
 }
@@ -166,5 +194,7 @@ const styles = StyleSheet.create({
   result: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
   resultText: { flex: 1, minWidth: 0 },
   resultName: { fontSize: 16, color: Colors.text },
+  searchHint: { marginTop: 12 },
+  nameIt: { marginTop: 20 },
   empty: { textAlign: 'center', color: Colors.textSecondary, marginVertical: 20, fontStyle: 'italic' },
 });

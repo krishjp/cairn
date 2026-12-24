@@ -11,6 +11,7 @@ from app.models.models import (
     UserRouteRating,
     Follow,
     Comparison,
+    RouteProposal,
     ROUTE_UNSENT,
     activity_fields,
     as_utc,
@@ -34,6 +35,7 @@ from app.services.ranking_service import (
     public_ratings_query,
 )
 from app.services.matching import describe_suggestion
+from app.services.proposals import proposal_fields
 from app.services.sections import trail_length
 
 router = APIRouter()
@@ -141,12 +143,22 @@ def get_personal_leaderboard(
         )
         .order_by(Activity.start_date.desc())
     )
+    unmatched_activities = session.exec(unmatched_stmt).all()
+    proposals = {
+        p.activity_id: proposal_fields(p)
+        for p in session.exec(
+            select(RouteProposal).where(
+                RouteProposal.activity_id.in_([a.id for a in unmatched_activities])
+            )
+        ).all()
+    }
     unmatched = [
         {
             **activity_fields(activity),
             "suggestion": describe_suggestion(activity, session),
+            "proposal": proposals.get(activity.id),
         }
-        for activity in session.exec(unmatched_stmt).all()
+        for activity in unmatched_activities
     ]
 
     # Get matched trail IDs

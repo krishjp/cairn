@@ -1,5 +1,14 @@
-from fastapi import APIRouter, BackgroundTasks, Depends
+import uuid
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from app.api.v1.endpoints.activities import RouteName
+from app.core.db import get_session
 from app.services.osm import seed_canonical_routes
+from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
 from app.models.models import User
 from app.enrich_routes import enrich
@@ -25,3 +34,47 @@ async def seed_osm(
     """
     background_tasks.add_task(seed_and_enrich, bbox)
     return {"message": "OSM seeding and enrichment started in the background."}
+
+
+class Declined(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.get("/proposals")
+def get_proposals(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Routes named by hikers that wait for approval, and how many there are."""
+    return waiting_proposals(limit, session)
+
+
+@router.post("/proposals/{activity_id}/approve")
+def approve_proposal(
+    activity_id: uuid.UUID,
+    route: RouteName,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Publish a route under this name, which the admin may have changed."""
+    try:
+        return {"route_id": approve(activity_id, route.name, current_admin, session)}
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/proposals/{activity_id}/decline")
+def decline_proposal(
+    activity_id: uuid.UUID,
+    reason: Declined,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Turn a route down, with a note the hiker can read."""
+    note = (reason.note or "").strip() or None
+    try:
+        decline(activity_id, note, current_admin, session)
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}

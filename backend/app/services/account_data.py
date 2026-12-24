@@ -14,6 +14,7 @@ from app.models.models import (
     Comparison,
     EmailLogin,
     Follow,
+    RouteProposal,
     StravaAccount,
     User,
     UserRouteRating,
@@ -21,6 +22,7 @@ from app.models.models import (
     as_utc,
 )
 from app.services.accounts import EMAIL_PROVIDER, own_profile
+from app.services.proposals import proposal_fields
 from app.services.ranking_service import lock_user
 
 # Every column that points at a user. A test fails if the database has one more.
@@ -28,7 +30,7 @@ OWNED = (
     UserRouteRating.user_id,
     Comparison.user_id,
     Bookmark.user_id,
-    Activity.user_id,  # Their section suggestions go with them
+    Activity.user_id,  # Their suggestions and named routes go with them
     Follow.follower_id,
     Follow.followed_id,
     StravaAccount.user_id,
@@ -104,9 +106,18 @@ def export_account(user: User, session: Session) -> dict:
     def trail(route_id):
         return {"route_id": route_id, "trail_name": names.get(route_id)}
 
+    proposals = {
+        p.activity_id: proposal_fields(p)
+        for p in session.exec(
+            select(RouteProposal)
+            .join(Activity, Activity.id == RouteProposal.activity_id)
+            .where(Activity.user_id == user.id)
+        ).all()
+    }
     hikes = [
         {
             **activity_fields(a),
+            "named_route": proposals.get(a.id),
             "trail_name": names.get(a.canonical_route_id),
             "track": _geojson(a),
         }

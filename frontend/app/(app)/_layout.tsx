@@ -26,6 +26,7 @@ export default function AppLayout() {
       <Stack.Screen name="followers" />
       <Stack.Screen name="requests" />
       <Stack.Screen name="find_friends" />
+      <Stack.Screen name="new_routes" />
     </Stack>
   );
 }

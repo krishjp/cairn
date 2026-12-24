@@ -2,11 +2,11 @@
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, select
 from starlette.datastructures import UploadFile
 
@@ -32,6 +32,7 @@ from app.services.matching import (
     describe_part,
     trails_on_hike,
 )
+from app.services.proposals import ProposalError, propose, withdraw
 from app.services.ranking_service import lock_user
 from app.services.sections import (
     MAX_NAME_LENGTH,
@@ -70,6 +71,15 @@ class TrailChoices(BaseModel):
     """The trails to rank, from those the hike went along."""
 
     trail_ids: list[int] = Field(min_length=1, max_length=20)
+
+
+class RouteName(BaseModel):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=3, max_length=MAX_NAME_LENGTH
+        ),
+    ]
 
 
 def _result(activity: Activity, already_logged: bool) -> dict:
@@ -431,3 +441,31 @@ def choose_trails(
         )
     session.commit()
     return {"route_ids": route_ids}
+
+
+@router.put("/{activity_id}/proposal")
+def propose_route(
+    activity_id: uuid.UUID,
+    route: RouteName,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Name the route of a recorded hike, for an admin to approve."""
+    try:
+        return propose(activity_id, route.name, current_user, session)
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.delete("/{activity_id}/proposal")
+def withdraw_route(
+    activity_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Take back a route that hasn't been approved."""
+    try:
+        withdraw(activity_id, current_user, session)
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
