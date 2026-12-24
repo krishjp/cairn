@@ -42,10 +42,24 @@ Cairn uses Alembic for database migrations, providing a workflow similar to Djan
     ```bash
     docker compose exec backend alembic upgrade head
     ```
-*   **Revert last migration**:
+*   **Revert last migration** (only on a database you can throw away):
     ```bash
     docker compose exec backend alembic downgrade -1
     ```
+
+> [!CAUTION]
+> Never downgrade a database with real data: downgrading drops columns and tables. Restore a backup instead.
+
+### Backups
+```bash
+scripts/backup.sh                                             # Saved in ~/cairn-backups
+scripts/restore.sh ~/cairn-backups/cairn_db-backup-<time>.dump  # Replaces the database
+```
+`backup.sh` needs the `db` service running. It reports success only after reading the whole dump back, keeps the newest 14 it made, and makes each file readable by you alone. The files hold people's email addresses and GPS tracks, and stay on this machine, so copy them somewhere else too.
+
+`restore.sh` asks you to type the database name, takes a safety backup (`*-prerestore-*`, never removed for you), loads the file into a new database and only then swaps it in. It stops the backend for the swap and starts it again. If the backup is from older code, run `docker compose exec backend alembic upgrade head` afterwards.
+
+For another database or folder, set `CAIRN_DB` or `CAIRN_BACKUP_DIR`.
 
 ### 4. Seed Trail Data
 Populate the database with trails from specific regions. This command automatically triggers automated enrichment (descriptions from Wikipedia and imagery from Wikimedia Commons):
@@ -95,6 +109,7 @@ Reset all comparison history and personal scores for testing:
 ```bash
 docker compose exec backend python -m app.wipe_rankings
 ```
+`app.wipe_db` drops every table. These, and `manage_mock_data`, run only with `ENVIRONMENT=development` and ask for the database name first. Without a terminal, pass `--yes-really <name>`.
 
 ### Mock Data Management
 Populate your feed with test activities from Yosemite (Mist Trail, etc.):

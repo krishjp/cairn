@@ -1,12 +1,17 @@
 """Limits on what people can send, and what the server gives away."""
 
 import logging
+import subprocess
+import sys
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from sqlmodel import Session, select, text
 
 from app.api.deps import get_current_user
+from app.core.config import settings
+from app.core.destructive import confirm_destruction
 from app.core.security import create_access_token
 from app.main import app
 from app.models.models import User
@@ -14,6 +19,8 @@ from app.services.gpx import GpxError, parse_gpx
 from app.services.trail_line import TrailLine
 
 API = "/api/v1"
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def person(session, name="hard", **fields) -> User:
@@ -72,6 +79,42 @@ def test_expired_token_is_401(client, session):
     res = client.get(f"{API}/users/me", headers={"Authorization": f"Bearer {token}"})
 
     assert res.status_code == 401
+
+
+@pytest.mark.parametrize("module", ["app.wipe_db", "app.wipe_rankings"])
+def test_wipes_refuse_outside_development(module):
+    env = {
+        "ENVIRONMENT": "production",
+        # Nothing is there, so a script that didn't refuse could do no harm
+        "DATABASE_URL": "postgresql://nobody:x@127.0.0.1:1/cairn_nowhere",
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+    }
+
+    out = subprocess.run(
+        [sys.executable, "-m", module, "--yes-really", "cairn_nowhere"],
+        env=env,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+    assert out.returncode != 0
+    assert "only runs in development" in out.stderr
+
+
+def test_wipes_need_the_database_name(monkeypatch):
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://u:p@h/the_db")
+
+    for answer in ("wrong", ""):
+        with pytest.raises(SystemExit):
+            confirm_destruction("wipe", answer)
+    with pytest.raises(SystemExit):  # No terminal to ask on
+        confirm_destruction("wipe")
+    confirm_destruction("wipe", "the_db")
+
+
+def test_fix_alembic_is_gone():
+    assert not (ROOT / "app" / "fix_alembic.py").exists()
 
 
 def test_indexes_by_user(session: Session):
