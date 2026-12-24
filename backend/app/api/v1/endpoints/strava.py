@@ -167,7 +167,7 @@ def callback(
                 f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip()
             )
             user = User(
-                display_name=display_name,
+                display_name=display_name[:50],
                 username=unique_username(display_name, session),
             )
             session.add(user)
@@ -197,7 +197,10 @@ def callback(
         )
     except Exception as e:
         logger.error(f"OAuth Error: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(
+            status_code=400,
+            detail="Strava didn't confirm the sign-in. Please try again.",
+        )
 
 
 @router.post("/sync")
@@ -271,15 +274,17 @@ def sync_activities(
 
         session.commit()
         return {"status": "ok", "synced": synced_count}
-    except Exception as e:
+    except Exception:
         logger.exception(f"Sync Error for user {current_user.id}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(
+            status_code=500, detail="Strava sync failed. Please try again."
+        )
 
 
 @router.get("/activities")
 def get_user_activities(
     user_id: Optional[uuid.UUID] = None,
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
     only_matched: bool = True,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -322,7 +327,7 @@ def get_user_activities(
 
 @router.get("/feed")
 def get_social_feed(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

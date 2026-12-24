@@ -1,7 +1,14 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import DataError, SQLAlchemyError
+from sqlmodel import Session
 from app.api.v1.endpoints import activities, strava, admin, ranking, users, routes, auth
 from app.core.config import settings
+from app.core.db import get_session
+from app.core.request_guard import RequestGuard
 import logging
 
 if not settings.is_development and settings.unsafe_settings():
@@ -18,8 +25,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title=settings.PROJECT_NAME)
+# The API's description is only for people working on it
+docs = {} if settings.is_development else {"openapi_url": None}
+app = FastAPI(title=settings.PROJECT_NAME, **docs)
 
+# Added before CORS, so that CORS wraps it and browsers can read its refusals
+app.add_middleware(RequestGuard)
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
@@ -30,8 +41,28 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    """
+    Without the rejected values: echoing one such as NaN can't be written as JSON,
+    which turned a 422 into a 500.
+    """
+    detail = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+    return JSONResponse({"detail": detail}, 422)
+
+
+@app.exception_handler(DataError)
+async def unstorable_value(request: Request, exc: DataError):
+    logger.warning(f"The database refused a value: {type(exc.orig).__name__}")
+    return JSONResponse({"detail": "One of the values is out of range."}, 422)
+
+
 @app.get("/health")
-def health_check():
+def health_check(session: Session = Depends(get_session)):
+    try:
+        session.exec(text("SELECT 1"))
+    except SQLAlchemyError:
+        return JSONResponse({"status": "database unavailable"}, 503)
     return {"status": "ok"}
 
 

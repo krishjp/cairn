@@ -1,11 +1,13 @@
 """Sections: named parts of a trail that can be ranked like a trail of their own."""
 
+import uuid
 from typing import Optional
 
 from geoalchemy2.shape import from_shape
 from sqlmodel import Session, select
 
 from app.core.config import settings
+from app.core.rate_limit import RateLimiter
 from app.models.models import CanonicalRoute, TrailPoint
 from app.services.trail_line import TrailLine
 
@@ -25,6 +27,16 @@ VAGUE_PENALTY_M = 150.0
 
 class SectionError(ValueError):
     """The section can't be made; the message is shown to the user."""
+
+    status = 400
+
+
+class TooManySections(SectionError):
+    status = 429
+
+
+# New sections are public, so one person can't add them without end
+new_sections = RateLimiter(limit=20, seconds=60 * 60)
 
 
 def end_tolerance(length_m: float) -> float:
@@ -93,7 +105,12 @@ def default_name(
 
 
 def get_or_create_section(
-    trail_id: int, start_m: float, end_m: float, name: Optional[str], session: Session
+    trail_id: int,
+    start_m: float,
+    end_m: float,
+    name: Optional[str],
+    session: Session,
+    creator: Optional[uuid.UUID] = None,
 ) -> tuple[CanonicalRoute, bool]:
     """
     The section and whether it is new. Raises SectionError if it can't exist.
@@ -131,6 +148,10 @@ def get_or_create_section(
     existing = find_section(trail.id, start_m, end_m, session)
     if existing:
         return existing, False
+    if creator and not new_sections.allow(creator):
+        raise TooManySections(
+            "You've added a lot of sections. Please try again in an hour."
+        )
 
     section = CanonicalRoute(
         name=(name or "").strip() or default_name(trail, start_m, end_m, session),

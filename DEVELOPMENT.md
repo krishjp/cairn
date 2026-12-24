@@ -134,6 +134,7 @@ In production:
 - Leave out `ENVIRONMENT`. The backend then refuses to start with a weak `SECRET_KEY`, `STRAVA_MOCK` or `exp://`.
 - Set the `SMTP_*` values. Email sign-in is unavailable without them.
 - Behind a proxy, set `CLIENT_IP_HEADER`, or everyone shares one sign-in limit.
+- `/docs` is served only in development.
 
 Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
 
@@ -191,6 +192,6 @@ cd frontend && npm test
 ```
 
 ## API Documentation
-Once the stack is running, interactive documentation is available at:
+Once the stack is running with `ENVIRONMENT=development`, interactive documentation is available at:
 *   **Swagger UI:** http://localhost:8000/docs
 *   **Ngrok Dashboard:** http://localhost:4040

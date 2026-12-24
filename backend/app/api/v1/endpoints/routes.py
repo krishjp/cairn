@@ -5,7 +5,11 @@ from sqlmodel import Session, func, or_, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.models.models import Activity, Bookmark, CanonicalRoute, TrailPoint, User
-from app.api.deps import get_current_user, get_optional_user
+from app.api.deps import (
+    get_current_admin_user,
+    get_current_user,
+    get_optional_user,
+)
 from app.services.geometry import trim_linestring_by_meters, simplify_geometry
 from app.services.ranking_service import can_see_scores, public_ratings
 from app.services.sections import (
@@ -141,10 +145,15 @@ def create_section(
         raise HTTPException(status_code=404, detail="Trail not found")
     try:
         section, created = get_or_create_section(
-            route_id, new.start_m, new.end_m, new.name, session
+            route_id,
+            new.start_m,
+            new.end_m,
+            new.name,
+            session,
+            creator=current_user.id,
         )
     except SectionError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=e.status, detail=str(e))
     session.commit()
     session.refresh(section)
     ratings = public_ratings([section.id], session)
@@ -210,7 +219,7 @@ def promote_activity(
     trim_start_m: float = 50.0,
     trim_end_m: float = 50.0,
     session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     """
     Promotes a user activity to a new Canonical Route.
@@ -274,4 +283,4 @@ def promote_activity(
 
     except Exception as e:
         logger.error(f"Error promoting activity: {e}")
-        raise HTTPException(status_code=500, detail=f"Promotion failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Promotion failed.")

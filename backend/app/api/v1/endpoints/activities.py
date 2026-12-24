@@ -283,10 +283,15 @@ def accept_section(
 
     try:
         section, created = get_or_create_section(
-            suggestion.route_id, start_m, end_m, choice.name, session
+            suggestion.route_id,
+            start_m,
+            end_m,
+            choice.name,
+            session,
+            creator=current_user.id,
         )
     except SectionError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=e.status, detail=str(e))
     activity.canonical_route_id = section.id
     activity.match_confidence = 1.0  # Its owner said so
     session.add(activity)

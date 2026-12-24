@@ -191,7 +191,7 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
 
 
 @router.post("/mock-login")
-async def mock_login(
+def mock_login(
     display_name: str,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_admin_user),

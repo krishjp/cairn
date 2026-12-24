@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlmodel import Session, select
 from typing import List, Optional
 import uuid
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.db import get_session
 from app.models.models import User, Follow
@@ -23,7 +23,7 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     is_private: Optional[bool] = None
-    display_name: Optional[str] = None
+    display_name: Optional[str] = Field(default=None, max_length=50)
 
 
 class OwnProfile(BaseModel):

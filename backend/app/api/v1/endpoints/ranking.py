@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select, func, text, or_
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from app.core.client_ip import client_ip
 from app.core.db import get_session
 from app.models.models import (
@@ -35,9 +36,17 @@ from app.services.sections import trail_length
 
 router = APIRouter()
 
+MAX_REVIEW_LENGTH = 2000
+
+
+class Review(BaseModel):
+    public_comment: Optional[str] = Field(default=None, max_length=MAX_REVIEW_LENGTH)
+
 
 @router.get("/leaderboard")
-def get_leaderboard(limit: int = 20, session: Session = Depends(get_session)):
+def get_leaderboard(
+    limit: int = Query(20, ge=1, le=100), session: Session = Depends(get_session)
+):
     """
     Get the global leaderboard of trails.
     Calculates average scores across ALL users.
@@ -70,7 +79,9 @@ trending_ratelimit = {}
 
 @router.get("/trending")
 def get_trending_routes(
-    request: Request, limit: int = 3, session: Session = Depends(get_session)
+    request: Request,
+    limit: int = Query(3, ge=1, le=100),
+    session: Session = Depends(get_session),
 ):
     """
     Get trending trails for the public landing page.
@@ -102,7 +113,8 @@ def get_trending_routes(
 
 @router.get("/personal-leaderboard")
 def get_personal_leaderboard(
-    limit: int = 20,
+    # Higher than elsewhere: the app asks for all of a person's own ranked hikes
+    limit: int = Query(20, ge=1, le=1000),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -388,7 +400,11 @@ def get_next_pair(
 def initialize_with_bucket(
     route_id: int,
     bucket: int = Query(..., ge=1, le=3),  # 1, 2, or 3
-    public_comment: Optional[str] = None,
+    # Old clients send it here; new ones send a Review as the body
+    public_comment: Annotated[
+        Optional[str], Query(max_length=MAX_REVIEW_LENGTH)
+    ] = None,
+    review: Annotated[Optional[Review], Body()] = None,
     update: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -400,6 +416,8 @@ def initialize_with_bucket(
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Route not found")
 
+    if review and review.public_comment is not None:
+        public_comment = review.public_comment
     # Blank or whitespace-only comments are stored as None
     if public_comment is not None:
         public_comment = public_comment.strip() or None
