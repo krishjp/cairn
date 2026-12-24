@@ -4,6 +4,7 @@ import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { MapCredit } from '../../components/MapCredit';
 import { PoweredByStrava } from '../../components/PoweredByStrava';
 import { Screen } from '../../components/Screen';
 import { confirm, notify } from '../../lib/dialogs';
@@ -24,7 +25,17 @@ export default function Settings() {
     setIsSyncing(true);
     try {
       const data = await api('/strava/sync', { method: 'POST' });
-      notify('Sync Complete', `Successfully synced ${data.synced} new activities.`);
+      // Hikes along part of a trail wait for the user to confirm which part
+      const { unmatched_activities } = await api('/ranking/personal-leaderboard', { query: { limit: 1 } });
+      const partCount = unmatched_activities.filter((activity: any) => activity.suggestion).length;
+      const summary = `Successfully synced ${data.synced} new activities.`;
+      if (partCount > 0) {
+        const hikes = partCount === 1 ? '1 hike looks' : `${partCount} hikes look`;
+        notify('Sync Complete', `${summary} ${hikes} like part of a longer trail. Check them in My Rankings.`);
+        router.dismissTo('/dashboard?view=mylist');
+      } else {
+        notify('Sync Complete', summary);
+      }
     } catch (error: any) {
       notify('Sync Failed', error.message);
     } finally {
@@ -176,6 +187,7 @@ export default function Settings() {
         <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
+        <MapCredit />
         {user?.stravaLinked && <PoweredByStrava />}
       </ScrollView>
     </Screen>

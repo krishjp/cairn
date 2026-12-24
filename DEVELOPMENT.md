@@ -56,7 +56,24 @@ docker compose exec backend python -m app.seed_osm --park yosemite
 
 # Or seed a custom bounding box
 docker compose exec backend python -m app.seed_osm --bbox "lat_min,lon_min,lat_max,lon_max"
+
+# Or 13 Yosemite trails with named points and sections, without the network
+docker compose exec backend python -m app.seed_osm --sample
 ```
+
+Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
+
+> [!IMPORTANT]
+> Trails seeded before sections were added have wrong shapes and lengths. After running the migration, seed the same areas again to repair them.
+
+Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, which the tests also use. Anything that shows it to people needs that credit.
+
+### 5. Trail Sections
+A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
+
+*   A hike matches a trail only if it covers all of it, and a section only if it covers that section. A hike on part of a trail gets a suggested section instead, cached in `section_suggestions` until the next seeding.
+*   The tolerances are at the top of `services/sections.py`, and the overlap settings are in `core/config.py`.
+*   Loops: a section can't cross the point where the loop's line starts, so such a hike gets no suggestion.
 
 ---
 
@@ -83,7 +100,14 @@ People sign in with a link or a six-digit code sent by email. Without `SMTP_HOST
 ```bash
 docker compose logs backend | grep -A3 "sign-in code"
 ```
-To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL. Set the `SMTP_*` values in production.
+To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL.
+
+A code lasts 5 minutes and works only in the browser or app that asked for it. A link lasts 15. After 10 wrong codes in a day, an address can sign in only with the link. The limits are at the top of `services/email_login.py`.
+
+In production:
+- Leave out `ENVIRONMENT`. The backend then refuses to start with a weak `SECRET_KEY`, `STRAVA_MOCK` or `exp://`.
+- Set the `SMTP_*` values. Email sign-in is unavailable without them.
+- Behind a proxy, set `CLIENT_IP_HEADER`, or everyone shares one sign-in limit.
 
 Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
 
@@ -91,7 +115,7 @@ Strava is optional and is connected in **Settings**. Each way to sign in is a ro
 Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file) or `strava`.
 
 ### Mock Strava
-Set `STRAVA_MOCK=true` in `.env` to develop without a Strava account or API subscription. "Sign in with Strava" then signs you in as `mockhiker` (or connects it to your account, from Settings), and **Settings > Strava Sync** pulls hikes along the first few trails in your database (seed some first), plus one that matches no trail.
+Set `STRAVA_MOCK=true` in `.env` to develop without a Strava account or API subscription. "Sign in with Strava" then signs you in as `mockhiker` (or connects it to your account, from Settings), and **Settings > Strava Sync** pulls hikes along the first few trails in your database (seed some first), plus one on part of the longest trail and one that matches no trail.
 
 Never turn this on in production: anyone could log in as the mock hiker.
 

@@ -52,8 +52,8 @@ def fetch_wikipedia_summary(title: str):
 
 def enrich():
     with Session(engine) as session:
-        # Get all routes that need description or images
-        stmt = select(CanonicalRoute)
+        # Sections have made-up names, so searching for them finds nothing useful
+        stmt = select(CanonicalRoute).where(CanonicalRoute.parent_id.is_(None))
         routes = session.exec(stmt).all()
 
         for route in routes:

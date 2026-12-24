@@ -1,11 +1,12 @@
 """Hikes people give Cairn directly: logged by hand or uploaded as GPX."""
 
+import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 from starlette.datastructures import UploadFile
 
@@ -17,10 +18,21 @@ from app.models.models import (
     SOURCE_MANUAL,
     Activity,
     CanonicalRoute,
+    SectionSuggestion,
     User,
 )
 from app.services.gpx import GpxError, GpxTrack, parse_gpx
-from app.services.matching import match_activity_to_route
+from app.services.matching import (
+    describe_suggestion,
+    get_suggestion,
+    match_activity_to_route,
+)
+from app.services.sections import (
+    MAX_NAME_LENGTH,
+    SectionError,
+    find_section,
+    get_or_create_section,
+)
 
 router = APIRouter()
 
@@ -34,6 +46,14 @@ MULTIPART_OVERHEAD_BYTES = 10 * 1024
 class ManualLog(BaseModel):
     route_id: int
     hiked_on: date
+
+
+class SectionChoice(BaseModel):
+    """Changes to the suggested section. Anything left out stays as suggested."""
+
+    start_m: Optional[float] = Field(default=None, allow_inf_nan=False)
+    end_m: Optional[float] = Field(default=None, allow_inf_nan=False)
+    name: Optional[str] = Field(default=None, max_length=MAX_NAME_LENGTH)
 
 
 def _result(activity: Activity, already_logged: bool) -> dict:
@@ -165,7 +185,10 @@ def upload_gpx(
 
     existing = _find_recording(track, current_user, session)
     if existing:
-        return _result(existing, already_logged=True)
+        return {
+            **_result(existing, already_logged=True),
+            "suggestion": describe_suggestion(existing, session),
+        }
 
     activity = Activity(
         user_id=current_user.id,
@@ -181,4 +204,73 @@ def upload_gpx(
     session.commit()
     match_activity_to_route(activity.id, session=session)
     session.refresh(activity)
-    return _result(activity, already_logged=False)
+    return {
+        **_result(activity, already_logged=False),
+        "suggestion": describe_suggestion(activity, session),
+    }
+
+
+@router.post("/{activity_id}/section")
+def accept_section(
+    activity_id: uuid.UUID,
+    choice: Optional[SectionChoice] = None,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Put a hike on the part of a trail it covers, adding that section if it is new."""
+    # Locked so that a double tap waits, then gets the same answer
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
+        raise HTTPException(status_code=404, detail="Activity not found")
+
+    if activity.canonical_route_id is not None:
+        suggestion = session.get(SectionSuggestion, activity.id)
+    else:
+        suggestion = get_suggestion(activity, session)
+        if not suggestion:
+            raise HTTPException(
+                status_code=400,
+                detail="This hike doesn't follow part of a known trail.",
+            )
+
+    start_m = end_m = None
+    if suggestion and suggestion.route_id:
+        choice = choice or SectionChoice()
+        start_m = suggestion.start_m if choice.start_m is None else choice.start_m
+        end_m = suggestion.end_m if choice.end_m is None else choice.end_m
+
+    if activity.canonical_route_id is not None:
+        same = start_m is not None and find_section(
+            suggestion.route_id, *sorted((start_m, end_m)), session
+        )
+        if same and same.id == activity.canonical_route_id:  # Accepted twice
+            return _section_result(activity, created=False)
+        raise HTTPException(
+            status_code=409, detail="This hike is already on another trail."
+        )
+
+    try:
+        section, created = get_or_create_section(
+            suggestion.route_id, start_m, end_m, choice.name, session
+        )
+    except SectionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    activity.canonical_route_id = section.id
+    activity.match_confidence = 1.0  # Its owner said so
+    session.add(activity)
+    session.commit()
+    session.refresh(activity)
+    return _section_result(activity, created)
+
+
+def _section_result(activity: Activity, created: bool) -> dict:
+    return {
+        "activity": activity.model_dump(exclude={"raw_polyline"}),
+        "route_id": activity.canonical_route_id,
+        "created": created,
+    }

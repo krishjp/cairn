@@ -23,7 +23,8 @@ Raw activities from Strava or hardware enter a "Staging Area" before appearing i
 Unlike restaurants, hikes are lines, not points.
 - **Database Schema:** `canonical_routes` table with `geometry` column (GEOMETRY type).
 - **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM.
-- **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%), but the **User Match** is the final authority.
+- **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. The **User Match** is the final authority.
+- **Sections:** Part of a trail, stored as a canonical route with a parent and a start and end in metres along it, so it is ranked like any trail. One level deep. A hike on part of a trail gets a suggested section, named from the trailheads, passes, peaks, viewpoints and junctions there.
 
 ### C. The Ranking Engine (The "Beli" Logic)
 - **Algorithm:** **TrueSkill Bayesian Inference**.
@@ -66,7 +67,29 @@ CREATE TABLE canonical_routes (
     images JSONB, -- Array of public photo URLs
     rating_score FLOAT, -- Unified 1.0-10.0 score
     rating_mu FLOAT, -- Bayesian Mean
-    rating_sigma FLOAT -- Bayesian Uncertainty
+    rating_sigma FLOAT, -- Bayesian Uncertainty
+    aliases TEXT, -- Other names, one per line
+    length_m FLOAT,
+    parent_id INT REFERENCES canonical_routes(id), -- Set only for sections, with start_m and end_m
+    start_m FLOAT,
+    end_m FLOAT
+);
+
+-- Named places along a trail, replaced on every seeding
+CREATE TABLE trail_points (
+    id SERIAL PRIMARY KEY,
+    route_id INT REFERENCES canonical_routes(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL, -- trailhead, pass, peak, waterfall, viewpoint, guidepost or junction
+    distance_m FLOAT NOT NULL
+);
+
+-- The part of a trail an unmatched hike covers. No route_id: checked, nothing found
+CREATE TABLE section_suggestions (
+    activity_id UUID PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+    route_id INT REFERENCES canonical_routes(id) ON DELETE CASCADE,
+    start_m FLOAT,
+    end_m FLOAT
 );
 
 CREATE TABLE activities (

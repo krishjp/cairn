@@ -1,97 +1,105 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
+import { useOneAtATime } from '../hooks/useOneAtATime';
+import { usePartRoute } from '../hooks/usePartRoute';
 import { daysAgo, monthGrid } from '../lib/date';
+import { formatMiles } from '../lib/format';
+import { hasParts, Part, TrailSummary, withArticle } from '../lib/sections';
+import { PartPicker } from './PartPicker';
+import { Sheet, SheetButton, sheetStyles } from './Sheet';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 interface Props {
   /** The trail to log, or null while the sheet is closed. */
-  trail: { id: number; name: string } | null;
+  trail: TrailSummary | null;
   onClose: () => void;
 }
 
-/** "I hiked this": pick a day, then go straight to ranking the hike. */
+/** "I hiked this": say which part if the trail is a long one, pick a day, then go straight to ranking the hike. */
 export function LogHikeSheet({ trail, onClose }: Props) {
+  // Mounted per trail, so every opening starts from the first step
+  return trail && <LogHike key={trail.id} trail={trail} onClose={onClose} />;
+}
+
+function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void }) {
   const { api } = useAuth();
+  const getPartRoute = usePartRoute();
+  const { isBusy, run } = useOneAtATime();
+  const asksPart = hasParts(trail);
+  const [step, setStep] = useState<'list' | 'range' | 'day'>(asksPart ? 'list' : 'day');
+  const [part, setPart] = useState<Part>(trail);
   const [day, setDay] = useState(daysAgo(0));
   const [showCalendar, setShowCalendar] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const saving = useRef(false);
 
-  useEffect(() => {
-    if (!trail) return;
-    setDay(daysAgo(0));
-    setShowCalendar(false);
-    setError(null);
-  }, [trail]);
+  const save = () =>
+    run(async () => {
+      setError(null);
+      try {
+        const routeId = await getPartRoute(trail.id, part);
+        await api('/activities/manual', { method: 'POST', body: { route_id: routeId, hiked_on: day } });
+        onClose();
+        router.push(`/ranking?fixed_id=${routeId}`);
+      } catch (e: any) {
+        setError(e.message);
+      }
+    });
 
-  const save = async () => {
-    if (!trail || saving.current) return;
-    saving.current = true;
-    setIsSaving(true);
-    setError(null);
-    try {
-      await api('/activities/manual', { method: 'POST', body: { route_id: trail.id, hiked_on: day } });
-      onClose();
-      router.push(`/ranking?fixed_id=${trail.id}`);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      saving.current = false;
-      setIsSaving(false);
-    }
-  };
+  if (step !== 'day') {
+    return (
+      <Sheet visible title="Which part?" onClose={onClose} onBack={step === 'range' ? () => setStep('list') : undefined}>
+        <PartPicker
+          trail={trail}
+          view={step}
+          initial={'id' in part ? undefined : part}
+          onChooseRange={() => setStep('range')}
+          onPick={(picked) => {
+            setPart(picked);
+            setError(null);
+            setStep('day');
+          }}
+        />
+      </Sheet>
+    );
+  }
 
   const choices = [
     { label: 'Today', isSelected: !showCalendar && day === daysAgo(0), onPress: () => { setDay(daysAgo(0)); setShowCalendar(false); } },
     { label: 'Yesterday', isSelected: !showCalendar && day === daysAgo(1), onPress: () => { setDay(daysAgo(1)); setShowCalendar(false); } },
     { label: 'Earlier', isSelected: showCalendar, onPress: () => setShowCalendar(true) },
   ];
+  const isWhole = 'id' in part && part.id === trail.id;
+  // A section opened from its own page belongs to its parent; one picked here belongs to this trail
+  const fullTrail = isWhole ? trail.parent?.name : trail.name;
 
   return (
-    <Modal visible={trail !== null} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title} accessibilityRole="header">I hiked this</Text>
-            <TouchableOpacity onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="Close">
-              <Ionicons name="close" size={24} color={Colors.text} />
-            </TouchableOpacity>
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={styles.trailName}>{trail?.name}</Text>
-            <View style={styles.choices}>
-              {choices.map((choice) => (
-                <TouchableOpacity
-                  key={choice.label}
-                  style={[styles.choice, choice.isSelected && styles.choiceSelected]}
-                  onPress={choice.onPress}
-                  accessibilityRole="button"
-                  aria-selected={choice.isSelected}
-                >
-                  <Text style={[styles.choiceText, choice.isSelected && styles.choiceTextSelected]}>{choice.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {showCalendar && <Calendar value={day} onChange={setDay} />}
-            {error && <Text style={styles.error}>{error}</Text>}
-            <TouchableOpacity
-              style={[styles.save, isSaving && { opacity: 0.5 }]}
-              onPress={save}
-              disabled={isSaving}
-              accessibilityRole="button"
-            >
-              <Text style={styles.saveText}>Log and rank</Text>
-            </TouchableOpacity>
-          </ScrollView>
-        </View>
+    <Sheet visible title="I hiked this" onClose={onClose} onBack={asksPart ? () => setStep('id' in part ? 'list' : 'range') : undefined}>
+      <Text style={styles.trailName}>{part.name}</Text>
+      <Text style={sheetStyles.sub}>
+        {[part.length_m ? formatMiles(part.length_m) : null, fullTrail && `part of ${withArticle(fullTrail)}`].filter(Boolean).join(' • ')}
+      </Text>
+      <View style={styles.choices}>
+        {choices.map((choice) => (
+          <TouchableOpacity
+            key={choice.label}
+            style={[styles.choice, choice.isSelected && styles.choiceSelected]}
+            onPress={choice.onPress}
+            accessibilityRole="button"
+            aria-selected={choice.isSelected}
+          >
+            <Text style={[styles.choiceText, choice.isSelected && styles.choiceTextSelected]}>{choice.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
-    </Modal>
+      {showCalendar && <Calendar value={day} onChange={setDay} />}
+      {error && <Text style={sheetStyles.error}>{error}</Text>}
+      <SheetButton label="Log and rank" onPress={save} disabled={isBusy} />
+    </Sheet>
   );
 }
 
@@ -167,12 +175,7 @@ function MonthButton({ icon, label, onPress, disabled }: MonthButtonProps) {
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  sheet: { backgroundColor: Colors.background, width: '100%', maxWidth: 400, maxHeight: '100%', padding: 24, borderWidth: 1, borderColor: Colors.border },
-  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 28, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
-  close: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
-  trailName: { fontSize: 14, color: Colors.textSecondary, fontStyle: 'italic', marginBottom: 20 },
+  trailName: { fontSize: 18, color: Colors.text, marginBottom: 4 },
   choices: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   choice: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   choiceSelected: { borderColor: Colors.primary },
@@ -189,7 +192,4 @@ const styles = StyleSheet.create({
   dayText: { color: Colors.text, fontSize: 15 },
   dayTextOff: { color: Colors.border },
   dayTextSelected: { color: 'white', fontWeight: '700' },
-  error: { color: Colors.error, fontSize: 14, marginBottom: 16 },
-  save: { backgroundColor: Colors.primary, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  saveText: { color: 'white', fontSize: 16, fontWeight: '600' },
 });

@@ -6,11 +6,14 @@ from geoalchemy2 import Geometry
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Float,
     DateTime,
-    Text,
+    Float,
+    ForeignKey,
+    Integer,
     JSON,
+    Text,
     UniqueConstraint,
+    Uuid,
 )
 
 # Where an activity came from. Only a manual log may have no track.
@@ -114,7 +117,11 @@ class EmailLogin(SQLModel, table=True):
     email: str = Field(sa_column=Column(Text, index=True, nullable=False))
     token_hash: str = Field(sa_column=Column(Text, unique=True, nullable=False))
     code_hash: str = Field(sa_column=Column(Text, nullable=False))
-    code_attempts: int = Field(default=0)
+    code_attempts: int = Field(default=0)  # Wrong guesses
+    # Keyed hash of the network address that asked, for rate limits
+    ip_hash: Optional[str] = Field(
+        default=None, sa_column=Column(Text, index=True, nullable=True)
+    )
     created_at: datetime = Field(default_factory=datetime.utcnow)
     expires_at: datetime
     used_at: Optional[datetime] = None
@@ -130,6 +137,14 @@ class Follow(SQLModel, table=True):
 
 class CanonicalRoute(SQLModel, table=True):
     __tablename__ = "canonical_routes"
+    __table_args__ = (
+        CheckConstraint(
+            "(parent_id IS NULL AND start_m IS NULL AND end_m IS NULL)"
+            " OR (parent_id IS NOT NULL AND parent_id <> id"
+            " AND start_m >= 0 AND end_m > start_m)",
+            name="ck_canonical_routes_section",
+        ),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     osm_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, unique=True, nullable=True)
@@ -148,11 +163,44 @@ class CanonicalRoute(SQLModel, table=True):
         default=None, sa_column=Column(Text, nullable=True)
     )
     images: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # Other names people search for, like "JMT", one per line
+    aliases: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    length_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    # A section is a route with a parent and its place along it, in metres from the
+    # parent's start. Sections have no sections of their own.
+    parent_id: Optional[int] = Field(
+        default=None, foreign_key="canonical_routes.id", index=True
+    )
+    start_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    end_m: Optional[float] = Field(default=None, sa_column=Column(Float, nullable=True))
 
     activities: List["Activity"] = Relationship(back_populates="canonical_route")
     user_ratings: List["UserRouteRating"] = Relationship(
         back_populates="canonical_route"
     )
+
+
+class TrailPoint(SQLModel, table=True):
+    """A named place along a trail. Replaced whenever the trail is imported again."""
+
+    __tablename__ = "trail_points"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            index=True,
+            nullable=False,
+        )
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    # trailhead, pass, peak, waterfall, viewpoint, guidepost or junction
+    kind: str = Field(sa_column=Column(Text, nullable=False))
+    distance_m: float = Field(sa_column=Column(Float, nullable=False))
 
 
 class Activity(SQLModel, table=True):
@@ -208,6 +256,32 @@ class Activity(SQLModel, table=True):
     canonical_route: Optional[CanonicalRoute] = Relationship(
         back_populates="activities"
     )
+
+
+class SectionSuggestion(SQLModel, table=True):
+    """
+    The part of a trail that an unmatched hike covers. A row without a trail means
+    the hike was checked and has no suggestion; no row means it needs checking.
+    """
+
+    __tablename__ = "section_suggestions"
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    route_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    start_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    end_m: Optional[float] = Field(default=None, sa_column=Column(Float, nullable=True))
 
 
 class Comparison(SQLModel, table=True):

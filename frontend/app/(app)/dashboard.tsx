@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
@@ -7,12 +7,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { ActivityCard } from '../../components/ActivityCard';
 import { CairnLogo } from '../../components/CairnLogo';
 import { LogHikeSheet } from '../../components/LogHikeSheet';
+import { MatchSheet } from '../../components/MatchSheet';
 import { MAX_CONTENT_WIDTH, Screen } from '../../components/Screen';
 import { StravaLogo } from '../../components/StravaLogo';
+import { TrailFacts } from '../../components/TrailFacts';
 import { useGpxUpload } from '../../hooks/useGpxUpload';
+import { useMatchActivity } from '../../hooks/useMatchActivity';
+import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
 import { notify } from '../../lib/dialogs';
-import { router, useFocusEffect } from 'expo-router';
+import type { TrailSummary } from '../../lib/sections';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 type ViewMode = 'feed' | 'mylist';
 
@@ -34,13 +39,20 @@ export default function Dashboard() {
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
   const trailSearch = useTrailSearch();
-  const [loggingTrail, setLoggingTrail] = useState<any>(null);
+  const [loggingTrail, setLoggingTrail] = useState<TrailSummary | null>(null);
   const { pickAndUpload, isUploading } = useGpxUpload();
 
-  // Matching Modal State
   const [matchingActivity, setMatchingActivity] = useState<any>(null);
-  const [isPromoting, setIsPromoting] = useState(false);
-  const matchSearch = useTrailSearch();
+  const { acceptSection } = useMatchActivity();
+  const { isBusy: isAccepting, run: runAccept } = useOneAtATime();
+
+  // Settings links here with ?view=mylist when a sync leaves hikes to confirm
+  const { view } = useLocalSearchParams<{ view?: ViewMode }>();
+  useEffect(() => {
+    if (view !== 'mylist') return;
+    setViewMode('mylist');
+    router.setParams({ view: undefined });
+  }, [view]);
 
   const loadView = useCallback(
     async (mode: ViewMode) => {
@@ -101,27 +113,14 @@ export default function Dashboard() {
     }
   };
 
-  const closeMatchModal = () => {
-    setMatchingActivity(null);
-    matchSearch.clear();
-  };
-
-  const promoteActivity = async (routeId: number) => {
-    if (!matchingActivity || isPromoting) return;
-    setIsPromoting(true);
-    try {
-      await api('/strava/promote', {
-        method: 'POST',
-        query: { activity_id: matchingActivity.id, route_id: routeId },
-      });
-      closeMatchModal();
-      loadView('mylist');
-    } catch (err: any) {
-      notify("Couldn't match this activity", err.message);
-    } finally {
-      setIsPromoting(false);
-    }
-  };
+  const acceptSuggestion = (activityId: string) =>
+    runAccept(async () => {
+      try {
+        await acceptSection(activityId);
+      } catch (err: any) {
+        notify("Couldn't add this section", err.message);
+      }
+    });
 
   const addGpx = async () => {
     const upload = await pickAndUpload();
@@ -135,10 +134,10 @@ export default function Dashboard() {
       router.push(`/ranking?fixed_id=${upload.route_id}`);
       return;
     }
-    // No trail matched: it waits in the staging area, and the user can pick the trail right away
+    // No whole trail matched: it waits in the staging area, and the user can sort it out right away
     setViewMode('mylist');
     loadView('mylist');
-    setMatchingActivity(upload.activity);
+    setMatchingActivity({ ...upload.activity, suggestion: upload.suggestion });
   };
 
   const ignoreActivity = async (activityId: string) => {
@@ -251,6 +250,7 @@ export default function Dashboard() {
                     accessibilityRole="link"
                   >
                     <Text style={styles.resultName}>{result.name}</Text>
+                    <TrailFacts trail={result} />
                     {showScores && <Text style={styles.resultRating}>{(result.rating || 0).toFixed(2)} rating</Text>}
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -325,6 +325,8 @@ export default function Dashboard() {
                     userName={user?.name}
                     onIgnore={() => ignoreActivity(item.id)}
                     onPromote={() => setMatchingActivity(item)}
+                    onAcceptSuggestion={() => acceptSuggestion(item.id)}
+                    isBusy={isAccepting}
                   />
                 ))}
 
@@ -355,59 +357,13 @@ export default function Dashboard() {
 
       <LogHikeSheet trail={loggingTrail} onClose={() => setLoggingTrail(null)} />
 
-      {/* Match Trail Modal */}
-      <Modal
-        visible={matchingActivity !== null}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={closeMatchModal}
-      >
-        <View style={styles.matchModalOverlay}>
-          <View style={styles.matchModalContent}>
-            <View style={styles.matchModalHeader}>
-              <Text style={styles.matchModalTitle}>promote to trail</Text>
-              <TouchableOpacity onPress={closeMatchModal} style={styles.modalClose} accessibilityRole="button" accessibilityLabel="Close">
-                <Ionicons name="close" size={24} color={Colors.text} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.matchModalSub}>This track isn't on a trail we know. Search for the one you hiked:</Text>
-
-            <View style={styles.matchSearchInputWrapper}>
-              <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
-              <TextInput
-                style={[styles.matchSearchInput, { outlineStyle: 'none' } as any]}
-                placeholder="search trail database..."
-                placeholderTextColor={Colors.textSecondary}
-                value={matchSearch.query}
-                onChangeText={matchSearch.search}
-                autoFocus={true}
-                selectionColor={Colors.primary}
-              />
-              {matchSearch.isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
-            </View>
-
-            <ScrollView style={styles.matchSearchResultsList} keyboardShouldPersistTaps="handled">
-              {matchSearch.results.map((result) => (
-                <TouchableOpacity
-                  key={result.id}
-                  style={styles.matchResultItem}
-                  onPress={() => promoteActivity(result.id)}
-                  disabled={isPromoting}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.matchResultName}>{result.name}</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
-                </TouchableOpacity>
-              ))}
-              {matchSearch.hasNoResults && (
-                <Text style={styles.noResultsText}>No trails found matching "{matchSearch.query}"</Text>
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      <MatchSheet
+        activity={matchingActivity}
+        onClose={() => {
+          setMatchingActivity(null);
+          loadView('mylist');
+        }}
+      />
 
       {/* Profile Overlay */}
       <Modal
@@ -590,16 +546,6 @@ const styles = StyleSheet.create({
   stagingAreaHeader: { marginBottom: 12, marginTop: 8 },
   stagingAreaTitle: { fontSize: 24, fontWeight: '300', color: Colors.text, letterSpacing: -0.5 },
   stagingAreaSub: { fontSize: 12, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 2 },
-  matchModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  matchModalContent: { backgroundColor: Colors.background, width: '100%', maxWidth: 400, padding: 24, borderWidth: 1, borderColor: Colors.border },
-  matchModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  matchModalTitle: { fontSize: 28, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
-  matchModalSub: { fontSize: 14, color: Colors.textSecondary, marginBottom: 20, fontStyle: 'italic' },
-  matchSearchInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, gap: 8, marginBottom: 16 },
-  matchSearchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
-  matchSearchResultsList: { maxHeight: 300 },
-  matchResultItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 0.5, borderBottomColor: Colors.border },
-  matchResultName: { fontSize: 16, color: Colors.text, fontWeight: '400' },
   noResultsText: { textAlign: 'center', color: Colors.textSecondary, marginTop: 20, fontStyle: 'italic' },
   calibrationInfo: {
     flexDirection: 'row',

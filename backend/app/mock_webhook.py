@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlmodel import Session, select
 from app.core.db import engine
 from app.models.models import User, StravaAccount, Activity, CanonicalRoute
-from app.services.matching import match_activity_to_route
+from app.services.matching import describe_suggestion, match_activity_to_route
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
 from shapely.ops import substring
@@ -32,7 +32,10 @@ def mock_strava_webhook(username: str, route_name: Optional[str] = None):
         name = "Afternoon Hike"
         
         if route_name:
-            route_stmt = select(CanonicalRoute).where(CanonicalRoute.name.ilike(f"%{route_name}%"))
+            route_stmt = select(CanonicalRoute).where(
+                CanonicalRoute.name.ilike(f"%{route_name}%"),
+                CanonicalRoute.parent_id.is_(None),
+            )
             route = session.exec(route_stmt).first()
             if route:
                 print(f"Using geometry from route: {route.name}")
@@ -81,6 +84,9 @@ def mock_strava_webhook(username: str, route_name: Optional[str] = None):
             print(f"Success! Activity matched to: {new_activity.canonical_route.name}")
         else:
             print("Activity created but no match found.")
+            suggestion = describe_suggestion(new_activity, session)
+            if suggestion:
+                print(f"Suggested section: {suggestion['name']} ({suggestion['trail']['name']})")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Simulate Strava Webhook activity ingestion.")

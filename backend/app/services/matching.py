@@ -1,31 +1,160 @@
+"""Works out which trail, or part of a trail, a recorded hike followed."""
+
 import logging
+from dataclasses import dataclass
 from typing import Optional, Tuple
-from geoalchemy2.shape import from_shape, to_shape
-from geoalchemy2.elements import WKBElement, WKTElement
-from shapely import wkt
+
+import numpy as np
+import shapely
 from shapely.geometry import LineString
-from sqlmodel import Session, select
 from sqlalchemy import func
-from app.models.models import Activity, CanonicalRoute
-from app.core.db import engine
+from sqlalchemy.dialects.postgresql import insert
+from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.services.geometry import project_to_metric, transform
+from app.core.db import engine
+from app.models.models import Activity, CanonicalRoute, SectionSuggestion
+from app.services.sections import (
+    MIN_SECTION_M,
+    covers_whole,
+    default_name,
+    end_tolerance,
+    find_section,
+    trail_length,
+    whole_tolerance,
+)
+from app.services.trail_line import METERS_PER_DEGREE, TrailLine
 
 logger = logging.getLogger(__name__)
 
+# Lines are compared by checking points this far apart, or further for huge hikes.
+SAMPLE_STEP_M = 10.0
+MAX_SAMPLES = 20_000
+# A stretch the hike left the trail for, or lost GPS on, doesn't split the hike in
+# two if it is shorter than this, or than this share of the hike.
+MAX_BREAK_M = 500.0
+MAX_BREAK_SHARE = 0.1
 
-def _to_shapely(element) -> LineString:
-    """Safely convert a GeoAlchemy2 element or WKT string to a Shapely shape."""
-    if isinstance(element, (WKBElement, WKTElement)):
-        return to_shape(element)
-    if isinstance(element, str):
-        try:
-            return wkt.loads(element)
-        except Exception as e:
-            logger.error(f"Failed to load WKT string: {e}")
-            raise
-    return element
+
+@dataclass
+class Fit:
+    """How a hike and a trail overlap."""
+
+    on_trail: float  # Share of the hike that is on the trail
+    start_m: float  # The part of the trail that was hiked
+    end_m: float
+    covered_m: float  # How much of that part was really hiked
+    wraps: bool = False  # Hiked past the point where a loop starts and ends
+
+    @property
+    def is_solid(self) -> bool:
+        threshold = settings.MATCH_OVERLAP_THRESHOLD
+        hiked = self.end_m - self.start_m
+        return (
+            self.on_trail >= threshold
+            and hiked > 0
+            and self.covered_m >= threshold * hiked
+        )
+
+
+class _Local:
+    """Flat metres around a hike. Accurate enough for distances of a few metres."""
+
+    def __init__(self, line: TrailLine):
+        self.origin = (line.points.min(axis=0) + line.points.max(axis=0)) / 2
+        self.scale = METERS_PER_DEGREE * np.array(
+            [np.cos(np.radians(self.origin[1])), 1.0]
+        )
+
+    def __call__(self, points):
+        return (points - self.origin) * self.scale
+
+
+def _samples(line: TrailLine, segments, flat, step: float):
+    """Points along the given segments: flat position, position on the line, weight."""
+    counts = np.maximum(np.ceil(line.steps[segments] / step), 1).astype(int)
+    segment = np.repeat(segments, counts)
+    first = np.repeat(np.cumsum(counts) - counts, counts)
+    fraction = (np.arange(counts.sum()) - first + 0.5) / np.repeat(counts, counts)
+    points = flat[segment] + (flat[segment + 1] - flat[segment]) * fraction[:, None]
+    position = line.at[segment] + line.steps[segment] * fraction
+    return points, position, line.steps[segment] / np.repeat(counts, counts)
+
+
+def _near(points, segments_from, segments_to, buffer_m: float):
+    """Which points are within the buffer of any of the segments."""
+    tree = shapely.STRtree(
+        shapely.linestrings(np.stack([segments_from, segments_to], axis=1))
+    )
+    near = np.zeros(len(points), dtype=bool)
+    near[tree.query(shapely.points(points), "dwithin", buffer_m)[0]] = True
+    return near
+
+
+def fit_hike(
+    hike: TrailLine, trail: TrailLine, buffer_m: float = settings.MATCH_BUFFER_METERS
+) -> Optional[Fit]:
+    """Compare both ways: hike along trail, and trail along hike. None if they never meet."""
+    if hike.length == 0 or trail.length == 0:
+        return None
+    local = _Local(hike)
+    hike_flat, trail_flat = local(hike.points), local(trail.points)
+
+    # Only the trail's segments near the hike matter
+    low, high = hike_flat.min(axis=0) - buffer_m, hike_flat.max(axis=0) + buffer_m
+    a, b = trail_flat[:-1], trail_flat[1:]
+    nearby = np.flatnonzero(
+        ((np.maximum(a, b) >= low) & (np.minimum(a, b) <= high)).all(axis=1)
+        & (trail.steps > 0)
+    )
+    if not len(nearby):
+        return None
+
+    step = max(SAMPLE_STEP_M, hike.length / MAX_SAMPLES)
+    moving = np.flatnonzero(hike.steps > 0)
+    points, _, weight = _samples(hike, moving, hike_flat, step)
+    on = _near(points, a[nearby], b[nearby], buffer_m)
+    on_trail = float(weight[on].sum() / weight.sum())
+
+    points, position, weight = _samples(trail, nearby, trail_flat, step)
+    hiked = _near(points, hike_flat[:-1][moving], hike_flat[1:][moving], buffer_m)
+    if not hiked.any():
+        return None
+    position, weight = position[hiked], weight[hiked]
+
+    # The hike may also touch the trail elsewhere, so keep its main continuous part.
+    longest_break = max(MAX_BREAK_M, MAX_BREAK_SHARE * hike.length)
+    breaks = np.flatnonzero(np.diff(position) > longest_break) + 1
+    parts = [
+        (float(w.sum()), max(float(p[0] - w[0] / 2), 0.0), float(p[-1] + w[-1] / 2))
+        for p, w in zip(np.split(position, breaks), np.split(weight, breaks))
+    ]
+    covered, start_m, end_m = max(parts)
+    fit = Fit(on_trail, start_m, min(end_m, trail.length), covered)
+    if trail.is_loop and len(parts) > 1:
+        fit = _join_across_seam(fit, parts, trail.length, step)
+    return fit
+
+
+def _join_across_seam(fit: Fit, parts: list, length_m: float, step: float) -> Fit:
+    """A loop's line has to start somewhere, and the hike may go on past that point."""
+    (first_covered, first_start, first_end), (last_covered, last_start, last_end) = (
+        parts[0],
+        parts[-1],
+    )
+    hiked = first_end + length_m - last_start
+    if (
+        first_start > 2 * step
+        or last_end < length_m - 2 * step
+        or first_covered + last_covered <= fit.covered_m
+        # Only touched the other side, as every hike that starts at the seam does
+        or min(first_end, length_m - last_start) <= end_tolerance(hiked)
+    ):
+        return fit
+    covered = first_covered + last_covered
+    if length_m - hiked <= 2 * whole_tolerance(length_m):
+        return Fit(fit.on_trail, 0.0, length_m, covered)
+    return Fit(fit.on_trail, last_start, length_m + first_end, covered, wraps=True)
 
 
 def calculate_overlap(
@@ -33,33 +162,81 @@ def calculate_overlap(
     route_shape: LineString,
     buffer_m: float = settings.MATCH_BUFFER_METERS,
 ) -> float:
+    """The share of the activity that lies on the route."""
+    fit = fit_hike(TrailLine.of(activity_shape), TrailLine.of(route_shape), buffer_m)
+    return fit.on_trail if fit else 0.0
+
+
+def _score(on_trail: float, covered: float) -> float:
+    covered = min(covered, 1.0)
+    return 2 * on_trail * covered / (on_trail + covered)
+
+
+def _nearby_trails(hike: TrailLine, session: Session) -> list[CanonicalRoute]:
+    (west, south), (east, north) = hike.points.min(axis=0), hike.points.max(axis=0)
+    margin = 0.001  # About 100 m, well over the buffer
+    box = func.ST_MakeEnvelope(
+        float(west - margin),
+        float(south - margin),
+        float(east + margin),
+        float(north + margin),
+        4326,
+    )
+    return session.exec(
+        select(CanonicalRoute)
+        .where(CanonicalRoute.parent_id.is_(None))
+        .where(CanonicalRoute.geometry.op("&&")(box))
+        .order_by(CanonicalRoute.id)
+    ).all()
+
+
+def find_match(
+    hike: TrailLine, session: Session
+) -> tuple[
+    Optional[tuple[CanonicalRoute, float]], Optional[tuple[CanonicalRoute, Fit]]
+]:
     """
-    Calculates the percentage of the activity that overlaps with the route.
-    Uses metric projection for accurate buffer calculation.
+    The trail or section the hike covers from end to end, with a score up to 1, and
+    otherwise the trail it covers part of. At most one of the two is set.
     """
-    # 1. Project both to metric CRS
-    metric_activity = transform(project_to_metric, activity_shape)
-    metric_route = transform(project_to_metric, route_shape)
+    matches, partial = [], []
+    for trail in _nearby_trails(hike, session):
+        line = TrailLine.of(trail.geometry)
+        fit = fit_hike(hike, line)
+        if not fit or not fit.is_solid:
+            continue
+        if fit.wraps:
+            continue  # A section has one start and end, so it can't cross the seam
+        if covers_whole(fit.start_m, fit.end_m, line.length):
+            score = _score(fit.on_trail, fit.covered_m / line.length)
+            matches.append((round(score, 2), 1, trail))
+            continue
+        section = find_section(trail.id, fit.start_m, fit.end_m, session)
+        if section:
+            score = _score(fit.on_trail, fit.covered_m / section.length_m)
+            matches.append((round(score, 2), 0, section))
+        elif fit.end_m - fit.start_m >= MIN_SECTION_M:
+            # Where trails share a path, the one hiked most of is the better guess
+            partial.append(
+                (round(fit.on_trail, 1), fit.covered_m / line.length, trail, fit)
+            )
 
-    if metric_activity.length == 0:
-        return 0.0
-
-    # 2. Buffer the route to account for GPS jitter
-    buffered_route = metric_route.buffer(buffer_m)
-
-    # 3. Find the intersection
-    intersection = metric_activity.intersection(buffered_route)
-
-    # 4. Overlap is the ratio of metric lengths
-    return min(intersection.length / metric_activity.length, 1.0)
+    if matches:
+        score, _, route = max(matches, key=lambda m: (m[0], m[1], -m[2].id))
+        return (route, score), None
+    if partial:
+        _, _, trail, fit = max(partial, key=lambda p: (p[0], p[1], -p[2].id))
+        return None, (trail, fit)
+    return None, None
 
 
 def match_activity_to_route(
     activity_id: str, session: Optional[Session] = None
 ) -> Optional[Tuple[int, float]]:
     """
-    Attempts to match an activity to a canonical route.
-    Returns (route_id, confidence) if a match is found, else None.
+    Attempts to match an activity to a trail or section.
+    Returns (route_id, confidence) if a match is found, else None. An activity that
+    covers only part of a trail is left unmatched, with a suggestion saved for it.
     """
     if session is None:
         with Session(engine) as new_session:
@@ -79,43 +256,74 @@ def _match_activity_to_route_with_session(
     if activity.raw_polyline is None:
         return None  # Logged by hand: there is no track to match
 
-    # Convert activity geometry to Shapely
-    activity_shape = _to_shapely(activity.raw_polyline)
-
-    # Find candidate routes using a spatial filter
-    candidates_statement = select(CanonicalRoute).where(
-        func.ST_DWithin(
-            func.ST_Transform(CanonicalRoute.geometry, 3857),
-            # A newly added activity still holds plain WKT, which PostGIS can't type
-            func.ST_Transform(from_shape(activity_shape, srid=4326), 3857),
-            settings.MATCH_SEARCH_RADIUS_METERS,
-        )
-    )
-    candidates = session.exec(candidates_statement).all()
-
-    best_match_id = None
-    max_overlap = 0.0
-
-    for route in candidates:
-        route_shape = _to_shapely(route.geometry)
-        overlap = calculate_overlap(activity_shape, route_shape)
-
-        if overlap > max_overlap:
-            max_overlap = overlap
-            best_match_id = route.id
-
-    # Threshold for a valid match
-    if best_match_id and max_overlap > settings.MATCH_OVERLAP_THRESHOLD:
-        activity.canonical_route_id = best_match_id
-        activity.match_confidence = max_overlap
+    match, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+    if match:
+        route, score = match
+        activity.canonical_route_id = route.id
+        activity.match_confidence = score
         session.add(activity)
         session.commit()
         logger.info(
-            f"Matched activity {activity_id} to route {best_match_id} (confidence: {max_overlap:.2f})"
+            f"Matched activity {activity_id} to route {route.id} (confidence: {score:.2f})"
         )
-        return best_match_id, max_overlap
+        return route.id, score
 
+    _save_suggestion(activity, partial, session)
     logger.info(
-        f"No match found for activity {activity_id} (max confidence: {max_overlap:.2f})"
+        f"No match for activity {activity_id}"
+        + (f"; it covers part of route {partial[0].id}" if partial else "")
     )
     return None
+
+
+def _save_suggestion(
+    activity: Activity, partial: Optional[tuple[CanonicalRoute, Fit]], session: Session
+) -> SectionSuggestion:
+    trail, fit = partial or (None, None)
+    values = {
+        "route_id": trail.id if trail else None,
+        "start_m": fit.start_m if fit else None,
+        "end_m": fit.end_m if fit else None,
+    }
+    # Two requests can check the same activity at once
+    session.exec(
+        insert(SectionSuggestion)
+        .values(activity_id=activity.id, **values)
+        .on_conflict_do_update(index_elements=["activity_id"], set_=values)
+    )
+    session.commit()
+    return SectionSuggestion(activity_id=activity.id, **values)
+
+
+def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSuggestion]:
+    """The part of a trail this unmatched hike covers, working it out if needed."""
+    if activity.canonical_route_id is not None or activity.raw_polyline is None:
+        return None
+    saved = session.get(SectionSuggestion, activity.id)
+    if not saved:
+        # Never checked, or trails were imported since. Assigning the hike is left to
+        # its owner here, because this runs when they only look at their list.
+        _, partial = find_match(TrailLine.of(activity.raw_polyline), session)
+        saved = _save_suggestion(activity, partial, session)
+    return saved if saved.route_id else None
+
+
+def describe_suggestion(activity: Activity, session: Session) -> Optional[dict]:
+    """The suggestion as the API returns it."""
+    suggestion = get_suggestion(activity, session)
+    if not suggestion:
+        return None
+    trail = session.get(CanonicalRoute, suggestion.route_id)
+    start_m, end_m = suggestion.start_m, suggestion.end_m
+    existing = find_section(trail.id, start_m, end_m, session)
+    return {
+        "trail": {"id": trail.id, "name": trail.name, "length_m": trail_length(trail)},
+        "start_m": start_m,
+        "end_m": end_m,
+        "name": existing.name
+        if existing
+        else default_name(trail, start_m, end_m, session),
+        "existing_section": {"id": existing.id, "name": existing.name}
+        if existing
+        else None,
+    }

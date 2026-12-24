@@ -1,9 +1,23 @@
 import math
 from typing import Tuple
+
+from sqlmodel import Session, func, select
+
 from app.core.config import settings
+from app.models.models import User, UserRouteRating
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
+
+
+def can_see_scores(user: User, session: Session) -> bool:
+    """Scores stay hidden until someone has ranked enough hikes of their own."""
+    ranked = session.exec(
+        select(func.count(UserRouteRating.canonical_route_id)).where(
+            UserRouteRating.user_id == user.id
+        )
+    ).one()
+    return ranked >= settings.RANKING_CALIBRATION_THRESHOLD
 
 
 def calculate_v_w(difference: float, draw_margin: float):

@@ -18,7 +18,10 @@ from app.services.ranking_service import (
     update_rating,
     calculate_match_quality,
     assign_bucket_label,
+    can_see_scores,
 )
+from app.services.matching import describe_suggestion
+from app.services.sections import trail_length
 
 router = APIRouter()
 
@@ -119,7 +122,13 @@ def get_personal_leaderboard(
         )
         .order_by(Activity.start_date.desc())
     )
-    unmatched_activities = session.exec(unmatched_stmt).all()
+    unmatched = [
+        {
+            **activity.model_dump(exclude={"raw_polyline"}),
+            "suggestion": describe_suggestion(activity, session),
+        }
+        for activity in session.exec(unmatched_stmt).all()
+    ]
 
     # Get matched trail IDs
     matched_routes_stmt = (
@@ -136,18 +145,12 @@ def get_personal_leaderboard(
     if not matched_route_ids:
         return {
             "routes": [],
-            "unmatched_activities": [
-                a.model_dump(exclude={"raw_polyline"}) for a in unmatched_activities
-            ],
+            "unmatched_activities": unmatched,
             "show_scores": False,
         }
 
     # Check for calibration status
-    ranked_count_stmt = select(func.count(UserRouteRating.canonical_route_id)).where(
-        UserRouteRating.user_id == current_user.id
-    )
-    ranked_count = session.exec(ranked_count_stmt).one()
-    show_scores = ranked_count >= 5
+    show_scores = can_see_scores(current_user, session)
 
     # Fetch ALL ranked trails for this user to calculate accurate percentiles
     statement = (
@@ -235,9 +238,7 @@ def get_personal_leaderboard(
 
     return {
         "routes": ranked_out + unranked_out,
-        "unmatched_activities": [
-            a.model_dump(exclude={"raw_polyline"}) for a in unmatched_activities
-        ],
+        "unmatched_activities": unmatched,
         "show_scores": show_scores,
     }
 
@@ -574,13 +575,7 @@ def get_route_detail(
         raise HTTPException(status_code=404, detail="Route not found")
 
     # Calibration Check: Does current user see scores?
-    show_scores = False
-    if current_user:
-        ranked_count_stmt = select(func.count(UserRouteRating.canonical_route_id)).where(
-            UserRouteRating.user_id == current_user.id
-        )
-        ranked_count = session.exec(ranked_count_stmt).one()
-        show_scores = ranked_count >= 5
+    show_scores = bool(current_user) and can_see_scores(current_user, session)
 
     # Personal Rating
     personal = None
@@ -665,8 +660,16 @@ def get_route_detail(
     )
     global_avg = session.exec(global_stmt).one() or 5.0
 
+    parent = session.get(CanonicalRoute, route.parent_id) if route.parent_id else None
+    section_count = session.exec(
+        select(func.count(CanonicalRoute.id)).where(CanonicalRoute.parent_id == route_id)
+    ).one()
+
     return {
         **route.model_dump(exclude={"geometry"}),
+        "length_m": trail_length(route),
+        "parent": {"id": parent.id, "name": parent.name} if parent else None,
+        "section_count": section_count,
         "personal_rating": round(personal.rating_score, 2) if personal and show_scores else None,
         "circle_avg": round(circle_avg, 2) if circle_avg and show_scores else None,
         "circle_count": circle_count,

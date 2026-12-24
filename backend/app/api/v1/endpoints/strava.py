@@ -10,6 +10,7 @@ from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
 from app.services.matching import match_activity_to_route
+from app.services.ranking_service import can_see_scores
 from app.models.models import (
     User,
     Activity,
@@ -344,11 +345,7 @@ def get_social_feed(
     from sqlalchemy.orm import joinedload
     
     # Calibration Check: Does current user see scores?
-    ranked_count_stmt = select(func.count(UserRouteRating.canonical_route_id)).where(
-        UserRouteRating.user_id == current_user.id
-    )
-    ranked_count = session.exec(ranked_count_stmt).one()
-    show_scores = ranked_count >= 5
+    show_scores = can_see_scores(current_user, session)
 
     # Get IDs of users being followed
     friend_ids_stmt = select(Follow.followed_id).where(

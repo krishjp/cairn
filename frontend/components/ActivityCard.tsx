@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { formatDuration, formatMiles } from '../lib/format';
+import { onTrail, Suggestion } from '../lib/sections';
 
 interface Props {
   item: any;
@@ -17,9 +18,12 @@ interface Props {
   userName?: string;
   onIgnore?: () => void;
   onPromote?: () => void;
+  /** Rank the section Cairn suggests for an unmatched activity. */
+  onAcceptSuggestion?: () => void;
+  isBusy?: boolean;
 }
 
-export function ActivityCard({ item, isRankView, isStaging, showScores, userName, onIgnore, onPromote }: Props) {
+export function ActivityCard({ item, isRankView, isStaging, showScores, userName, onIgnore, onPromote, onAcceptSuggestion, isBusy }: Props) {
   const routeId = item.canonical_route_id || item.id;
   const needsRanking = isRankView && !isStaging && !item.is_ranked;
   const showPersonalScore = isRankView && item.is_ranked && showScores;
@@ -29,6 +33,7 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
   const distance = item.distance || item.distance_meters;
   // Hikes logged by hand have neither
   const hasMetrics = Boolean(distance || item.moving_time);
+  const suggestion: Suggestion | null = (isStaging && item.suggestion) || null;
   const comment = item.public_comment || (isRankView ? item.notes : null);
 
   return (
@@ -71,6 +76,12 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
 
       {comment ? <Text style={styles.activityNotes} numberOfLines={2}>"{comment}"</Text> : null}
 
+      {suggestion && (
+        <Text style={styles.suggestion}>
+          Looks like <Text style={styles.suggestionName}>{suggestion.name}</Text>{onTrail(suggestion)}
+        </Text>
+      )}
+
       <View style={styles.cardFooter}>
         {hasMetrics && <View style={styles.metricsGroup}>
           <View style={styles.footerMetric}>
@@ -93,10 +104,32 @@ export function ActivityCard({ item, isRankView, isStaging, showScores, userName
             >
               <Ionicons name="eye-off-outline" size={16} color={Colors.textSecondary} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.primaryAction} onPress={onPromote} accessibilityRole="button">
-              <Text style={styles.primaryActionText}>Promote to Trail</Text>
-              <Ionicons name="sparkles" size={12} color="white" />
-            </TouchableOpacity>
+            {suggestion ? (
+              <>
+                <TouchableOpacity
+                  style={styles.secondaryAction}
+                  onPress={onPromote}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Change the suggestion for ${item.name}`}
+                >
+                  <Text style={styles.secondaryActionText}>Change</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.primaryAction, isBusy && { opacity: 0.5 }]}
+                  onPress={onAcceptSuggestion}
+                  disabled={isBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Yes, rank ${suggestion.name}`}
+                >
+                  <Text style={styles.primaryActionText}>Yes, rank it</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity style={styles.primaryAction} onPress={onPromote} accessibilityRole="button">
+                <Text style={styles.primaryActionText}>Promote to Trail</Text>
+                <Ionicons name="sparkles" size={12} color="white" />
+              </TouchableOpacity>
+            )}
           </View>
         ) : needsRanking ? (
           <TouchableOpacity
@@ -187,6 +220,10 @@ const styles = StyleSheet.create({
   },
   stagingBadge: { backgroundColor: Colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 2 },
   stagingBadgeText: { fontSize: 10, color: 'white', fontWeight: '800', textTransform: 'uppercase' },
+  suggestion: { fontSize: 15, lineHeight: 22, color: Colors.textSecondary, fontWeight: '300', marginBottom: 16 },
+  suggestionName: { color: Colors.text, fontWeight: '600' },
+  secondaryAction: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
+  secondaryActionText: { color: Colors.text, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
   primaryAction: { backgroundColor: Colors.primary, paddingHorizontal: 12, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6 },
   primaryActionText: { color: 'white', fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
 });

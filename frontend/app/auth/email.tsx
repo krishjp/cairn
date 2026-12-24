@@ -11,15 +11,15 @@ import { storage } from '../../lib/storage';
 
 type Step = 'email' | 'code' | 'link' | 'name';
 
-// Set while this device waits for a sign-in email. A link opened anywhere else asks before signing in,
-// so mail scanners can't use it up and nobody can be signed in to someone else's account by a link.
-const PENDING_KEY = 'cairn.pendingEmail';
+// Proves that this device asked for the email. The code works only with it, and a link opened without it
+// asks first, so nobody can be signed in to someone else's account by a link they were sent.
+const REQUEST_KEY = 'cairn.emailRequest';
 const CODE_LENGTH = 6;
 
 const INTRO: Record<Step, { word: string; part: string; definition: string }> = {
   email: { word: 'sign in', part: 'verb', definition: "Enter your email and we'll send you a link and a code. No password needed." },
   code: { word: 'check your email', part: 'verb', definition: '' },
-  link: { word: 'sign in', part: 'verb', definition: 'Your link is ready.' },
+  link: { word: 'sign in', part: 'verb', definition: 'Checking your link.' },
   name: { word: 'welcome', part: 'noun', definition: 'What should other hikers call you?' },
 };
 
@@ -31,6 +31,8 @@ export default function EmailAuth() {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [signupToken, setSignupToken] = useState('');
+  const [linkEmail, setLinkEmail] = useState<string | null>(null);
+  const request = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const busy = useRef(false);
@@ -39,9 +41,9 @@ export default function EmailAuth() {
     if (!linkToken) return;
     setStep('link');
     storage
-      .get(PENDING_KEY)
-      .then((pending) => (pending ? verify({ token: linkToken }) : undefined))
-      .catch(() => {}); // The button still works
+      .get(REQUEST_KEY)
+      .catch(() => null)
+      .then((saved) => verify({ token: linkToken, request: saved }));
   }, [linkToken]);
 
   /** Runs one request at a time and shows its error. */
@@ -61,7 +63,7 @@ export default function EmailAuth() {
   };
 
   const finish = async (result: any) => {
-    await storage.remove(PENDING_KEY).catch(() => {});
+    await storage.remove(REQUEST_KEY).catch(() => {});
     signIn(toSessionUser(result.user, result.token));
     router.replace('/dashboard');
   };
@@ -69,20 +71,23 @@ export default function EmailAuth() {
   const sendEmail = () =>
     run(async () => {
       const address = email.trim();
-      await apiRequest('/auth/email/start', {
+      const sent = await apiRequest('/auth/email/start', {
         method: 'POST',
         body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
       });
-      await storage.set(PENDING_KEY, address).catch(() => {});
+      request.current = sent.request;
+      await storage.set(REQUEST_KEY, sent.request).catch(() => {});
       setCode('');
       setStep('code');
     });
 
-  const verify = (body: { token: string } | { email: string; code: string }) =>
+  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) =>
     run(async () => {
       const result = await apiRequest('/auth/email/verify', { method: 'POST', body });
       if (result.status === 'signed_in') {
         await finish(result);
+      } else if (result.status === 'confirm') {
+        setLinkEmail(result.email);
       } else {
         setSignupToken(result.signup_token);
         setStep('name');
@@ -92,7 +97,7 @@ export default function EmailAuth() {
   const changeCode = (text: string) => {
     const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
-    if (digits.length === CODE_LENGTH && digits !== code) verify({ email: email.trim(), code: digits });
+    if (digits.length === CODE_LENGTH && digits !== code) verify({ request: request.current, code: digits });
   };
 
   const signUp = () =>
@@ -107,6 +112,7 @@ export default function EmailAuth() {
 
   const startOver = () => {
     setError(null);
+    setLinkEmail(null);
     setStep('email');
     router.setParams({ token: undefined });
   };
@@ -128,7 +134,9 @@ export default function EmailAuth() {
         <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>cairn</Text></Text>
         <Text style={styles.definition}>
           {step === 'code' ? (
-            <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code.</>
+            <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code within 5 minutes.</>
+          ) : step === 'link' && linkEmail ? (
+            <>This link signs you in as <Text style={styles.strong}>{linkEmail}</Text>. Continue only if that's you.</>
           ) : (
             intro.definition
           )}
@@ -167,14 +175,14 @@ export default function EmailAuth() {
             />
             <PrimaryButton
               label="Sign in"
-              onPress={() => verify({ email: email.trim(), code })}
+              onPress={() => verify({ request: request.current, code })}
               isBusy={isBusy}
               disabled={code.length < CODE_LENGTH}
             />
           </>
         )}
-        {step === 'link' && linkToken && !error && (
-          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken })} isBusy={isBusy} />
+        {step === 'link' && linkToken && linkEmail && !error && (
+          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true })} isBusy={isBusy} />
         )}
         {step === 'name' && (
           <>
@@ -197,7 +205,7 @@ export default function EmailAuth() {
         {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
 
         {step === 'code' && <QuietButton label="Send a new code" onPress={sendEmail} />}
-        {(step === 'code' || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
+        {(step === 'code' || linkEmail || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
         {step === 'email' && (
           <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
         )}
@@ -249,7 +257,8 @@ const styles = StyleSheet.create({
   definition: { fontSize: 16, color: Colors.textSecondary, marginTop: 12, marginBottom: 32, lineHeight: 24, fontWeight: '300' },
   strong: { color: Colors.text, fontWeight: '600' },
   input: { height: 56, paddingHorizontal: 16, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 18, marginBottom: 12 },
-  code: { fontSize: 24, letterSpacing: 8 },
+  // No letterSpacing: iOS reuses the field, and the next screen's search kept the spacing
+  code: { fontSize: 24 },
   button: { height: 56, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: 'white', fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },

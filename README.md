@@ -55,7 +55,7 @@ graph TD
 ### 1. Ingestion & Geometry Matching
 Cairn automatically identifies which trail a user hiked by comparing their raw GPS stream against "Canonical Routes" seeded from OpenStreetMap.
 
-*   **Matching Logic:** Implemented using `Shapely`. The system buffers canonical routes by ~20 meters and calculates the intersection with the user's activity.
+*   **Matching Logic:** Implemented using `Shapely`. A hike matches a trail when at least 80% of it is within 20 meters of the trail and it covers the trail from end to end. A hike on part of a longer trail gets a suggested section, which can be ranked like a trail.
 *   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and imagery from Wikimedia Commons.
 *   **Trail Promotion:** For activities with <80% match, users can "promote" their track to a new Canonical Route with automated geometry cleaning.
 

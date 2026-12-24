@@ -1,5 +1,12 @@
+import { METERS_PER_MILE } from './sections';
+
 export function formatMiles(meters?: number | null): string {
-  return meters ? `${(meters / 1609.34).toFixed(1)} mi` : '— mi';
+  return meters ? `${(meters / METERS_PER_MILE).toFixed(1)} mi` : '— mi';
+}
+
+/** A position along a trail, e.g. "mile 3.2". Unlike a length, zero is a real answer here. */
+export function formatMile(meters: number): string {
+  return `mile ${(meters / METERS_PER_MILE).toFixed(1)}`;
 }
 
 export function formatDuration(seconds?: number | null): string {

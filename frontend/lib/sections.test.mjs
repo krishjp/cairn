@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { byPopularity, byRating, hasParts, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, withArticle } from './sections.ts';
+
+const MILE = 1609.34;
+
+test('only long trails and trails with sections ask which part', () => {
+  assert.equal(hasParts({ id: 1, name: 'Short', length_m: 9000, section_count: 0 }), false);
+  assert.equal(hasParts({ id: 1, name: 'Short with a section', length_m: 9000, section_count: 1 }), true);
+  assert.equal(hasParts({ id: 1, name: 'Long', length_m: 15_001, section_count: 0 }), true);
+  assert.equal(hasParts({ id: 1, name: 'Long section', length_m: 40_000, parent: { id: 2, name: 'JMT' } }), false);
+  assert.equal(hasParts({ id: 1, name: 'Length unknown' }), false);
+});
+
+test('hiking a trail backwards gives the same range', () => {
+  assert.deepEqual(toRange(900, 100), { start_m: 100, end_m: 900 });
+  assert.deepEqual(toRange(100, 900), { start_m: 100, end_m: 900 });
+});
+
+test('mile markers', () => {
+  const length = 9.76 * MILE;
+  assert.equal(parseMile('0', length), 0);
+  assert.equal(parseMile(' 2.5 ', length), 2.5 * MILE);
+  assert.equal(parseMile('2,5', length), 2.5 * MILE);
+  assert.equal(parseMile('.5', length), 0.5 * MILE);
+  // The length is shown as 9.8, so 9.8 has to mean the end
+  assert.equal(parseMile(toMileText(length), length), length);
+  for (const bad of ['', ' ', '-1', 'abc', '1e3', '.', '9.9', '1.2.3']) assert.equal(parseMile(bad, length), null, bad);
+});
+
+const points = [
+  { id: 1, name: 'Happy Isles', kind: 'trailhead', distance_m: 0 },
+  { id: 2, name: 'Vernal Fall Footbridge', kind: 'bridge', distance_m: 1300 },
+  { id: 3, name: 'Nevada Fall', kind: 'waterfall', distance_m: 5500 },
+];
+
+test('points by position and by name', () => {
+  assert.equal(pointAt(points, 1400).id, 2);
+  assert.equal(pointAt(points, 3000), null);
+  assert.equal(pointAt([], 0), null);
+  assert.deepEqual(searchPoints(points, 'fall').map((p) => p.id), [2, 3]);
+  assert.deepEqual(searchPoints(points, ' FALL nev ').map((p) => p.id), [3]);
+  assert.equal(searchPoints(points, '').length, 3);
+});
+
+test('section order', () => {
+  const section = (id, rating, rating_count) => ({ id, rating, rating_count, start_m: id });
+  const sections = [section(1, null, 0), section(2, 6, 9), section(3, 8, 2)];
+  assert.deepEqual([...sections].sort(byRating).map((s) => s.id), [3, 2, 1]);
+  assert.deepEqual([...sections].sort(byPopularity).map((s) => s.id), [2, 3, 1]);
+});
+
+test('trail names in a sentence', () => {
+  assert.equal(withArticle('John Muir Trail'), 'the John Muir Trail');
+  assert.equal(withArticle('The Mist Trail'), 'The Mist Trail');
+  assert.equal(withArticle('Half Dome'), 'Half Dome');
+});
+
+test('a suggestion names its trail only once', () => {
+  const trail = { id: 1, name: 'John Muir Trail', length_m: 333_324 };
+  assert.equal(onTrail({ name: 'Donohue Pass to Island Pass', trail }), ' on the John Muir Trail');
+  assert.equal(onTrail({ name: 'John Muir Trail, mile 43.0 to 46.5', trail }), '');
+});
+
+test('a new section is named after the places picked', () => {
+  assert.equal(pickedName({ start_name: 'Donohue Pass', end_name: 'Island Pass' }), 'Donohue Pass to Island Pass');
+  assert.equal(pickedName({ start_name: 'Donohue Pass' }), undefined);
+  assert.equal(pickedName({ start_name: 'Garnet Lake junction', end_name: 'Garnet Lake junction' }), undefined);
+  assert.equal(pickedName({ start_name: 'a'.repeat(60), end_name: 'b'.repeat(60) }), undefined);
+});

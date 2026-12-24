@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.main import app
 from app.models.models import EmailLogin, StravaAccount, User
 
@@ -26,12 +26,20 @@ def anon(client: TestClient) -> TestClient:
     return client
 
 
-def start(client, email=EMAIL, redirect_uri=APP_URL):
+@pytest.fixture(autouse=True)
+def development(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "SMTP_HOST", None)
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", None)
+
+
+def start(client, email=EMAIL, redirect_uri=APP_URL, headers=None):
     """Ask for a sign-in email. Returns the response, link and code."""
     with patch("app.services.email_login._send") as send:
         res = client.post(
             "/api/v1/auth/email/start",
             json={"email": email, "redirect_uri": redirect_uri},
+            headers=headers,
         )
     return (res, *send.call_args.args[1:]) if send.called else (res, None, None)
 
@@ -40,13 +48,30 @@ def token_of(link):
     return parse_qs(urlsplit(link).query)["token"][0]
 
 
+def request_of(res):
+    return res.json()["request"]
+
+
+def wrong(code):
+    return "000000" if code != "000000" else "000001"
+
+
+def age(session, **delta):
+    """Make every sign-in email older."""
+    for login in session.exec(select(EmailLogin)).all():
+        login.created_at -= timedelta(**delta)
+        login.expires_at -= timedelta(**delta)
+        session.add(login)
+    session.commit()
+
+
 def verify(client, **body):
     return client.post("/api/v1/auth/email/verify", json=body)
 
 
 def sign_up(client, email=EMAIL, name="Ada Hiker") -> dict:
-    _, _, code = start(client, email)
-    signup_token = verify(client, email=email, code=code).json()["signup_token"]
+    sent, _, code = start(client, email)
+    signup_token = verify(client, request=request_of(sent), code=code).json()["signup_token"]
     res = client.post(
         "/api/v1/auth/email/signup",
         json={"signup_token": signup_token, "display_name": name},
@@ -67,8 +92,8 @@ def test_sign_up_then_sign_in(anon):
     me = anon.get("/api/v1/users/me", headers=auth(first))
     assert me.json()["id"] == first["user"]["id"]
 
-    _, link, _ = start(anon, " Ada@Example.com ")
-    again = verify(anon, token=token_of(link)).json()
+    sent, link, _ = start(anon, " Ada@Example.com ")
+    again = verify(anon, token=token_of(link), request=request_of(sent)).json()
     assert again["status"] == "signed_in"
     assert again["user"]["id"] == first["user"]["id"]
 
@@ -79,37 +104,138 @@ def test_taken_username_gets_a_number(anon):
 
 
 def test_link_and_code_work_once_between_them(anon):
-    _, link, code = start(anon)
-    assert verify(anon, token=token_of(link)).status_code == 200
-    assert verify(anon, token=token_of(link)).status_code == 400
-    assert verify(anon, email=EMAIL, code=code).status_code == 400
+    sent, link, code = start(anon)
+    request = request_of(sent)
+    assert verify(anon, token=token_of(link), request=request).status_code == 200
+    assert verify(anon, token=token_of(link), request=request).status_code == 400
+    assert verify(anon, request=request, code=code).status_code == 400
 
 
-def test_expired_login(anon, session: Session):
-    _, link, code = start(anon)
-    login = session.exec(select(EmailLogin)).one()
-    login.expires_at = datetime.utcnow() - timedelta(seconds=1)
-    session.add(login)
-    session.commit()
-    assert verify(anon, token=token_of(link)).status_code == 400
-    assert verify(anon, email=EMAIL, code=code).status_code == 400
+def test_code_expires_before_link(anon, session: Session):
+    sent, link, code = start(anon)
+    request = request_of(sent)
+    age(session, minutes=5, seconds=1)
+    assert verify(anon, request=request, code=code).status_code == 400
+    assert verify(anon, token=token_of(link), request=request).status_code == 200
+
+
+def test_link_expires(anon, session: Session):
+    sent, link, _ = start(anon)
+    age(session, minutes=15, seconds=1)
+    res = verify(anon, token=token_of(link), request=request_of(sent))
+    assert res.status_code == 400
+
+
+def test_code_works_only_with_the_request_that_sent_it(anon):
+    _, _, code = start(anon)
+    someone_else, _, their_code = start(anon)
+    if code != their_code:
+        res = verify(anon, request=request_of(someone_else), code=code)
+        assert res.status_code == 400
+    for request in (None, "", "junk", sign_up(anon, "b@example.com")["token"]):
+        assert verify(anon, request=request, code=code).status_code == 400
+
+
+def test_link_opened_elsewhere_asks_first(anon):
+    _, link, _ = start(anon)
+    other, _, _ = start(anon, "other@example.com")
+    for request in (None, request_of(other)):
+        res = verify(anon, token=token_of(link), request=request)
+        assert res.json() == {"status": "confirm", "email": EMAIL}
+    # Asking didn't use the link up
+    res = verify(anon, token=token_of(link), confirmed=True)
+    assert res.json()["status"] == "new"
 
 
 def test_code_locks_after_five_wrong_guesses(anon):
-    _, _, code = start(anon)
-    wrong = "000000" if code != "000000" else "000001"
+    sent, _, code = start(anon)
+    request = request_of(sent)
     for _ in range(5):
-        assert verify(anon, email=EMAIL, code=wrong).status_code == 400
-    assert verify(anon, email=EMAIL, code=code).status_code == 400
+        assert verify(anon, request=request, code=wrong(code)).status_code == 400
+    assert verify(anon, request=request, code=code).status_code == 400
 
 
-def test_code_is_tied_to_its_address(anon):
-    _, _, code = start(anon)
+def test_new_emails_do_not_give_endless_guesses(anon, session: Session):
+    for _ in range(2):
+        sent, _, code = start(anon)
+        for _ in range(5):
+            verify(anon, request=request_of(sent), code=wrong(code))
+    sent, link, code = start(anon)
+    request = request_of(sent)
+    assert verify(anon, request=request, code=code).status_code == 429
+    # The owner still gets in
+    assert verify(anon, token=token_of(link), request=request).status_code == 200
+
+    age(session, days=1, seconds=1)
+    sent, _, code = start(anon)
+    assert verify(anon, request=request_of(sent), code=code).status_code == 200
+
+
+def test_guessing_across_addresses_is_limited(anon):
+    for i in range(20):
+        sent, _, code = start(anon, f"victim{i}@example.com")
+        if i < 19:
+            verify(anon, request=request_of(sent), code=wrong(code))
+    request = request_of(sent)
+    assert verify(anon, request=request, code=wrong(code)).status_code == 400
+    assert verify(anon, request=request, code=code).status_code == 429
+
+
+def test_emails_per_network_address_are_limited(anon, session: Session, monkeypatch):
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", "CF-Connecting-IP")
+
+    def ask(i, ip):
+        headers = {"CF-Connecting-IP": ip}
+        return start(anon, f"a{i}@example.com", headers=headers)[0].status_code
+
+    assert [ask(i, "203.0.113.7") for i in range(21)] == [200] * 20 + [429]
+    assert ask(30, "203.0.113.8") == 200
+    # One IPv6 customer has far more than one address
+    assert [ask(40 + i, f"2001:db8::{i}") for i in range(21)] == [200] * 20 + [429]
+    assert "203.0.113" not in str(
+        [login.model_dump() for login in session.exec(select(EmailLogin)).all()]
+    )
+
+
+def test_faked_address_header_is_ignored(anon):
+    codes = [
+        start(anon, f"a{i}@example.com", headers={"CF-Connecting-IP": f"10.0.0.{i}"})
+        for i in range(21)
+    ]
+    assert codes[-1][0].status_code == 429
+
+
+def test_old_sign_in_emails_are_deleted(anon, session: Session):
+    start(anon)
+    age(session, hours=49)
     start(anon, "other@example.com")
-    with patch("app.services.email_login.secrets.randbelow", return_value=1):
-        start(anon, "third@example.com")
-    if code != "000001":
-        assert verify(anon, email="third@example.com", code=code).status_code == 400
+    assert [x.email for x in session.exec(select(EmailLogin))] == ["other@example.com"]
+
+
+def test_production_never_logs_codes(anon, monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    res, link, _ = start(anon)
+    assert res.status_code == 503
+    assert link is None
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        {"SECRET_KEY": ""},
+        {"SECRET_KEY": "your_secret_key_for_development_change_in_prod"},
+        {"STRAVA_MOCK": True},
+        {"ALLOWED_REDIRECT_ORIGINS": "https://cairn.example, exp://"},
+    ],
+)
+def test_unsafe_production_settings(unsafe):
+    safe = {
+        "SECRET_KEY": "x" * 32,
+        "STRAVA_MOCK": False,
+        "ALLOWED_REDIRECT_ORIGINS": "cairn-app://,https://cairn.example",
+    }
+    assert Settings(**safe).unsafe_settings() == []
+    assert len(Settings(**{**safe, **unsafe}).unsafe_settings()) == 1
 
 
 def test_secrets_are_not_stored(anon, session: Session):
@@ -157,8 +283,8 @@ def test_link_targets(anon):
 
 
 def test_signup_token_is_not_a_login(anon):
-    _, _, code = start(anon)
-    token = verify(anon, email=EMAIL, code=code).json()["signup_token"]
+    sent, _, code = start(anon)
+    token = verify(anon, request=request_of(sent), code=code).json()["signup_token"]
     me = anon.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 403
 

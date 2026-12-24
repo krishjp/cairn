@@ -75,7 +75,8 @@ def attach_mock_data(user_id: uuid.UUID):
         for hike in MOCK_HIKES:
             # Find the canonical route
             stmt = select(CanonicalRoute).where(
-                CanonicalRoute.name.ilike(f"%{hike['name']}%")
+                CanonicalRoute.name.ilike(f"%{hike['name']}%"),
+                CanonicalRoute.parent_id.is_(None),
             )
             route = session.exec(stmt).first()
 

@@ -4,6 +4,13 @@ from app.api.v1.endpoints import activities, strava, admin, ranking, users, rout
 from app.core.config import settings
 import logging
 
+if not settings.is_development and settings.unsafe_settings():
+    raise RuntimeError(
+        "Refusing to start: "
+        + "; ".join(settings.unsafe_settings())
+        + ". For local development, set ENVIRONMENT=development."
+    )
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,

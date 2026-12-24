@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
+import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
 import { ApiError } from '../../../lib/api';
+import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
+import { byRating, Section, toMileText, TrailSections, TrailSummary } from '../../../lib/sections';
 
 const formatRating = (rating?: number | null) => (typeof rating === 'number' ? rating.toFixed(2) : '--');
 
@@ -19,7 +22,9 @@ export default function RouteDetailScreen() {
   const [route, setRoute] = useState<any>(null);
   const [viewMode, setViewMode] = useState<'friends' | 'global'>('friends');
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const [isLogging, setIsLogging] = useState(false);
+  // Null when the trail has none; 'error' when they couldn't be loaded
+  const [sections, setSections] = useState<Section[] | 'error' | null>(null);
+  const [logging, setLogging] = useState<TrailSummary | null>(null);
 
   // Also runs on return from ranking, to show the new score; the page stays up meanwhile
   useFocusEffect(useCallback(() => {
@@ -29,6 +34,10 @@ export default function RouteDetailScreen() {
         if (!isCurrent) return;
         setRoute(data);
         setError(null);
+        if (!data.section_count) return setSections(null);
+        return api<TrailSections>(`/routes/${id}/sections`)
+          .then((result) => isCurrent && setSections([...result.sections].sort(byRating)))
+          .catch(() => isCurrent && setSections('error'));
       })
       .catch((e) => {
         if (!isCurrent) return;
@@ -109,11 +118,29 @@ export default function RouteDetailScreen() {
           <Text style={[styles.routeName, route.name.length > 24 && styles.routeNameLong]} accessibilityRole="header">
             {route.name}
           </Text>
-          <Text style={styles.titleSub}>noun • trail</Text>
+          <Text style={styles.titleSub}>
+            noun • {route.parent ? 'section' : 'trail'}
+            {route.length_m ? ` • ${formatMiles(route.length_m)}` : ''}
+          </Text>
+          {route.parent && (
+            <TouchableOpacity
+              style={styles.parentLink}
+              onPress={() => router.push(`/route/${route.parent.id}`)}
+              accessibilityRole="link"
+            >
+              <Text style={styles.parentText}>
+                part of <Text style={styles.parentName}>{route.parent.name}</Text>
+                {typeof route.start_m === 'number' && typeof route.end_m === 'number'
+                  ? `, ${formatMile(route.start_m)} to ${toMileText(route.end_m)}`
+                  : ''}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={styles.content}>
-          <TouchableOpacity style={styles.logButton} onPress={() => setIsLogging(true)} accessibilityRole="button">
+          <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
             <Ionicons name="checkmark" size={20} color="white" />
             <Text style={styles.logButtonText}>I hiked this</Text>
           </TouchableOpacity>
@@ -141,6 +168,39 @@ export default function RouteDetailScreen() {
               {route.description || 'No description available yet for this trail.'}
             </Text>
           </View>
+
+          {sections && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Sections</Text>
+              {sections === 'error' ? (
+                <Text style={styles.descriptionText}>Couldn't load the sections of this trail.</Text>
+              ) : (
+                sections.map((section) => (
+                  <View key={section.id} style={styles.sectionRow}>
+                    <TouchableOpacity
+                      style={styles.sectionLink}
+                      onPress={() => router.push(`/route/${section.id}`)}
+                      accessibilityRole="link"
+                    >
+                      <Text style={styles.sectionName}>{section.name}</Text>
+                      <Text style={styles.sectionFacts}>
+                        {formatMiles(section.length_m)} • {section.rating === null || !route.show_scores ? '' : `${formatRating(section.rating)} • `}
+                        {section.rating_count === 0 ? 'not ranked yet' : `ranked by ${section.rating_count}`}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.sectionLog}
+                      onPress={() => setLogging({ ...section, parent: { id: route.id, name: route.name } })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`I hiked ${section.name}`}
+                    >
+                      <Text style={styles.sectionLogText}>I hiked this</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
 
           <View style={styles.section}>
             <View style={styles.reviewHeader}>
@@ -185,9 +245,10 @@ export default function RouteDetailScreen() {
               </Text>
             )}
           </View>
+          <MapCredit />
         </View>
       </ScrollView>
-      <LogHikeSheet trail={isLogging ? route : null} onClose={() => setIsLogging(false)} />
+      <LogHikeSheet trail={logging} onClose={() => setLogging(null)} />
     </Screen>
   );
 }
@@ -259,6 +320,58 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 4,
     fontStyle: 'italic', // Part of speech style
+  },
+  parentLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 44,
+    marginBottom: -12,
+  },
+  parentText: {
+    flexShrink: 1,
+    color: Colors.textSecondary,
+    fontSize: 14,
+  },
+  parentName: {
+    color: Colors.primary,
+    fontWeight: '600',
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  sectionLink: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  sectionName: {
+    color: Colors.text,
+    fontSize: 16,
+  },
+  sectionFacts: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  sectionLog: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  sectionLogText: {
+    color: Colors.primary,
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
   },
   content: {
     padding: 24,

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAuth } from '../context/AuthContext';
 import { notify } from '../lib/dialogs';
+import type { Suggestion } from '../lib/sections';
 
 // Phones have no reliable file type for GPX, so there every file can be picked and the server checks it.
 const FILE_TYPES = Platform.OS === 'web' ? '.gpx,application/gpx+xml' : '*/*';
@@ -12,6 +13,8 @@ export interface GpxUpload {
   /** The trail the track follows, or null if it's in the staging area. */
   route_id: number | null;
   already_logged: boolean;
+  /** Set when the track covers only part of a trail. */
+  suggestion?: Suggestion | null;
 }
 
 /** Lets the user pick a GPX file and uploads it. Resolves to null if they cancel or it fails. */

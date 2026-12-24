@@ -1,0 +1,501 @@
+"""Trail import, matching and sections, on real trails from the sample file."""
+
+import copy
+import json
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pytest
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString
+from sqlmodel import Session, delete, select
+
+from app.core.config import settings
+from app.core.db import engine
+from app.models.models import (
+    Activity,
+    CanonicalRoute,
+    SectionSuggestion,
+    TrailPoint,
+    User,
+    UserRouteRating,
+)
+from app.services import osm, strava, strava_mock
+from app.services.matching import find_match, match_activity_to_route
+from app.services.sections import get_or_create_section
+from app.services.trail_line import TrailLine
+
+SAMPLE = json.loads(osm.SAMPLE_FILE.read_text())
+API = "/api/v1"
+
+
+def element(name):
+    return copy.deepcopy(
+        next(e for e in SAMPLE["elements"] if e["tags"]["name"] == name)
+    )
+
+
+@pytest.fixture
+def add(session):
+    def add(name, with_points=True):
+        context = SAMPLE["context"] if with_points else []
+        return osm.import_trail(element(name), context, session)
+
+    return add
+
+
+@pytest.fixture
+def jmt(add):
+    return add("John Muir Trail")
+
+
+@pytest.fixture
+def me(session):
+    user = User(display_name="Hiker", username="section_hiker")
+    session.add(user)
+    session.flush()
+    return user
+
+
+def walk(line: LineString, noise_m=5.0, seed=0) -> np.ndarray:
+    """A GPS-like track along a line: a fix every 10 m, with drifting error."""
+    trail = TrailLine.of(line)
+    at = np.arange(0, trail.length, 10)
+    fixes = np.stack([np.interp(at, trail.at, axis) for axis in trail.points.T], axis=1)
+    drift = np.random.default_rng(seed).normal(0, noise_m, (len(fixes) // 5 + 1, 2))
+    return fixes + np.repeat(drift, 5, axis=0)[: len(fixes)] / [88_000, 111_320]
+
+
+def part(route, start_m, end_m) -> LineString:
+    return TrailLine.of(route.geometry).slice(start_m, end_m)
+
+
+def match(track, session):
+    return find_match(TrailLine(track), session)
+
+
+def gpx(track) -> dict:
+    points = "".join(f'<trkpt lat="{lat}" lon="{lon}"/>' for lon, lat in track)
+    body = (
+        '<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1" creator="t">'
+        f"<trk><trkseg>{points}</trkseg></trk></gpx>"
+    )
+    return {"file": ("hike.gpx", body.encode())}
+
+
+# --- Matching ---
+
+
+@pytest.mark.parametrize("start,length", [(2000, 500), (0, 12_000), (20_000, 90_000)])
+def test_part_of_a_trail_is_suggested_not_matched(session, jmt, start, length):
+    matched, (trail, fit) = match(walk(part(jmt, start, start + length)), session)
+    assert matched is None
+    assert trail.id == jmt.id
+    assert (fit.start_m, fit.end_m) == pytest.approx((start, start + length), abs=60)
+
+
+def test_whole_trail_matches_in_either_direction(session, add):
+    mist = add("Mist Trail")
+    track = walk(to_shape(mist.geometry))
+    for t in (track, track[::-1], np.vstack([track, track[::-1]])):
+        (route, score), partial = match(t, session)
+        assert route.id == mist.id and score > 0.95 and partial is None
+
+
+def test_out_and_back_on_the_same_points(session, jmt):
+    out = np.array(part(jmt, 40_000, 45_000).coords)
+    _, (trail, fit) = match(np.vstack([out, out[::-1]]), session)
+    assert fit.on_trail > 0.99
+    assert (fit.start_m, fit.end_m) == pytest.approx((40_000, 45_000), abs=30)
+
+
+def test_hike_over_two_trails_has_no_suggestion(session, jmt, add):
+    half_dome = to_shape(add("Half Dome Trail").geometry)
+    fork, away = TrailLine.of(jmt.geometry).locate(*half_dome.coords[0])
+    assert away < 5
+    track = np.vstack([walk(part(jmt, 0, fork)), walk(half_dome)])
+    assert match(track, session) == (None, None)
+
+
+def test_section_is_matched_before_its_trail(session, jmt):
+    section, _ = get_or_create_section(jmt.id, 0, 5722, None, session)
+    (route, _), _ = match(walk(part(jmt, 100, 5650)), session)
+    assert route.id == section.id
+
+
+def test_loop(session, add):
+    loop = add("Yosemite Valley Loop Trail")
+    length = loop.length_m
+    whole = np.vstack([walk(part(loop, 9000, length)), walk(part(loop, 0, 9000))])
+    assert match(whole, session)[0][0].id == loop.id
+    _, (_, fit) = match(walk(part(loop, 0, 3000)), session)
+    assert (fit.start_m, fit.end_m) == pytest.approx((0, 3000), abs=60)
+    # Past the point where the line starts: no section can describe it
+    seam = np.vstack(
+        [walk(part(loop, length - 3000, length)), walk(part(loop, 0, 3000))]
+    )
+    assert match(seam, session) == (None, None)
+
+
+def test_buffer_is_in_real_metres(session):
+    trail = LineString([(-119.5, 37.7), (-119.5, 37.75)])
+    route = CanonicalRoute(name="North", geometry=from_shape(trail, srid=4326))
+    session.add(route)
+    session.flush()
+
+    def shifted(metres):
+        return np.array(trail.coords) + [metres / 88_200, 0]
+
+    assert match(shifted(18), session)[0][0].id == route.id
+    assert match(shifted(22), session) == (None, None)
+
+
+# --- Import ---
+
+
+def test_points_are_in_order_with_kinds(session, jmt):
+    points = session.exec(
+        select(TrailPoint)
+        .where(TrailPoint.route_id == jmt.id)
+        .order_by(TrailPoint.distance_m)
+    ).all()
+    by_name = {p.name: p for p in points}
+    assert points[0].name == "Happy Isles Trailhead"
+    assert by_name["Donohue Pass"].kind == "pass"
+    assert by_name["Donohue Pass"].distance_m == pytest.approx(56_550, abs=100)
+    assert by_name["Rush Creek Trail junction"].kind == "junction"
+    assert "John Muir Trail junction" not in by_name
+
+
+def test_viewpoints_are_imported_and_name_sections(client, session, me, jmt):
+    body = client.get(f"{API}/routes/{jmt.id}/sections").json()
+    kinds = {p["name"]: (p["kind"], p["distance_m"]) for p in body["points"]}
+    kind, at = kinds["Clark Point"]
+    assert kind == "viewpoint"
+    assert at == pytest.approx(3817, abs=20)
+    section = create(client, jmt.id, at, 5722).json()["section"]
+    assert section["name"] == "Clark Point to Nevada Fall"
+
+
+def test_viewpoint_reach_and_kind(session):
+    trail = {
+        "type": "way",
+        "id": 1,
+        "geometry": [{"lon": -119.5, "lat": 37.7}, {"lon": -119.5, "lat": 37.8}],
+    }
+
+    def place(name, metres_away, **tags):
+        lon = -119.5 + metres_away / 88_000
+        tags = {"name": name, "tourism": "viewpoint", **tags}
+        return {"type": "node", "id": 2, "lon": lon, "lat": 37.75, "tags": tags}
+
+    context = [
+        place("Near", 90),
+        place("Far", 120),
+        place("Summit", 0, natural="peak"),  # What it is says more than its view
+    ]
+    points = osm.find_points(trail, osm.osm_element_to_line(trail), [], context)
+    assert {p.name: p.kind for p in points} == {"Near": "viewpoint", "Summit": "peak"}
+
+
+def test_reseeding_repairs_a_broken_trail(session, me):
+    broken = CanonicalRoute(
+        osm_id=1244828, name="Old", geometry="LINESTRING(-119 37, -118 36, -119 37)"
+    )
+    session.add(broken)
+    session.flush()
+    session.add(UserRouteRating(user_id=me.id, canonical_route_id=broken.id))
+    session.flush()
+    old_id = broken.id
+
+    osm.import_trails([element("John Muir Trail")], SAMPLE["context"], session)
+
+    route = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.osm_id == 1244828)
+    ).one()
+    assert route.id == old_id and route.name == "John Muir Trail"
+    assert route.length_m == pytest.approx(333_300, abs=500)
+    assert session.get(UserRouteRating, (me.id, old_id))
+
+
+def test_reseeding_keeps_sections_in_place(session, jmt):
+    section, _ = get_or_create_section(jmt.id, 56_553, 64_670, None, session)
+    before = to_shape(section.geometry)
+    changed = element("John Muir Trail")
+    # Reversed, and without its first few ways, so every position is different
+    changed["members"] = changed["members"][:4:-1]
+
+    osm.import_trails([changed], None, session)
+
+    session.refresh(section)
+    session.refresh(jmt)
+    assert jmt.length_m < 333_000
+    after = to_shape(section.geometry)
+    assert section.length_m == pytest.approx(before_length(before), abs=20)
+    assert before.hausdorff_distance(after) < 0.0005
+    assert part(jmt, section.start_m, section.end_m).equals_exact(after, 1e-6)
+
+
+def before_length(line):
+    return TrailLine.of(line).length
+
+
+def test_reseeding_never_strands_a_section(session, jmt):
+    get_or_create_section(jmt.id, 0, 5722, None, session)
+    changed = element("John Muir Trail")
+    changed["members"] = changed["members"][40:]  # The section's part is gone
+    length = jmt.length_m
+    osm.import_trails([changed], SAMPLE["context"], session)
+    session.refresh(jmt)
+    assert jmt.length_m == length
+
+
+def test_failed_context_keeps_the_points(session, jmt):
+    osm.import_trails([element("John Muir Trail")], None, session)
+    assert len(session.exec(select(TrailPoint.id)).all()) > 50
+
+
+# --- API ---
+
+
+def test_search(client, session, me, jmt):
+    get_or_create_section(jmt.id, 56_553, 64_670, "John Muir Trail high point", session)
+    by_alias = client.get(f"{API}/routes/search", params={"q": "jmt"}).json()
+    assert [r["name"] for r in by_alias] == ["John Muir Trail"]
+    assert by_alias[0]["section_count"] == 1 and by_alias[0]["parent"] is None
+    trail, section = client.get(
+        f"{API}/routes/search", params={"q": "john muir"}
+    ).json()
+    assert trail["id"] == jmt.id
+    assert section["parent"] == {"id": jmt.id, "name": "John Muir Trail"}
+    assert section["length_m"] == pytest.approx(8117)
+    assert client.get(f"{API}/routes/search", params={"q": "100%"}).json() == []
+
+
+def create(client, route_id, start_m, end_m, name=None):
+    return client.post(
+        f"{API}/routes/{route_id}/sections",
+        json={"start_m": start_m, "end_m": end_m, "name": name},
+    )
+
+
+def test_create_section_and_names(client, me, jmt):
+    res = create(client, jmt.id, 64_600, 56_600).json()
+    assert res["created"] is True
+    assert res["section"]["name"] == "Donohue Pass to Island Pass"
+    assert res["section"]["start_m"] < res["section"]["end_m"]
+
+    near = create(client, jmt.id, 56_400, 64_800, "Another name").json()
+    assert near["created"] is False
+    assert near["section"]["id"] == res["section"]["id"]
+
+    different = create(client, jmt.id, 56_100, 64_670, "  High passes ").json()
+    assert different["created"] is True
+    assert different["section"]["name"] == "High passes"
+
+
+def test_short_sections_need_closer_ends(client, me, jmt):
+    first = create(client, jmt.id, 41_000, 41_600).json()
+    assert create(client, jmt.id, 41_050, 41_650).json()["created"] is False
+    second = create(client, jmt.id, 41_200, 41_800).json()
+    assert second["created"] and second["section"]["id"] != first["section"]["id"]
+
+
+def test_section_without_points_is_named_by_miles(client, me, add):
+    mist = add("Mist Trail", with_points=False)
+    section = create(client, mist.id, 805, 2414).json()["section"]
+    assert section["name"] == "Mist Trail, mile 0.5 to 1.5"
+
+
+@pytest.mark.parametrize(
+    "start,end,message",
+    [
+        (0, 300, "at least 0.25 miles (400 metres)"),
+        (-50, 5000, "past the end"),
+        (0, 900_000, "past the end"),
+        (500, 332_500, "Log the whole trail"),
+    ],
+)
+def test_bad_sections(client, me, jmt, start, end, message):
+    res = create(client, jmt.id, start, end)
+    assert res.status_code == 400
+    assert message in res.json()["detail"]
+
+
+def test_no_section_of_a_section(client, me, jmt):
+    section = create(client, jmt.id, 0, 5722).json()["section"]
+    assert create(client, section["id"], 0, 2000).status_code == 400
+    assert create(client, -1, 0, 2000).status_code == 404
+
+
+def test_sections_are_best_rated_first_once_scores_show(client, session, me, jmt):
+    ids = [
+        create(client, jmt.id, s, s + 5000).json()["section"]["id"] for s in (0, 9000)
+    ]
+    friend = User(display_name="Other", username="section_other")
+    session.add(friend)
+    session.flush()
+    session.add(
+        UserRouteRating(user_id=friend.id, canonical_route_id=ids[1], rating_score=9)
+    )
+    session.flush()
+
+    body = client.get(f"{API}/routes/{jmt.id}/sections").json()
+    assert body["trail"]["length_m"] == jmt.length_m
+    assert body["points"][0]["kind"] == "trailhead"
+    assert [(s["id"], s["rating"], s["rating_count"]) for s in body["sections"]] == [
+        (ids[0], None, 0),
+        (ids[1], None, 1),
+    ]
+
+    for i in range(5):
+        route = CanonicalRoute(name=f"R{i}", geometry="LINESTRING(0 0, 1 1)")
+        session.add(route)
+        session.flush()
+        session.add(UserRouteRating(user_id=me.id, canonical_route_id=route.id))
+    session.flush()
+    body = client.get(f"{API}/routes/{jmt.id}/sections").json()
+    assert [(s["id"], s["rating"]) for s in body["sections"]] == [
+        (ids[1], 9),
+        (ids[0], None),
+    ]
+
+
+def test_route_detail(client, me, jmt):
+    section = create(client, jmt.id, 0, 5722).json()["section"]
+    trail = client.get(f"{API}/ranking/route/{jmt.id}").json()
+    assert (trail["parent"], trail["start_m"], trail["section_count"]) == (
+        None,
+        None,
+        1,
+    )
+    detail = client.get(f"{API}/ranking/route/{section['id']}").json()
+    assert detail["parent"] == {"id": jmt.id, "name": "John Muir Trail"}
+    assert (detail["start_m"], detail["end_m"], detail["length_m"]) == (0, 5722, 5722)
+
+
+def test_upload_suggest_and_accept(client, session, me, jmt):
+    track = walk(part(jmt, 56_553, 64_670))
+    res = client.post(f"{API}/activities/gpx", files=gpx(track)).json()
+    assert res["route_id"] is None
+    suggestion = res["suggestion"]
+    assert suggestion["trail"]["id"] == jmt.id
+    assert suggestion["name"] == "Donohue Pass to Island Pass"
+    assert suggestion["existing_section"] is None
+
+    board = client.get(f"{API}/ranking/personal-leaderboard").json()
+    assert [a["suggestion"] for a in board["unmatched_activities"]] == [suggestion]
+
+    url = f"{API}/activities/{res['activity']['id']}/section"
+    accepted = client.post(url).json()
+    assert accepted["created"] is True
+    assert accepted["activity"]["canonical_route_id"] == accepted["route_id"]
+    again = client.post(url).json()
+    assert (again["route_id"], again["created"]) == (accepted["route_id"], False)
+    elsewhere = client.post(url, json={"start_m": 60_000, "end_m": 64_000})
+    assert elsewhere.status_code == 409
+
+    # Someone else's hike on the same part now matches the section by itself
+    later = client.post(
+        f"{API}/activities/gpx", files=gpx(walk(part(jmt, 56_600, 64_600), seed=2))
+    )
+    assert later.json()["route_id"] == accepted["route_id"]
+    assert later.json()["suggestion"] is None
+
+
+def test_accept_with_changes(client, me, jmt):
+    res = client.post(
+        f"{API}/activities/gpx", files=gpx(walk(part(jmt, 40_000, 45_000)))
+    ).json()
+    url = f"{API}/activities/{res['activity']['id']}/section"
+    assert client.post(url, json={"end_m": 40_100}).status_code == 400
+    accepted = client.post(url, json={"end_m": 46_039, "name": "Lyell"}).json()
+    section = client.get(f"{API}/ranking/route/{accepted['route_id']}").json()
+    assert (section["name"], section["end_m"]) == ("Lyell", 46_039)
+
+
+def test_suggestion_offers_a_section_made_later(client, session, me, jmt):
+    client.post(f"{API}/activities/gpx", files=gpx(walk(part(jmt, 40_000, 45_000))))
+    section, _ = get_or_create_section(jmt.id, 40_000, 45_000, "Meadow", session)
+    session.commit()
+    board = client.get(f"{API}/ranking/personal-leaderboard").json()
+    assert board["unmatched_activities"][0]["suggestion"]["existing_section"] == {
+        "id": section.id,
+        "name": "Meadow",
+    }
+
+
+def test_accept_needs_your_own_hike_with_a_suggestion(client, session, me, jmt):
+    other = User(display_name="Other", username="section_other")
+    session.add(other)
+    session.flush()
+    track = from_shape(part(jmt, 40_000, 45_000), srid=4326)
+    theirs = Activity(user_id=other.id, raw_polyline=track)
+    off_map = Activity(user_id=me.id, raw_polyline="SRID=4326;LINESTRING(0 0, 0.1 0.1)")
+    session.add_all([theirs, off_map])
+    session.flush()
+    assert client.post(f"{API}/activities/{theirs.id}/section").status_code == 404
+    assert client.post(f"{API}/activities/{uuid.uuid4()}/section").status_code == 404
+    assert client.post(f"{API}/activities/{off_map.id}/section").status_code == 400
+
+
+def test_old_unmatched_hikes_get_a_suggestion(client, session, me, jmt):
+    track = from_shape(part(jmt, 40_000, 45_000), srid=4326)
+    session.add(Activity(user_id=me.id, raw_polyline=track))
+    session.flush()
+    for _ in range(2):
+        board = client.get(f"{API}/ranking/personal-leaderboard").json()
+        suggestion = board["unmatched_activities"][0]["suggestion"]
+        assert suggestion["trail"]["id"] == jmt.id
+    assert len(session.exec(select(SectionSuggestion)).all()) == 1
+
+
+def test_mock_strava_has_a_partial_hike(session, me, jmt, monkeypatch):
+    monkeypatch.setattr(settings, "STRAVA_MOCK", True)
+    monkeypatch.setattr(strava_mock, "engine", session.connection())
+    hikes = strava.get_recent_activities("t")
+    partial = next(h for h in hikes if h["name"].startswith("Part of"))
+    assert partial["id"] < 2**53
+    assert strava.get_activity(partial["id"], "t")["name"] == partial["name"]
+    activity = Activity(
+        user_id=me.id,
+        raw_polyline=strava.stream_to_wkt(
+            strava.get_activity_stream(partial["id"], "t")
+        ),
+    )
+    session.add(activity)
+    session.flush()
+    assert match_activity_to_route(activity.id, session=session) is None
+    assert session.get(SectionSuggestion, activity.id).route_id == jmt.id
+
+
+def test_two_people_creating_the_same_section_at_once():
+    """Needs real commits, so it cleans up after itself."""
+    line = LineString([(-140.0, 10.0), (-140.0, 10.1)])
+    with Session(engine) as session:
+        trail = CanonicalRoute(name="Race", geometry=from_shape(line, srid=4326))
+        session.add(trail)
+        session.commit()
+        trail_id = trail.id
+
+    def make(offset):
+        with Session(engine) as session:
+            section, created = get_or_create_section(
+                trail_id, 1000 + offset, 5000 + offset, None, session
+            )
+            session.commit()
+            return section.id, created
+
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            results = list(pool.map(make, range(0, 80, 10)))
+        assert len({section_id for section_id, _ in results}) == 1
+        assert sum(created for _, created in results) == 1
+    finally:
+        with Session(engine) as session:
+            session.exec(
+                delete(CanonicalRoute).where(CanonicalRoute.parent_id == trail_id)
+            )
+            session.exec(delete(CanonicalRoute).where(CanonicalRoute.id == trail_id))
+            session.commit()

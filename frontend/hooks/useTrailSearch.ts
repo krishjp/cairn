@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import type { TrailSummary } from '../lib/sections';
+
+export type TrailResult = TrailSummary & { rating?: number | null };
 
 const MIN_QUERY_LENGTH = 3;
 
@@ -7,7 +10,7 @@ const MIN_QUERY_LENGTH = 3;
 export function useTrailSearch() {
   const { api } = useAuth();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<any[]>([]);
+  const [results, setResults] = useState<TrailResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasNoResults, setHasNoResults] = useState(false);
   const latestQuery = useRef('');
@@ -25,7 +28,7 @@ export function useTrailSearch() {
 
     setIsSearching(true);
     try {
-      const data = await api<any[]>('/routes/search', { query: { q } });
+      const data = await api<TrailResult[]>('/routes/search', { query: { q } });
       if (latestQuery.current !== q) return; // A newer search has replaced this one
       setResults(data);
       setHasNoResults(data.length === 0);

@@ -1,3 +1,8 @@
+import os
+
+# Before the app is imported: it refuses to start with development settings otherwise
+os.environ.setdefault("ENVIRONMENT", "development")
+
 import pytest
 from sqlmodel import Session, select
 import uuid

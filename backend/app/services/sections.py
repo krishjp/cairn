@@ -1,0 +1,211 @@
+"""Sections: named parts of a trail that can be ranked like a trail of their own."""
+
+from typing import Optional
+
+from geoalchemy2.shape import from_shape
+from sqlmodel import Session, func, select
+
+from app.core.config import settings
+from app.models.models import CanonicalRoute, TrailPoint, UserRouteRating
+from app.services.trail_line import TrailLine
+
+MIN_SECTION_M = 400.0
+MAX_NAME_LENGTH = 100
+# Ends this close count as the same place, or less for short sections.
+SAME_END_M = 300.0
+SAME_END_SHARE = 0.15
+# On long trails, leaving out this much at an end still counts as the whole trail
+WHOLE_END_SHARE = 0.01
+METERS_PER_MILE = 1609.344
+# Junction and guidepost names say less than the place itself, so they need to be
+# this much closer to be picked for a name.
+VAGUE_KINDS = {"junction", "guidepost"}
+VAGUE_PENALTY_M = 150.0
+
+
+class SectionError(ValueError):
+    """The section can't be made; the message is shown to the user."""
+
+
+def end_tolerance(length_m: float) -> float:
+    return min(SAME_END_M, SAME_END_SHARE * length_m)
+
+
+def whole_tolerance(length_m: float) -> float:
+    return max(end_tolerance(length_m), WHOLE_END_SHARE * length_m)
+
+
+def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
+    tolerance = whole_tolerance(length_m)
+    return start_m <= tolerance and end_m >= length_m - tolerance
+
+
+def trail_length(route: CanonicalRoute) -> float:
+    if route.length_m is None:
+        route.length_m = TrailLine.of(route.geometry).length
+    return route.length_m
+
+
+def find_section(
+    trail_id: int, start_m: float, end_m: float, session: Session
+) -> Optional[CanonicalRoute]:
+    """The existing section that is nearly the same as this one, if any."""
+    sections = session.exec(
+        select(CanonicalRoute).where(
+            CanonicalRoute.parent_id == trail_id,
+            CanonicalRoute.start_m.between(start_m - SAME_END_M, start_m + SAME_END_M),
+            CanonicalRoute.end_m.between(end_m - SAME_END_M, end_m + SAME_END_M),
+        )
+    ).all()
+
+    def difference(section: CanonicalRoute) -> float:
+        return max(abs(section.start_m - start_m), abs(section.end_m - end_m))
+
+    same = [
+        s
+        for s in sections
+        if difference(s) <= end_tolerance(min(end_m - start_m, s.end_m - s.start_m))
+    ]
+    return min(same, key=lambda s: (difference(s), s.id), default=None)
+
+
+def default_name(
+    trail: CanonicalRoute, start_m: float, end_m: float, session: Session
+) -> str:
+    points = session.exec(
+        select(TrailPoint).where(TrailPoint.route_id == trail.id)
+    ).all()
+    tolerance = end_tolerance(end_m - start_m)
+
+    def nearest(position: float) -> Optional[str]:
+        def cost(point: TrailPoint) -> float:
+            away = abs(point.distance_m - position)
+            return away + (VAGUE_PENALTY_M if point.kind in VAGUE_KINDS else 0)
+
+        near = [p for p in points if abs(p.distance_m - position) <= tolerance]
+        return min(near, key=cost).name if near else None
+
+    start, end = nearest(start_m), nearest(end_m)
+    start_mile, end_mile = (f"{m / METERS_PER_MILE:.1f}" for m in (start_m, end_m))
+    if start == end:  # Neither end has a name, or both have the same one
+        return f"{trail.name}, mile {start_mile} to {end_mile}"
+    return f"{start or f'Mile {start_mile}'} to {end or f'mile {end_mile}'}"
+
+
+def get_or_create_section(
+    trail_id: int, start_m: float, end_m: float, name: Optional[str], session: Session
+) -> tuple[CanonicalRoute, bool]:
+    """
+    The section and whether it is new. Raises SectionError if it can't exist.
+    Leaves the transaction open, holding a lock on the trail: the caller commits.
+    """
+    # The lock makes a second person asking for the same section wait, then find it.
+    # It also keeps an import from changing the trail's shape meanwhile.
+    trail = session.exec(
+        select(CanonicalRoute)
+        .where(CanonicalRoute.id == trail_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    if trail.parent_id is not None:
+        raise SectionError(
+            "This is already a section. Pick a section of the whole trail."
+        )
+
+    line = TrailLine.of(trail.geometry)
+    start_m, end_m = sorted((start_m, end_m))
+    # Allow for the caller having rounded the trail's length
+    if start_m < 0 or end_m > line.length + 1:
+        raise SectionError("That section goes past the end of the trail.")
+    end_m = min(end_m, line.length)
+    if covers_whole(start_m, end_m, line.length):
+        raise SectionError(
+            f"That's nearly all of {trail.name}. Log the whole trail instead."
+        )
+    if end_m - start_m < MIN_SECTION_M:
+        raise SectionError(
+            f"A section has to be at least {MIN_SECTION_M / METERS_PER_MILE:.2f} miles "
+            f"({MIN_SECTION_M:.0f} metres) long."
+        )
+
+    existing = find_section(trail.id, start_m, end_m, session)
+    if existing:
+        return existing, False
+
+    section = CanonicalRoute(
+        name=(name or "").strip() or default_name(trail, start_m, end_m, session),
+        geometry=from_shape(line.slice(start_m, end_m), srid=4326),
+        length_m=end_m - start_m,
+        parent_id=trail.id,
+        start_m=start_m,
+        end_m=end_m,
+        rating_mu=5.0,
+        rating_sigma=settings.RANKING_INITIAL_SIGMA,
+        rating_score=5.0,
+    )
+    session.add(section)
+    session.flush()
+    return section, True
+
+
+def section_ratings(route_ids: list[int], session: Session) -> dict:
+    """Global rating and number of ratings by route id, for routes that have any."""
+    rows = session.exec(
+        select(
+            UserRouteRating.canonical_route_id,
+            func.avg(UserRouteRating.rating_score),
+            func.count(),
+        )
+        .where(UserRouteRating.canonical_route_id.in_(route_ids))
+        .group_by(UserRouteRating.canonical_route_id)
+    ).all()
+    return {route_id: (rating, count) for route_id, rating, count in rows}
+
+
+def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -> dict:
+    rating, count = ratings.get(section.id, (None, 0))
+    return {
+        "id": section.id,
+        "name": section.name,
+        "start_m": section.start_m,
+        "end_m": section.end_m,
+        "length_m": section.length_m,
+        "rating": round(rating, 2) if show_scores and rating is not None else None,
+        "rating_count": count,
+    }
+
+
+def move_sections(
+    trail: CanonicalRoute, new_line: TrailLine, max_away_m: float, session: Session
+) -> bool:
+    """
+    Keep a trail's sections in the same places on the ground when its line changes.
+    If any section's ends aren't on the new line, changes nothing and returns False.
+    """
+    sections = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.parent_id == trail.id)
+    ).all()
+    moves = []
+    for section in sections:
+        old = TrailLine.of(section.geometry)
+        starts = new_line.locate_all(*old.points[0], max_away_m)
+        ends = new_line.locate_all(*old.points[-1], max_away_m)
+        # A line can pass one place twice, so take the pair that keeps the length.
+        pairs = [
+            (abs(abs(a - b) - old.length), min(a, b), max(a, b))
+            for a in starts
+            for b in ends
+        ]
+        if not pairs:
+            return False
+        change, start_m, end_m = min(pairs)
+        if change > max(500.0, 0.5 * old.length) or end_m <= start_m:
+            return False
+        moves.append((section, start_m, end_m))
+
+    for section, start_m, end_m in moves:
+        section.start_m, section.end_m = start_m, end_m
+        section.length_m = end_m - start_m
+        section.geometry = from_shape(new_line.slice(start_m, end_m), srid=4326)
+        session.add(section)
+    return True

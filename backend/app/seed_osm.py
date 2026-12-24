@@ -1,7 +1,7 @@
 import argparse
 import logging
 from app.core.constants import PARKS, DEFAULT_SEED_BBOX
-from app.services.osm import seed_canonical_routes
+from app.services.osm import seed_canonical_routes, seed_sample_trails
 from app.enrich_routes import enrich
 
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +21,18 @@ def main():
         help="Name of a national/state park to seed",
     )
 
+    parser.add_argument(
+        "--sample",
+        action="store_true",
+        help="Seed a few Yosemite trails with sections from a file, without the network",
+    )
+
     args = parser.parse_args()
+
+    if args.sample:
+        count = seed_sample_trails()
+        print(f"Done! Seeded {count} sample trails (© OpenStreetMap contributors).")
+        return
 
     bbox = args.bbox
     if args.park:
