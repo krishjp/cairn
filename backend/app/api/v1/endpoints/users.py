@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlmodel import Session, select, update
 from typing import List, Optional
 import uuid
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.db import get_session
 from app.models.models import User, Follow
@@ -24,6 +24,17 @@ class UserUpdate(BaseModel):
 
     is_private: Optional[bool] = None
     display_name: Optional[str] = Field(default=None, max_length=50)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_name(cls, value: Optional[str]) -> Optional[str]:
+        """As at sign-up: a name is never blank."""
+        if value is None:
+            return None
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Enter a name.")
+        return value
 
 
 class OwnProfile(BaseModel):
@@ -55,8 +66,7 @@ async def update_my_profile(
 ):
     """Update current user's profile."""
     changes = user_update.model_dump(exclude_unset=True)
-    if changes.get("is_private") is None:
-        changes.pop("is_private", None)
+    changes = {key: value for key, value in changes.items() if value is not None}
     goes_private = changes.get("is_private") and not current_user.is_private
     for key, value in changes.items():
         setattr(current_user, key, value)

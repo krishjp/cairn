@@ -407,3 +407,15 @@ def test_tokens_are_not_part_of_the_profile(client, session):
 
     assert "token_version" not in client.get(f"{API}/users/me").json()
     assert session.exec(select(User.token_version)).first() == 0
+
+
+def test_a_display_name_cannot_be_blanked(client, session):
+    person(session)
+    for blank in ("", "   "):
+        res = client.patch(f"{API}/users/me", json={"display_name": blank})
+        assert res.status_code == 422
+
+    res = client.patch(f"{API}/users/me", json={"display_name": None})
+    assert res.json()["display_name"] == "hard"
+    res = client.patch(f"{API}/users/me", json={"display_name": "  Ana   B "})
+    assert res.json()["display_name"] == "Ana B"
