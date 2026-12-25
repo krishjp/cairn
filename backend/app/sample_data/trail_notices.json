@@ -16,6 +16,8 @@
       "kind": "permit",
       "text": "You need a permit to go to the top of Half Dome when the cables are up. They are normally up from the Friday before Memorial Day to the day after the second Monday in October, but the dates can change.",
       "source_url": "https://www.nps.gov/yose/planyourvisit/hdpermits.htm",
+      "start_on": "2027-03-01",
+      "end_on": "2027-10-12",
       "checked_on": "2026-12-25"
     }
   },

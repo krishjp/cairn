@@ -20,6 +20,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Parks of trails imported earlier**: run `python -m app.add_areas` once. See [DEVELOPMENT.md](DEVELOPMENT.md#parks).
 - **Climb is added by hand**: run `python -m app.add_elevation` after an import. See [DEVELOPMENT.md](DEVELOPMENT.md#climb).
 - **Closures are checked by hand**: run `python -m app.check_closures`. See [DEVELOPMENT.md](DEVELOPMENT.md#closures-from-parks). For other parks and forests, admins read the official pages.
+- **Seasonal notices**: their days are for one year, and an admin sets the next.
 - **Hosting**: it has only run on a developer's machine. The [production setup](DEVELOPMENT.md#production) has been rehearsed there, except for the Cloudflare Tunnel and a real mail server.
 - **Email**: no provider is set up, so sign-in codes go to the backend log.
 - **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine. Restoring has been tested.

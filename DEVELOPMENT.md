@@ -112,7 +112,7 @@ docker compose exec backend python -m app.load_notices
 
 Each was read on the official page it links to, on its `checked_on` day. It finds trails by `osm_id`, with either sign, and part of the name. Running it again is safe: a trail that ever had a notice of that kind is left as it is, also if an admin ended it.
 
-Admins manage them under **trail notices** in the profile menu. A notice that nobody has checked for 30 days is listed first there.
+Admins manage them under **trail notices** in the profile menu. A notice that nobody has checked for 30 days is listed first there. A notice for a season, such as the Half Dome permit, has a first and last day and shows only between them. Half Dome's starts on March 1, when the first permit lottery opens. Afterwards it is listed as past its last day, so that an admin can set next year's.
 
 The same can be done through the API, with a new `checked_on` only after reading the page again:
 
