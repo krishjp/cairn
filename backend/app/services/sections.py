@@ -187,6 +187,7 @@ def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -
         "start_m": section.start_m,
         "end_m": section.end_m,
         "length_m": section.length_m,
+        "is_one_way": is_one_way(section),
         "rating": round(rating, 2) if show_scores and rating is not None else None,
         "rating_count": count,
     }

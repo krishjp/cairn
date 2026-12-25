@@ -411,6 +411,27 @@ def test_route_detail(client, me, jmt):
     assert (detail["start_m"], detail["end_m"], detail["length_m"]) == (0, 5722, 5722)
 
 
+def test_lengths_say_whether_they_are_one_way(client, session, me, add, jmt):
+    """Wherever a trail's length is shown, not only on its own page and in search."""
+    mist = add("Mist Trail")
+    section = create(client, jmt.id, 0, 5000).json()["section"]
+    assert section["is_one_way"]
+    body = client.get(f"{API}/routes/{jmt.id}/sections").json()
+    assert body["trail"]["is_one_way"]
+    assert [s["is_one_way"] for s in body["sections"]] == [True]
+
+    add_hike(session, me.id, section["id"])
+    add_hike(session, me.id, mist.id)
+    session.add(UserRouteRating(user_id=me.id, canonical_route_id=mist.id))
+    pair = client.get(
+        f"{API}/ranking/next-pair", params={"fixed_route_id": section["id"]}
+    ).json()
+    cards = pair["route_a"], pair["route_b"]
+    assert [(c["is_one_way"], c["length_m"] > 0) for c in cards] == [(True, True)] * 2
+    assert cards[0]["parent"] == {"id": jmt.id, "name": jmt.name}
+    assert cards[1]["parent"] is None
+
+
 def test_upload_suggest_and_accept(client, session, me, jmt):
     track = walk(part(jmt, 56_553, 64_670))
     res = client.post(f"{API}/activities/gpx", files=gpx(track)).json()

@@ -11,6 +11,7 @@ import { notify } from '../../lib/dialogs';
 import { formatMiles } from '../../lib/format';
 import { goBack } from '../../lib/navigation';
 import { hiddenScoresText } from '../../lib/scores';
+import { trailDistance } from '../../lib/sections';
 import { storage } from '../../lib/storage';
 import { Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
@@ -476,7 +477,8 @@ interface ChoiceCardProps {
 }
 
 function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
-  const distance = history?.distance_meters || route.length_m;
+  // Their own recorded distance if there is one, else the trail's, said as its page says it
+  const distance = history?.distance_meters ? formatMiles(history.distance_meters) : trailDistance(route);
   return (
     <TouchableOpacity
       style={styles.choiceCard}
@@ -490,7 +492,7 @@ function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
         {distance ? (
           <View style={styles.metric}>
             <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricText}>{formatMiles(distance)}</Text>
+            <Text style={styles.metricText}>{distance}</Text>
           </View>
         ) : null}
         {history?.start_date ? (

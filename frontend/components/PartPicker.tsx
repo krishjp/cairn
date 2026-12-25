@@ -67,7 +67,7 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
           key={section.id}
           title={section.name}
           detail={formatMiles(section.length_m)}
-          onPress={() => onPick({ id: section.id, name: section.name, length_m: section.length_m })}
+          onPress={() => onPick({ id: section.id, name: section.name, length_m: section.length_m, is_one_way: section.is_one_way })}
           disabled={disabled}
         />
       ))}

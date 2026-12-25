@@ -124,7 +124,12 @@ def get_sections(
         return (-rating if show_scores else 0, section.start_m, section.end_m)
 
     return {
-        "trail": {"id": trail.id, "name": trail.name, "length_m": trail_length(trail)},
+        "trail": {
+            "id": trail.id,
+            "name": trail.name,
+            "length_m": trail_length(trail),
+            "is_one_way": is_one_way(trail),
+        },
         "sections": [
             section_summary(s, ratings, show_scores) for s in sorted(sections, key=rank)
         ],

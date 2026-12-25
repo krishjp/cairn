@@ -31,6 +31,7 @@ export interface Section {
   start_m: number;
   end_m: number;
   length_m: number;
+  is_one_way?: boolean;
   rating: number | null;
   rating_count: number;
 }
@@ -43,7 +44,7 @@ export interface TrailPoint {
 }
 
 export interface TrailSections {
-  trail: { id: number; name: string; length_m: number };
+  trail: { id: number; name: string; length_m: number; is_one_way?: boolean };
   sections: Section[];
   points: TrailPoint[];
   line: LinePoint[];
@@ -66,7 +67,7 @@ export interface Suggestion extends Range {
 }
 
 /** What was hiked: a trail or section that exists, or a stretch that may still need creating. */
-export type Part = { name: string; length_m?: number | null } & ({ id: number } | Range);
+export type Part = { name: string; length_m?: number | null; is_one_way?: boolean } & ({ id: number } | Range);
 
 /** The name a hiker gave the route of an unmatched hike, and what an admin said to it. */
 export interface RouteProposal {

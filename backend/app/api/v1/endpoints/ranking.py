@@ -283,6 +283,17 @@ def get_personal_leaderboard(
     }
 
 
+def _card(route: CanonicalRoute, session: Session) -> dict:
+    """A trail as one side of a comparison, with what its length needs to be read."""
+    parent = session.get(CanonicalRoute, route.parent_id) if route.parent_id else None
+    return {
+        **route.model_dump(exclude=ROUTE_UNSENT),
+        "length_m": trail_length(route),
+        "is_one_way": is_one_way(route),
+        "parent": {"id": parent.id, "name": parent.name} if parent else None,
+    }
+
+
 @router.get("/next-pair")
 def get_next_pair(
     fixed_route_id: Optional[int] = Query(None),
@@ -352,7 +363,7 @@ def get_next_pair(
         return {
             "status": "FIRST_HIKE",
             "route_a": {
-                **route_a.model_dump(exclude=ROUTE_UNSENT),
+                **_card(route_a, session),
                 "strava_notes": latest_act.notes if latest_act else None,
             },
         }
@@ -415,10 +426,10 @@ def get_next_pair(
     return {
         "status": "COMPARE",
         "route_a": {
-            **route_a.model_dump(exclude=ROUTE_UNSENT),
+            **_card(route_a, session),
             "strava_notes": latest_act.notes if latest_act else None,
         },
-        "route_b": best_b.model_dump(exclude=ROUTE_UNSENT),
+        "route_b": _card(best_b, session),
         "match_quality": round(best_match_quality, 3),
     }
 
