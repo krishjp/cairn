@@ -3,6 +3,7 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy import event
 from sqlmodel import Session, select
 
 from app.api.deps import get_current_user, get_optional_user
@@ -366,3 +367,26 @@ def test_a_hike_without_a_date_is_not_the_latest(client, session):
     assert pair["route_a"]["strava_notes"] == "Dated"
     recent = client.get(f"{API}/strava/activities", params={"limit": 1}).json()
     assert [h["notes"] for h in recent] == ["Dated"]
+
+
+def test_my_rankings_asks_the_database_no_more_for_more_trails(client, session):
+    hiker = person(session, "hiker")
+    as_user(hiker)
+    queries = []
+
+    def count(*_):
+        queries.append(1)
+
+    def asked(trails: int) -> int:
+        for i in range(trails):
+            rate(session, hiker, trail(session, f"Ranked {trails} {i}"), 5.0)
+            add_hike(session, hiker.id, trail(session, f"Unranked {trails} {i}").id)
+        session.commit()
+        queries.clear()
+        event.listen(session.connection(), "before_cursor_execute", count)
+        body = client.get(f"{API}/ranking/personal-leaderboard").json()
+        event.remove(session.connection(), "before_cursor_execute", count)
+        assert all(r["start_date"] for r in body["routes"] if r["is_ranked"])
+        return len(queries)
+
+    assert asked(2) == asked(8)

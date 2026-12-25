@@ -208,23 +208,29 @@ def get_personal_leaderboard(
     ranked_results = [r for r in all_results if r[1] is not None]
     unranked_results = [r for r in all_results if r[1] is None]
 
+    # The latest hike on each of those trails, for when and how far
+    latest = {
+        activity.canonical_route_id: activity
+        for activity in session.exec(
+            select(Activity)
+            .where(
+                Activity.user_id == current_user.id,
+                Activity.canonical_route_id.in_(matched_route_ids),
+                Activity.is_ignored.is_(False),
+            )
+            .distinct(Activity.canonical_route_id)
+            .order_by(
+                Activity.canonical_route_id, Activity.start_date.desc().nulls_last()
+            )
+        ).all()
+    }
+
     processed_routes = []
 
     # Process Ranked Trails
     for route, rating in ranked_results:
         score = rating.rating_score
-        # Find the most recent activity for this route to get metrics
-        activity_stmt = (
-            select(Activity)
-            .where(
-                Activity.user_id == current_user.id,
-                Activity.canonical_route_id == route.id,
-                Activity.is_ignored.is_(False),
-            )
-            .order_by(Activity.start_date.desc().nulls_last())
-            .limit(1)
-        )
-        latest_activity = session.exec(activity_stmt).first()
+        latest_activity = latest[route.id]
         hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
@@ -235,8 +241,8 @@ def get_personal_leaderboard(
                 "bucket": assign_bucket_label(score) if show_scores else None,
                 "distance_meters": hiked["distance"],
                 "moving_time": hiked["moving_time"],
-                "start_date": start_of(latest_activity) if latest_activity else None,
-                "notes": latest_activity.notes if latest_activity else None,
+                "start_date": start_of(latest_activity),
+                "notes": latest_activity.notes,
                 "public_comment": rating.public_comment,
                 "is_private": rating.is_private,
             }
@@ -244,17 +250,7 @@ def get_personal_leaderboard(
 
     # Process Unranked Trails
     for route, _ in unranked_results:
-        activity_stmt = (
-            select(Activity)
-            .where(
-                Activity.user_id == current_user.id,
-                Activity.canonical_route_id == route.id,
-                Activity.is_ignored.is_(False),
-            )
-            .order_by(Activity.start_date.desc().nulls_last())
-            .limit(1)
-        )
-        latest_activity = session.exec(activity_stmt).first()
+        latest_activity = latest[route.id]
         hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
@@ -265,8 +261,8 @@ def get_personal_leaderboard(
                 "bucket": None,
                 "distance_meters": hiked["distance"],
                 "moving_time": hiked["moving_time"],
-                "start_date": start_of(latest_activity) if latest_activity else None,
-                "notes": latest_activity.notes if latest_activity else None,
+                "start_date": start_of(latest_activity),
+                "notes": latest_activity.notes,
             }
         )
 
