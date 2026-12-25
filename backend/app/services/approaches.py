@@ -23,7 +23,7 @@ from app.models.models import (
     TrailApproach,
     TrailPoint,
 )
-from app.services.sections import move_sections, trail_length
+from app.services.sections import default_name, move_sections, trail_length
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     SAME_PATH_M,
@@ -31,6 +31,7 @@ from app.services.trail_line import (
     geodesic_length,
     in_metres,
 )
+from app.services.turning import made_up_names
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +391,12 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
     if line is None:
         raise ApproachError("The trail has moved. Please import it again.")
     old, new = TrailLine.of(route.geometry), TrailLine.of(line)
+    ours = made_up_names(route, session)
+    if ours is None:
+        raise ApproachError(
+            "This trail can't get another start: a section's name or a notice has a "
+            "mile marker."
+        )
     if not move_sections(route, new, MAX_SECTION_MOVE_M, session):
         raise ApproachError("This trail has sections that the new line doesn't pass.")
     is_turned = not old.points[-1].tolist() == new.points[-1].tolist()
@@ -399,6 +406,9 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
         point.distance_m = new.length - old.length + along
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
+    session.flush()
+    for section in ours:
+        section.name = default_name(route, section.start_m, section.end_m, session)
     approach.status, approach.ways = "joined", [way]
     approach.decided_at = datetime.utcnow()
     session.commit()

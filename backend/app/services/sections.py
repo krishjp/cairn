@@ -3,12 +3,13 @@
 import uuid
 from typing import Optional
 
+import numpy as np
 from geoalchemy2.shape import from_shape
 from sqlmodel import Session, select
 
 from app.core.config import settings
 from app.core.rate_limit import RateLimiter
-from app.models.models import CanonicalRoute, TrailPoint
+from app.models.models import CanonicalRoute, ClosureSuggestion, TrailPoint
 from app.services.trail_line import TrailLine
 
 MIN_SECTION_M = 400.0
@@ -195,6 +196,20 @@ def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -
     }
 
 
+def forget_closed_parts(trail: CanonicalRoute, session: Session) -> None:
+    """
+    For a trail whose line changes: which parts a park closed is measured from the old
+    start. Until the park is asked again, a notice about them is shown on every section,
+    and an admin isn't offered the old miles.
+    """
+    rows = select(ClosureSuggestion).where(ClosureSuggestion.route_id == trail.id)
+    for row in session.exec(rows.with_for_update()).all():
+        row.parts = [[0.0, 1e9]]
+        if row.status == "pending" and row.kind == "caution":
+            row.text = "Part of this trail is closed. See the park's page for which."
+            row.version += 1
+
+
 def move_sections(
     trail: CanonicalRoute, new_line: TrailLine, max_away_m: float, session: Session
 ) -> bool:
@@ -223,6 +238,8 @@ def move_sections(
             return False
         moves.append((section, start_m, end_m))
 
+    if not np.array_equal(TrailLine.of(trail.geometry).points, new_line.points):
+        forget_closed_parts(trail, session)
     for section, start_m, end_m in moves:
         section.start_m, section.end_m = start_m, end_m
         section.length_m = end_m - start_m
