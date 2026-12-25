@@ -1,0 +1,277 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SCROLL_EDGES, Screen } from '../../components/Screen';
+import { Colors } from '../../constants/Colors';
+import { toSessionUser, useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../lib/api';
+import { storage } from '../../lib/storage';
+import { Radius, Spacing } from '../../constants/Layout';
+import { useFocusBorder } from '../../hooks/useFocusBorder';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HEADING_SCALE } from '../../constants/Layout';
+
+type Step = 'email' | 'code' | 'link' | 'name';
+
+// Proves that this device asked for the email. The code works only with it, and a link opened without it
+// asks first, so nobody can be signed in to someone else's account by a link they were sent.
+const REQUEST_KEY = 'cairn.emailRequest';
+const CODE_LENGTH = 6;
+
+const INTRO: Record<Step, { word: string; part: string; definition: string }> = {
+  email: { word: 'sign in', part: 'verb', definition: "Enter your email and we'll send you a link and a code. No password needed." },
+  code: { word: 'check your email', part: 'verb', definition: '' },
+  link: { word: 'sign in', part: 'verb', definition: 'Checking your link.' },
+  name: { word: 'welcome', part: 'noun', definition: 'What should other hikers call you?' },
+};
+
+export default function EmailAuth() {
+  const { signIn } = useAuth();
+  usePageTitle('Sign in');
+  const insets = useSafeAreaInsets();
+  const { token: linkToken } = useLocalSearchParams<{ token?: string }>();
+  const [step, setStep] = useState<Step>(linkToken ? 'link' : 'email');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [signupToken, setSignupToken] = useState('');
+  const [linkEmail, setLinkEmail] = useState<string | null>(null);
+  const request = useRef<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    if (!linkToken) return;
+    setStep('link');
+    storage
+      .get(REQUEST_KEY)
+      .catch(() => null)
+      .then((saved) => verify({ token: linkToken, request: saved }));
+  }, [linkToken]);
+
+  /** Runs one request at a time and shows its error. */
+  const run = async (action: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setIsBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      busy.current = false;
+      setIsBusy(false);
+    }
+  };
+
+  const finish = async (result: any) => {
+    await storage.remove(REQUEST_KEY).catch(() => {});
+    signIn(toSessionUser(result.user, result.token));
+    router.replace('/dashboard');
+  };
+
+  const sendEmail = () =>
+    run(async () => {
+      const address = email.trim();
+      const sent = await apiRequest('/auth/email/start', {
+        method: 'POST',
+        body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
+      });
+      request.current = sent.request;
+      await storage.set(REQUEST_KEY, sent.request).catch(() => {});
+      setCode('');
+      setStep('code');
+    });
+
+  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) =>
+    run(async () => {
+      const result = await apiRequest('/auth/email/verify', { method: 'POST', body });
+      if (result.status === 'signed_in') {
+        await finish(result);
+      } else if (result.status === 'confirm') {
+        setLinkEmail(result.email);
+      } else {
+        setSignupToken(result.signup_token);
+        setStep('name');
+      }
+    });
+
+  const changeCode = (text: string) => {
+    const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
+    setCode(digits);
+    if (digits.length === CODE_LENGTH && digits !== code) verify({ request: request.current, code: digits });
+  };
+
+  const signUp = () =>
+    run(async () => {
+      await finish(
+        await apiRequest('/auth/email/signup', {
+          method: 'POST',
+          body: { signup_token: signupToken, display_name: name },
+        })
+      );
+    });
+
+  const startOver = () => {
+    setError(null);
+    setLinkEmail(null);
+    setStep('email');
+    router.setParams({ token: undefined });
+  };
+
+  const goBack = () => {
+    if (step !== 'email') startOver();
+    else if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+
+  const intro = INTRO[step];
+  return (
+    <Screen edges={SCROLL_EDGES}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <TouchableOpacity onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
+          <Ionicons name="arrow-back" size={24} color={Colors.text} />
+        </TouchableOpacity>
+        <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{intro.word}</Text>
+        <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>cairn</Text></Text>
+        <Text style={styles.definition}>
+          {step === 'code' ? (
+            <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code within 5 minutes.</>
+          ) : step === 'link' && linkEmail ? (
+            <>This link signs you in as <Text style={styles.strong}>{linkEmail}</Text>. Continue only if that's you.</>
+          ) : (
+            intro.definition
+          )}
+        </Text>
+
+        {step === 'email' && (
+          <>
+            <Field
+              key="email"
+              accessibilityLabel="Email"
+              placeholder="you@example.com"
+              value={email}
+              onChangeText={setEmail}
+              onSubmitEditing={sendEmail}
+              keyboardType="email-address"
+              autoComplete="email"
+              textContentType="emailAddress"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <PrimaryButton label="Email me a link" onPress={sendEmail} isBusy={isBusy} disabled={!email.trim()} />
+          </>
+        )}
+        {step === 'code' && (
+          <>
+            <Field
+              key="code"
+              accessibilityLabel="Six-digit code"
+              placeholder="000000"
+              value={code}
+              onChangeText={changeCode}
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              style={styles.code}
+            />
+            <PrimaryButton
+              label="Sign in"
+              onPress={() => verify({ request: request.current, code })}
+              isBusy={isBusy}
+              disabled={code.length < CODE_LENGTH}
+            />
+          </>
+        )}
+        {step === 'link' && linkToken && linkEmail && !error && (
+          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true })} isBusy={isBusy} />
+        )}
+        {step === 'name' && (
+          <>
+            <Field
+              key="name"
+              accessibilityLabel="Your name"
+              placeholder="Your name"
+              value={name}
+              onChangeText={setName}
+              onSubmitEditing={signUp}
+              autoComplete="name"
+              textContentType="name"
+              autoCapitalize="words"
+              maxLength={50}
+            />
+            <PrimaryButton label="Start ranking hikes" onPress={signUp} isBusy={isBusy} disabled={!name.trim()} />
+          </>
+        )}
+
+        {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
+
+        {step === 'code' && <QuietButton label="Send a new code" onPress={sendEmail} />}
+        {(step === 'code' || linkEmail || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
+        {step === 'email' && (
+          <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+function Field({ style, ...props }: TextInputProps) {
+  // Fields here take the focus as they appear
+  const { focusStyle, focusProps } = useFocusBorder(props.autoFocus ?? true);
+  return (
+    <TextInput
+      style={[styles.input, { outlineStyle: 'none' } as any, style, focusStyle]}
+      {...focusProps}
+      placeholderTextColor={Colors.textSecondary}
+      selectionColor={Colors.primary}
+      autoFocus
+      {...props}
+    />
+  );
+}
+
+function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean }) {
+  return (
+    <TouchableOpacity
+      style={[styles.button, (disabled || isBusy) && { opacity: 0.5 }]}
+      onPress={onPress}
+      disabled={disabled || isBusy}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={styles.buttonText}>{label}</Text>}
+    </TouchableOpacity>
+  );
+}
+
+function QuietButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.quiet} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.quietText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 40 },
+  back: { width: 44, height: 44, justifyContent: 'center', marginBottom: 8 },
+  word: { fontSize: 48, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
+  part: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
+  sub: { color: Colors.textSecondary, fontStyle: 'normal', fontWeight: '600' },
+  definition: { fontSize: 16, color: Colors.textSecondary, marginTop: 12, marginBottom: 32, lineHeight: 24, fontWeight: '300' },
+  strong: { color: Colors.text, fontWeight: '600' },
+  input: { height: 56, borderRadius: Radius.control, paddingHorizontal: 16, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, color: Colors.text, fontSize: 18, marginBottom: 12 },
+  // No letterSpacing: iOS reuses the field, and the next screen's search kept the spacing
+  code: { fontSize: 24 },
+  button: { height: 56, borderRadius: Radius.control, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
+  error: { color: Colors.error, fontSize: 14, marginTop: 16 },
+  quiet: { minHeight: 44, justifyContent: 'center', marginTop: 12 },
+  quietText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
+});

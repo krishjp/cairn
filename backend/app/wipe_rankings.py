@@ -1,5 +1,6 @@
 from sqlmodel import Session, create_engine, text
 from app.core.config import settings
+from app.core.destructive import confirm_from_command_line
 
 engine = create_engine(settings.DATABASE_URL)
 
@@ -15,4 +16,5 @@ def wipe_rankings():
 
 
 if __name__ == "__main__":
+    confirm_from_command_line("delete all rankings and comparisons")
     wipe_rankings()

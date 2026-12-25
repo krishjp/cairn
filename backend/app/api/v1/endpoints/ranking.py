@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select, func, text, or_
-from typing import Optional
+from typing import Annotated, List, Optional
+from app.core.client_ip import client_ip
 from app.core.db import get_session
 from app.models.models import (
     CanonicalRoute,
@@ -9,99 +11,126 @@ from app.models.models import (
     UserRouteRating,
     Follow,
     Comparison,
+    RouteProposal,
+    ROUTE_UNSENT,
+    activity_fields,
+    as_utc,
+    hiked_on_trail,
+    start_of,
 )
 import random
 import math
 from datetime import datetime
 from app.api.deps import get_current_user
+from app.services.hike_page import reviewed_hikes
 from app.services.ranking_service import (
-    update_rating,
+    PUBLIC_LIST_MIN,
+    Choices,
     calculate_match_quality,
     assign_bucket_label,
+    can_see_scores,
+    forget_choices,
+    hikes_until_scores,
+    is_live,
+    lock_user,
+    public_ratings,
+    public_ratings_query,
+    visible_to,
 )
+from app.services.matching import describe_suggestion
+from app.services.proposals import proposal_fields
+from app.services.sections import is_one_way, trail_length
 
 router = APIRouter()
 
+MAX_REVIEW_LENGTH = 2000
+
+
+class Review(BaseModel):
+    public_comment: Optional[str] = Field(default=None, max_length=MAX_REVIEW_LENGTH)
+    # Whether only friends see it. Left out, it stays, or starts as the account is
+    is_private: Optional[bool] = None
+
 
 @router.get("/leaderboard")
-def get_leaderboard(limit: int = 20, session: Session = Depends(get_session)):
+def get_leaderboard(
+    limit: int = Query(20, ge=1, le=100), session: Session = Depends(get_session)
+):
     """
     Get the global leaderboard of trails.
     Calculates average scores across ALL users.
     """
-    stmt = (
-        select(
-            CanonicalRoute,
-            func.avg(UserRouteRating.rating_score).label("avg_score"),
-            func.count(UserRouteRating.user_id).label("total_ratings")
-        )
-        .join(UserRouteRating, UserRouteRating.canonical_route_id == CanonicalRoute.id)
-        .group_by(CanonicalRoute.id)
-        .order_by(text("avg_score DESC"))
-        .limit(limit)
-    )
-    results = session.exec(stmt).all()
-    
     return [
         {
-            **route.model_dump(exclude={"geometry"}),
-            "global_rating": round(avg_score, 2),
-            "total_ratings": total_ratings
+            **route.model_dump(exclude=ROUTE_UNSENT),
+            "global_rating": round(score, 2),
+            "total_ratings": count,
         }
-        for route, avg_score, total_ratings in results
+        for route, score, count in _top_rated(limit, session)
     ]
+
+
+def _top_rated(limit: int, session: Session) -> list:
+    """
+    Trails with a public score as (route, score, ratings): best first, those with
+    enough ratings before the rest.
+    """
+    ratings = public_ratings_query().subquery()
+    return session.exec(
+        select(CanonicalRoute, ratings.c.score, ratings.c.count)
+        .join(ratings, ratings.c.route_id == CanonicalRoute.id)
+        .where(ratings.c.score.is_not(None))
+        .order_by(
+            (ratings.c.count >= PUBLIC_LIST_MIN).desc(),
+            ratings.c.score.desc(),
+            CanonicalRoute.id,
+        )
+        .limit(limit)
+    ).all()
 
 
 # Simple in-memory ratelimit for public endpoints
 trending_ratelimit = {}
 
+
 @router.get("/trending")
-def get_trending_routes(request: Request, limit: int = 3, session: Session = Depends(get_session)):
+def get_trending_routes(
+    request: Request,
+    limit: int = Query(3, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
     """
     Get trending trails for the public landing page.
     Ratelimited by IP.
     """
-    client_ip = request.client.host
+    visitor = client_ip(request)
     now = datetime.utcnow()
-    
+
     # 30 requests per minute
-    if client_ip in trending_ratelimit:
-        last_req, count = trending_ratelimit[client_ip]
+    if visitor in trending_ratelimit:
+        last_req, count = trending_ratelimit[visitor]
         if (now - last_req).total_seconds() < 60:
             if count >= 30:
                 raise HTTPException(status_code=429, detail="Too many requests")
-            trending_ratelimit[client_ip] = (last_req, count + 1)
+            trending_ratelimit[visitor] = (last_req, count + 1)
         else:
-            trending_ratelimit[client_ip] = (now, 1)
+            trending_ratelimit[visitor] = (now, 1)
     else:
-        trending_ratelimit[client_ip] = (now, 1)
+        trending_ratelimit[visitor] = (now, 1)
 
-    stmt = (
-        select(
-            CanonicalRoute,
-            func.avg(UserRouteRating.rating_score).label("avg_score")
-        )
-        .join(UserRouteRating, UserRouteRating.canonical_route_id == CanonicalRoute.id)
-        .group_by(CanonicalRoute.id)
-        .order_by(text("avg_score DESC"))
-        .limit(limit)
-    )
-    results = session.exec(stmt).all()
-    
     return [
         {
-            **route.model_dump(exclude={"geometry"}),
-            "global_rating": round(avg_score, 2)
+            **route.model_dump(exclude=ROUTE_UNSENT),
+            "global_rating": round(score, 2),
         }
-        for route, avg_score in results
+        for route, score, _ in _top_rated(limit, session)
     ]
-
-
 
 
 @router.get("/personal-leaderboard")
 def get_personal_leaderboard(
-    limit: int = 20,
+    # Higher than elsewhere: the app asks for all of a person's own ranked hikes
+    limit: int = Query(20, ge=1, le=1000),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -120,6 +149,22 @@ def get_personal_leaderboard(
         .order_by(Activity.start_date.desc())
     )
     unmatched_activities = session.exec(unmatched_stmt).all()
+    proposals = {
+        p.activity_id: proposal_fields(p)
+        for p in session.exec(
+            select(RouteProposal).where(
+                RouteProposal.activity_id.in_([a.id for a in unmatched_activities])
+            )
+        ).all()
+    }
+    unmatched = [
+        {
+            **activity_fields(activity),
+            "suggestion": describe_suggestion(activity, session),
+            "proposal": proposals.get(activity.id),
+        }
+        for activity in unmatched_activities
+    ]
 
     # Get matched trail IDs
     matched_routes_stmt = (
@@ -127,6 +172,7 @@ def get_personal_leaderboard(
         .where(
             Activity.user_id == current_user.id,
             Activity.canonical_route_id.is_not(None),
+            Activity.is_ignored.is_(False),
         )
         .distinct()
     )
@@ -136,22 +182,18 @@ def get_personal_leaderboard(
     if not matched_route_ids:
         return {
             "routes": [],
-            "unmatched_activities": [
-                a.model_dump(exclude={"raw_polyline"}) for a in unmatched_activities
-            ],
+            "unmatched_activities": unmatched,
             "show_scores": False,
+            "hikes_until_scores": hikes_until_scores(current_user, session),
         }
 
     # Check for calibration status
-    ranked_count_stmt = select(func.count(UserRouteRating.canonical_route_id)).where(
-        UserRouteRating.user_id == current_user.id
-    )
-    ranked_count = session.exec(ranked_count_stmt).one()
-    show_scores = ranked_count >= 5
+    remaining = hikes_until_scores(current_user, session)
+    show_scores = remaining == 0
 
-    # Fetch ALL ranked trails for this user to calculate accurate percentiles
+    # All of this user's trails, best first
     statement = (
-        select(CanonicalRoute, UserRouteRating.rating_score)
+        select(CanonicalRoute, UserRouteRating)
         .outerjoin(
             UserRouteRating,
             (UserRouteRating.canonical_route_id == CanonicalRoute.id)
@@ -166,39 +208,37 @@ def get_personal_leaderboard(
     ranked_results = [r for r in all_results if r[1] is not None]
     unranked_results = [r for r in all_results if r[1] is None]
 
-    total_ranked = len(ranked_results)
-
     processed_routes = []
 
     # Process Ranked Trails
-    for i, (route, score) in enumerate(ranked_results):
-        bucket = assign_bucket_label(i, total_ranked)
-
+    for route, rating in ranked_results:
+        score = rating.rating_score
         # Find the most recent activity for this route to get metrics
         activity_stmt = (
             select(Activity)
             .where(
                 Activity.user_id == current_user.id,
                 Activity.canonical_route_id == route.id,
+                Activity.is_ignored.is_(False),
             )
             .order_by(Activity.start_date.desc())
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
+        hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
             {
-                **route.model_dump(exclude={"geometry"}),
-                "personal_score": round(score, 2),
+                **route.model_dump(exclude=ROUTE_UNSENT),
+                "personal_score": round(score, 2) if show_scores else None,
                 "is_ranked": True,
-                "bucket": bucket,
-                "distance_meters": latest_activity.distance if latest_activity else 0,
-                "moving_time": latest_activity.moving_time if latest_activity else 0,
-                "start_date": latest_activity.start_date if latest_activity else None,
+                "bucket": assign_bucket_label(score) if show_scores else None,
+                "distance_meters": hiked["distance"],
+                "moving_time": hiked["moving_time"],
+                "start_date": start_of(latest_activity) if latest_activity else None,
                 "notes": latest_activity.notes if latest_activity else None,
-                "public_comment": session.get(
-                    UserRouteRating, (current_user.id, route.id)
-                ).public_comment,
+                "public_comment": rating.public_comment,
+                "is_private": rating.is_private,
             }
         )
 
@@ -209,37 +249,44 @@ def get_personal_leaderboard(
             .where(
                 Activity.user_id == current_user.id,
                 Activity.canonical_route_id == route.id,
+                Activity.is_ignored.is_(False),
             )
             .order_by(Activity.start_date.desc())
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
+        hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
             {
-                **route.model_dump(exclude={"geometry"}),
-                "personal_score": 0,
+                **route.model_dump(exclude=ROUTE_UNSENT),
+                "personal_score": None,
                 "is_ranked": False,
                 "bucket": None,
-                "distance_meters": latest_activity.distance if latest_activity else 0,
-                "moving_time": latest_activity.moving_time if latest_activity else 0,
-                "start_date": latest_activity.start_date if latest_activity else None,
+                "distance_meters": hiked["distance"],
+                "moving_time": hiked["moving_time"],
+                "start_date": start_of(latest_activity) if latest_activity else None,
                 "notes": latest_activity.notes if latest_activity else None,
             }
         )
 
+    # `limit` applies to ranked hikes only; unranked hikes are always returned
+    # so they can still be ranked (ranked first, then unranked).
+    ranked_out = [r for r in processed_routes if r["is_ranked"]][:limit]
+    unranked_out = [r for r in processed_routes if not r["is_ranked"]]
+
     return {
-        "routes": processed_routes[:limit],
-        "unmatched_activities": [
-            a.model_dump(exclude={"raw_polyline"}) for a in unmatched_activities
-        ],
+        "routes": ranked_out + unranked_out,
+        "unmatched_activities": unmatched,
         "show_scores": show_scores,
+        "hikes_until_scores": remaining,
     }
 
 
 @router.get("/next-pair")
 def get_next_pair(
     fixed_route_id: Optional[int] = Query(None),
+    exclude_route_ids: List[int] = Query([]),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -247,6 +294,7 @@ def get_next_pair(
     Suggests the next two trails for a user to compare.
     - Always compares pinned hike (A) against ALREADY RANKED hikes (B).
     - Returns status 'FIRST' if no ranked hikes exist yet.
+    - `exclude_route_ids` are opponents the user skipped, so they aren't suggested again.
     """
     # Get the pinned route
     if not fixed_route_id:
@@ -261,6 +309,7 @@ def get_next_pair(
             .where(
                 Activity.user_id == current_user.id,
                 Activity.canonical_route_id.is_not(None),
+                Activity.is_ignored.is_(False),
                 UserRouteRating.rating_score.is_(None),
             )
             .distinct()
@@ -281,6 +330,7 @@ def get_next_pair(
         .where(
             UserRouteRating.user_id == current_user.id,
             CanonicalRoute.id != fixed_route_id,
+            is_live(),
         )
     )
     ranked_results = session.exec(ranked_stmt).all()
@@ -291,6 +341,7 @@ def get_next_pair(
         .where(
             Activity.user_id == current_user.id,
             Activity.canonical_route_id == route_a.id,
+            Activity.is_ignored.is_(False),
         )
         .order_by(Activity.start_date.desc())
         .limit(1)
@@ -301,7 +352,7 @@ def get_next_pair(
         return {
             "status": "FIRST_HIKE",
             "route_a": {
-                **route_a.model_dump(exclude={"geometry"}),
+                **route_a.model_dump(exclude=ROUTE_UNSENT),
                 "strava_notes": latest_act.notes if latest_act else None,
             },
         }
@@ -311,21 +362,20 @@ def get_next_pair(
         Comparison.user_id == current_user.id,
         or_(
             Comparison.winner_route_id == fixed_route_id,
-            Comparison.loser_route_id == fixed_route_id
-        )
+            Comparison.loser_route_id == fixed_route_id,
+        ),
     )
     current_comps = session.exec(comp_count_stmt).one()
 
     # Calculate slow-growing limit: starts at 2, increases very slowly
-    total_ranked = len(ranked_results) # Candidates for Hike B
+    total_ranked = len(ranked_results)  # Candidates for Hike B
     max_comps = 2 + int(math.log(total_ranked / 5 + 1))
-    
+
     if current_comps >= max_comps:
         raise HTTPException(
             status_code=404,
-            detail=f"Hike has reached comparison limit ({current_comps}/{max_comps})."
+            detail=f"Hike has reached comparison limit ({current_comps}/{max_comps}).",
         )
-
 
     # Get rating for Hike A to use as base for match quality
     rating_a = session.get(UserRouteRating, (current_user.id, fixed_route_id))
@@ -336,18 +386,17 @@ def get_next_pair(
     else:
         rating_a_mu, rating_a_sigma = rating_a.rating_mu, rating_a.rating_sigma
 
-    # Filter for uncompared pairs and calculate quality
-    existing_comps = session.exec(
-        select(Comparison).where(Comparison.user_id == current_user.id)
-    ).all()
-    seen_pairs = set()
-    for comp in existing_comps:
-        seen_pairs.add(tuple(sorted((comp.winner_route_id, comp.loser_route_id))))
-
+    # Only hikes whose order isn't settled by the choices made so far
+    choices = Choices(current_user, session)
+    low, high = choices.limits(route_a.id)
     candidates = []
     for b_route, b_rating in ranked_results:
-        pair = tuple(sorted((route_a.id, b_route.id)))
-        if pair not in seen_pairs:
+        is_settled = (
+            (route_a.id, b_route.id) in choices.pairs
+            or (b_route.id, route_a.id) in choices.pairs
+            or not low <= b_rating.rating_mu <= high
+        )
+        if not is_settled and b_route.id not in exclude_route_ids:
             quality = calculate_match_quality(
                 rating_a_mu, rating_a_sigma, b_rating.rating_mu, b_rating.rating_sigma
             )
@@ -366,76 +415,130 @@ def get_next_pair(
     return {
         "status": "COMPARE",
         "route_a": {
-            **route_a.model_dump(exclude={"geometry"}),
+            **route_a.model_dump(exclude=ROUTE_UNSENT),
             "strava_notes": latest_act.notes if latest_act else None,
         },
-        "route_b": best_b.model_dump(exclude={"geometry"}),
+        "route_b": best_b.model_dump(exclude=ROUTE_UNSENT),
         "match_quality": round(best_match_quality, 3),
     }
-
-    raise HTTPException(
-        status_code=404,
-        detail="Pinned hike has been compared against all ranked trails.",
-    )
-
-
-def sync_global_route_rating(route_id: int, session: Session):
-    """Calculates and persists the global average for a route to the CanonicalRoute table."""
-    avg_stmt = select(func.avg(UserRouteRating.rating_score)).where(
-        UserRouteRating.canonical_route_id == route_id
-    )
-    avg_score = session.exec(avg_stmt).one()
-    if avg_score is not None:
-        route = session.get(CanonicalRoute, route_id)
-        if route:
-            route.rating_score = avg_score
-            session.add(route)
-            session.commit()
 
 
 @router.post("/initialize-with-bucket")
 def initialize_with_bucket(
     route_id: int,
-    bucket: int,  # 1, 2, or 3
-    public_comment: Optional[str] = None,
+    bucket: int = Query(..., ge=1, le=3),  # 1, 2, or 3
+    # Old clients send it here; new ones send a Review as the body
+    public_comment: Annotated[
+        Optional[str], Query(max_length=MAX_REVIEW_LENGTH)
+    ] = None,
+    review: Annotated[Optional[Review], Body()] = None,
+    update: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Sets the initial score for a hike based on the selected bucket."""
+    """
+    Sets the initial score for a hike based on the selected bucket. With `update`, a
+    trail already ranked is ranked again: the comment is replaced, the choices about
+    the trail start over, and so does the score if the bucket changed.
+    """
+    if not session.get(CanonicalRoute, route_id):
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    if review and review.public_comment is not None:
+        public_comment = review.public_comment
+    # Blank or whitespace-only comments are stored as None
+    if public_comment is not None:
+        public_comment = public_comment.strip() or None
+
+    lock_user(current_user, session)
+    logged = session.exec(
+        select(Activity.id).where(
+            Activity.user_id == current_user.id,
+            Activity.canonical_route_id == route_id,
+            Activity.is_ignored.is_(False),
+        )
+    ).first()
+    if not logged:
+        raise HTTPException(status_code=400, detail="Log this hike before ranking it.")
+
     # Check if already ranked
-    existing = session.get(UserRouteRating, (current_user.id, route_id))
-    if existing:
+    rating = session.get(UserRouteRating, (current_user.id, route_id))
+    if rating and not update:
+        # A retry after a lost answer may carry a reworded review
+        if public_comment and public_comment != rating.public_comment:
+            rating.public_comment = public_comment
+            rating.last_ranked_at = datetime.utcnow()
+        if review and review.is_private is not None:
+            rating.is_private = review.is_private
+        session.commit()
         return {"status": "already_ranked"}
 
-    # Map buckets to priors
-    # 1: A Hill (0-3.9)   -> mu=2.0, sigma=1.0
-    # 2: Another Hike (4-6.9) -> mu=5.5, sigma=1.0
-    # 3: Peak (7-10)      -> mu=8.5, sigma=1.0
-    priors = {
-        1: {"mu": 2.0, "sigma": 1.0, "score": 2.0},
-        2: {"mu": 5.5, "sigma": 1.0, "score": 5.5},
-        3: {"mu": 8.5, "sigma": 1.0, "score": 8.5},
-    }
+    # Map buckets to starting scores
+    # 1: A Hill (0-3.9), 2: Another Hike (4-6.9), 3: Peak (7-10)
+    score = {1: 2.0, 2: 5.5, 3: 8.5}[bucket]
+    name = {1: "A Hill", 2: "Another Hike", 3: "Peak"}[bucket]
 
-    prior = priors.get(bucket, {"mu": 5.0, "sigma": 1.5, "score": 5.0})
-
-    # Create baseline rating
-    rating = UserRouteRating(
-        user_id=current_user.id,
-        canonical_route_id=route_id,
-        rating_score=prior["score"],
-        rating_mu=prior["mu"],
-        rating_sigma=prior["sigma"],
-        last_ranked_at=datetime.utcnow(),
-        public_comment=public_comment,
-    )
+    is_new_score = not rating or assign_bucket_label(rating.rating_score) != name
+    if not rating:
+        rating = UserRouteRating(
+            user_id=current_user.id,
+            canonical_route_id=route_id,
+            is_private=current_user.is_private,
+        )
+    if review and review.is_private is not None:
+        rating.is_private = review.is_private
+    if is_new_score:  # In the same bucket, new choices move the score it has
+        rating.rating_score = rating.rating_mu = score
+    forget_choices(current_user, route_id, session)
+    rating.rating_sigma = 1.0
+    rating.public_comment = public_comment
+    # When the hiker last said what they think: dates the review and orders the feed
+    rating.last_ranked_at = datetime.utcnow()
     session.add(rating)
     session.commit()
-    
-    # Update Global Average
-    sync_global_route_rating(route_id, session)
-    
-    return {"status": "success", "score": prior["score"]}
+
+    return {"status": "success"}
+
+
+@router.put("/comment/{route_id}")
+def change_comment(
+    route_id: int,
+    review: Review,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Change the comment on a ranked trail or who sees it, and keep its rating."""
+    lock_user(current_user, session)
+    rating = session.get(UserRouteRating, (current_user.id, route_id))
+    if not rating:
+        raise HTTPException(status_code=404, detail="Rank this hike first.")
+    comment = (review.public_comment or "").strip() or None
+    if comment != rating.public_comment:
+        rating.public_comment = comment
+        rating.last_ranked_at = datetime.utcnow()
+    if review.is_private is not None:
+        rating.is_private = review.is_private
+    session.commit()
+    return {"status": "success"}
+
+
+@router.delete("/route/{route_id}")
+def delete_ranking(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Deletes the score and review of a trail and the choices about it. The hikes stay,
+    as not ranked yet. Deleting twice is fine.
+    """
+    lock_user(current_user, session)
+    rating = session.get(UserRouteRating, (current_user.id, route_id))
+    if rating:
+        forget_choices(current_user, route_id, session)
+        session.delete(rating)
+        session.commit()
+    return {"status": "success"}
 
 
 @router.post("/vote")
@@ -446,15 +549,16 @@ def post_vote(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Records a comparison and updates scores using TrueSkill Bayesian logic.
+    Records a comparison and updates both scores with TrueSkill, so that this choice
+    and earlier ones hold.
     """
-    # Record the comparison for history
-    comparison = Comparison(
-        user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
-    )
-    session.add(comparison)
+    if winner_id == loser_id:
+        raise HTTPException(
+            status_code=400, detail="A hike cannot be compared against itself."
+        )
 
-    # Fetch the ratings for both routes
+    lock_user(current_user, session)
+    # Fetch the ratings for both routes before recording anything
     winner_rating = session.get(UserRouteRating, (current_user.id, winner_id))
     loser_rating = session.get(UserRouteRating, (current_user.id, loser_id))
 
@@ -464,40 +568,49 @@ def post_vote(
             detail="One of the routes is not yet initialized for this user.",
         )
 
-    # Apply TrueSkill Update
-    (new_w_mu, new_w_sigma), (new_l_mu, new_l_sigma) = update_rating(
-        winner_rating.rating_mu,
-        winner_rating.rating_sigma,
-        loser_rating.rating_mu,
-        loser_rating.rating_sigma,
+    # A pair is only offered once, so the same answer again is a repeated request
+    repeated = session.exec(
+        select(Comparison.id).where(
+            Comparison.user_id == current_user.id,
+            Comparison.winner_route_id == winner_id,
+            Comparison.loser_route_id == loser_id,
+        )
+    ).first()
+    if repeated:
+        return _vote_result(current_user, winner_rating, loser_rating, session)
+
+    Choices(current_user, session).choose(winner_id, loser_id)
+    # The hiker changed their answer
+    opposite = session.exec(
+        select(Comparison).where(
+            Comparison.user_id == current_user.id,
+            Comparison.winner_route_id == loser_id,
+            Comparison.loser_route_id == winner_id,
+        )
+    ).all()
+    for comparison in opposite:
+        session.delete(comparison)
+    session.add(
+        Comparison(
+            user_id=current_user.id, winner_route_id=winner_id, loser_route_id=loser_id
+        )
     )
-
-    # Update the records
-    winner_rating.rating_mu = new_w_mu
-    winner_rating.rating_sigma = new_w_sigma
-    winner_rating.rating_score = new_w_mu  # Display score is the Mean
-    winner_rating.last_ranked_at = datetime.utcnow()
-
-    loser_rating.rating_mu = new_l_mu
-    loser_rating.rating_sigma = new_l_sigma
-    loser_rating.rating_score = new_l_mu  # Display score is the Mean
-    loser_rating.last_ranked_at = datetime.utcnow()
-
-    session.add(winner_rating)
-    session.add(loser_rating)
     session.commit()
 
-    # Update Global Averages
-    sync_global_route_rating(winner_id, session)
-    sync_global_route_rating(loser_id, session)
+    return _vote_result(current_user, winner_rating, loser_rating, session)
 
+
+def _vote_result(
+    user: User, winner: UserRouteRating, loser: UserRouteRating, session: Session
+) -> dict:
+    if not can_see_scores(user, session):
+        return {"status": "success"}
     return {
         "status": "success",
-        "winner_score": round(winner_rating.rating_score, 2),
-        "loser_score": round(loser_rating.rating_score, 2),
-        "winner_sigma": round(winner_rating.rating_sigma, 3),
+        "winner_score": round(winner.rating_score, 2),
+        "loser_score": round(loser.rating_score, 2),
+        "winner_sigma": round(winner.rating_sigma, 3),
     }
-
 
 
 @router.get("/friends-leaderboard")
@@ -525,16 +638,23 @@ def get_friends_leaderboard(
             func.count(UserRouteRating.user_id).label("friend_count"),
         )
         .join(UserRouteRating, UserRouteRating.canonical_route_id == CanonicalRoute.id)
-        .where(UserRouteRating.user_id.in_(friend_ids))
+        .where(
+            UserRouteRating.user_id.in_(friend_ids),
+            is_live(),
+            visible_to(current_user.id),
+        )
         .group_by(CanonicalRoute.id)
         .order_by(text("avg_score DESC"))
     )
     results = session.exec(stmt).all()
+    show_scores = can_see_scores(current_user, session)
+    if not show_scores:  # The order would give the scores away
+        results = sorted(results, key=lambda row: row[0].name)
 
     return [
         {
-            **route.model_dump(exclude={"geometry"}),
-            "friends_avg_score": round(avg_score, 2),
+            **route.model_dump(exclude=ROUTE_UNSENT),
+            "friends_avg_score": round(avg_score, 2) if show_scores else None,
             "friends_count": friend_count,
         }
         for route, avg_score, friend_count in results
@@ -560,18 +680,30 @@ def get_route_detail(
         raise HTTPException(status_code=404, detail="Route not found")
 
     # Calibration Check: Does current user see scores?
-    show_scores = False
-    if current_user:
-        ranked_count_stmt = select(func.count(UserRouteRating.canonical_route_id)).where(
-            UserRouteRating.user_id == current_user.id
-        )
-        ranked_count = session.exec(ranked_count_stmt).one()
-        show_scores = ranked_count >= 5
+    remaining = hikes_until_scores(current_user, session)
+    show_scores = remaining == 0
 
     # Personal Rating
-    personal = None
-    if current_user:
-        personal = session.get(UserRouteRating, (current_user.id, route_id))
+    personal = session.exec(
+        select(UserRouteRating).where(
+            UserRouteRating.user_id == current_user.id,
+            UserRouteRating.canonical_route_id == route_id,
+            is_live(),
+        )
+    ).first()
+
+    hiked = (
+        Activity.user_id == current_user.id,
+        Activity.canonical_route_id == route_id,
+        Activity.is_ignored.is_(False),
+    )
+    times_hiked = session.exec(select(func.count(Activity.id)).where(*hiked)).one()
+    last_hike = session.exec(
+        select(Activity)
+        .where(*hiked, Activity.start_date.is_not(None))
+        .order_by(Activity.start_date.desc())
+        .limit(1)
+    ).first()
 
     # Friend Circle Rating
     friend_ids = []
@@ -581,7 +713,7 @@ def get_route_detail(
         )
         friend_ids = session.exec(friend_ids_stmt).all()
 
-    circle_avg = 0
+    circle_avg = None
     circle_count = 0
     if friend_ids:
         circle_stmt = select(
@@ -590,6 +722,8 @@ def get_route_detail(
         ).where(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.user_id.in_(friend_ids),
+            is_live(),
+            visible_to(current_user.id),
         )
         circle_avg, circle_count = session.exec(circle_stmt).one()
 
@@ -604,16 +738,21 @@ def get_route_detail(
         .where(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.user_id.in_(relevant_user_ids),
+            is_live(),
+            visible_to(current_user.id),
             UserRouteRating.public_comment.is_not(None),
+            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
         )
         .order_by(UserRouteRating.last_ranked_at.desc())
         .limit(10)
     )
     friends_list = [
         {
+            "user_id": rating.user_id,
             "user": name,
             "text": rating.public_comment,
-            "date": rating.last_ranked_at,
+            "date": as_utc(rating.last_ranked_at),
+            "is_private": rating.is_private,
             "rating": round(rating.rating_score, 2) if show_scores else None,
         }
         for rating, name in session.exec(friend_reviews).all()
@@ -624,40 +763,63 @@ def get_route_detail(
         .join(User, User.id == UserRouteRating.user_id)
         .where(
             UserRouteRating.canonical_route_id == route_id,
+            is_live(),
             UserRouteRating.public_comment.is_not(None),
-            or_(
-                User.is_private == False,
-                User.id.in_(relevant_user_ids)
-            )
+            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
+            UserRouteRating.is_private.is_(False),
         )
         .order_by(UserRouteRating.last_ranked_at.desc())
         .limit(10)
     )
     global_list = [
         {
+            "user_id": rating.user_id,
             "user": name,
             "text": rating.public_comment,
-            "date": rating.last_ranked_at,
+            "date": as_utc(rating.last_ranked_at),
+            "is_private": rating.is_private,
             "rating": round(rating.rating_score, 2) if show_scores else None,
         }
         for rating, name in session.exec(global_reviews_stmt).all()
     ]
 
-    # Global Rating Average
-    global_stmt = select(func.avg(UserRouteRating.rating_score)).where(
-        UserRouteRating.canonical_route_id == route_id
-    )
-    global_avg = session.exec(global_stmt).one() or 5.0
+    # The page each review opens
+    reviews = friends_list + global_list
+    reviewers = {review["user_id"] for review in reviews}
+    hikes = reviewed_hikes(route_id, reviewers, current_user.id, session)
+    for review in reviews:
+        hike = hikes.get(review.pop("user_id"), (None, False))
+        review["activity_id"], review["has_map"] = hike
+
+    global_avg, _ = public_ratings([route_id], session).get(route_id, (None, 0))
+
+    parent = session.get(CanonicalRoute, route.parent_id) if route.parent_id else None
+    section_count = session.exec(
+        select(func.count(CanonicalRoute.id)).where(
+            CanonicalRoute.parent_id == route_id
+        )
+    ).one()
 
     return {
-        **route.model_dump(exclude={"geometry"}),
-        "personal_rating": round(personal.rating_score, 2) if personal and show_scores else None,
-        "circle_avg": round(circle_avg, 2) if circle_avg and show_scores else None,
+        **route.model_dump(exclude=ROUTE_UNSENT),
+        "length_m": trail_length(route),
+        "is_one_way": is_one_way(route),
+        "parent": {"id": parent.id, "name": parent.name} if parent else None,
+        "section_count": section_count,
+        "personal_rating": round(personal.rating_score, 2)
+        if personal and show_scores
+        else None,
+        "is_ranked": personal is not None,
+        "times_hiked": times_hiked,
+        "last_hiked": start_of(last_hike) if last_hike else None,
+        "circle_avg": round(circle_avg, 2)
+        if circle_avg is not None and show_scores
+        else None,
         "circle_count": circle_count,
-        "global_rating": round(global_avg, 2) if show_scores else None,
+        "global_rating": round(global_avg, 2)
+        if global_avg is not None and show_scores
+        else None,
         "reviews": {"friends": friends_list, "global": global_list},
         "show_scores": show_scores,
+        "hikes_until_scores": remaining,
     }
-
-
-

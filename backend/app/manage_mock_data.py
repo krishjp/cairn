@@ -11,6 +11,7 @@ from shapely.ops import substring
 from sqlmodel import Session, select, delete
 
 from app.core.db import engine
+from app.core.destructive import confirm_destruction
 from app.models.models import User, Activity, CanonicalRoute
 
 # Configuration for mock hikes
@@ -75,7 +76,8 @@ def attach_mock_data(user_id: uuid.UUID):
         for hike in MOCK_HIKES:
             # Find the canonical route
             stmt = select(CanonicalRoute).where(
-                CanonicalRoute.name.ilike(f"%{hike['name']}%")
+                CanonicalRoute.name.ilike(f"%{hike['name']}%"),
+                CanonicalRoute.parent_id.is_(None),
             )
             route = session.exec(stmt).first()
 
@@ -146,10 +148,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Manage mock activity data.")
     parser.add_argument("--attach", type=str, help="User ID to attach mock data to")
     parser.add_argument("--detach", type=str, help="User ID to detach mock data from")
-    parser.add_argument("--attach-user", type=str, help="Username to attach mock data to")
-    parser.add_argument("--detach-user", type=str, help="Username to detach mock data from")
+    parser.add_argument(
+        "--attach-user", type=str, help="Username to attach mock data to"
+    )
+    parser.add_argument(
+        "--detach-user", type=str, help="Username to detach mock data from"
+    )
 
+    parser.add_argument("--yes-really", metavar="DATABASE_NAME")
     args = parser.parse_args()
+
+    if args.attach or args.detach or args.attach_user or args.detach_user:
+        # Attaching first removes earlier mock hikes
+        confirm_destruction("replace or remove mock hikes", args.yes_really)
 
     if args.attach:
         attach_mock_data(uuid.UUID(args.attach))
@@ -169,4 +180,3 @@ if __name__ == "__main__":
             print(f"Error: User with username '{args.detach_user}' not found.")
     else:
         parser.print_help()
-

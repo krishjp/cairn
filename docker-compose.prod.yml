@@ -1,0 +1,112 @@
+# Production. See "Production" in DEVELOPMENT.md. Always give it the settings file:
+#   docker compose --env-file .env.production up -d --build
+# Its containers and data are separate from the development ones.
+name: cairn-prod
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-backend: &backend
+  build: ./backend
+  image: cairn-prod-backend
+  environment:
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql://${POSTGRES_USER:-cairn}:${POSTGRES_PASSWORD:?set it in .env.production}@db:5432/${POSTGRES_DB:-cairn}
+    SECRET_KEY: ${SECRET_KEY:?set it in .env.production}
+    PUBLIC_API_URL: ${SITE_URL:?set it in .env.production}
+    ALLOWED_REDIRECT_ORIGINS: cairn-app://,${SITE_URL}
+    # Safe only because Cloudflare's tunnel is the one way in, and it sets this itself
+    CLIENT_IP_HEADER: CF-Connecting-IP
+    STRAVA_CLIENT_ID:
+    STRAVA_CLIENT_SECRET:
+    STRAVA_WEBHOOK_VERIFY_TOKEN:
+    # Passed through only when set
+    STRAVA_WEBHOOK_SUBSCRIPTION_ID:
+    STRAVA_REDIRECT_URI: ${SITE_URL}/api/v1/strava/callback
+    SMTP_HOST:
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USERNAME:
+    SMTP_PASSWORD:
+    EMAIL_FROM:
+
+services:
+  db:
+    <<: *defaults
+    image: kartoza/postgis:18-3.6--v2026.03.24
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cairn}
+      POSTGRES_PASS: ${POSTGRES_PASSWORD}
+      POSTGRES_DBNAME: ${POSTGRES_DB:-cairn}
+      ALLOW_IP_RANGE: 0.0.0.0/0 # No port is published, so only the services here reach it
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    # Time to finish writing before a restart
+    stop_grace_period: 1m
+    healthcheck:
+      # Over the network: while it is being set up, the database answers only locally
+      test: ["CMD-SHELL", "pg_isready -h $$(hostname -i | cut -d' ' -f1) -U $$POSTGRES_USER -d $$POSTGRES_DBNAME"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+
+  # Brings the database up to date, then stops. The backend waits for it
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: alembic upgrade head
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: [*defaults, *backend]
+    # The access log would keep sign-in links and people's addresses
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # The website, which also passes /api on to the backend
+  web:
+    <<: *defaults
+    build: ./frontend
+    image: cairn-prod-web
+    ports:
+      # This machine only: visitors come through the tunnel
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # Connects the site to Cloudflare, without opening a port on this machine
+  tunnel:
+    <<: *defaults
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

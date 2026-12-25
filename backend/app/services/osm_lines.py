@@ -1,0 +1,285 @@
+"""Turns the ways of an OSM route relation into one continuous line."""
+
+import logging
+from collections import defaultdict
+from itertools import combinations
+from typing import Optional
+
+import shapely
+
+from app.services.trail_line import GEOD, geodesic_length
+
+logger = logging.getLogger(__name__)
+
+Point = tuple[float, float]
+Line = list[Point]
+
+# Members with other roles ("alternative", "approach", "excursion"...) aren't the trail.
+MAIN_ROLES = {"", "main", "forward", "backward"}
+# Mapping gaps up to this are bridged with a straight line, never longer ones.
+MAX_GAP_M = 100.0
+# Finding the longest route through a branching trail is exponential, so stop here.
+MAX_SEARCH_STEPS = 50_000
+# Ways with the same name this close are one trail, about MAX_GAP_M in degrees
+SAME_TRAIL_DEGREES = 0.001
+# Named paths shorter than this aren't worth a page of their own
+MIN_TRAIL_M = 400.0
+
+
+def _distance(a: Point, b: Point) -> float:
+    return 0.0 if a == b else GEOD.inv(*a, *b)[2]
+
+
+def main_ways(relation: dict) -> list[Line]:
+    """The geometry of the relation's main members, without repeats."""
+    ways, seen = [], set()
+    for member in relation.get("members", []):
+        if member["type"] != "way" or member.get("role", "") not in MAIN_ROLES:
+            continue
+        # Overpass sends null for points outside a clipped area
+        line = [(p["lon"], p["lat"]) for p in member.get("geometry", []) if p]
+        key = min(tuple(line), tuple(reversed(line)))
+        if len(line) > 1 and key not in seen:
+            seen.add(key)
+            ways.append(line)
+    return ways
+
+
+def join_ways(ways: list[Line]) -> Line:
+    """
+    Join ways, in any order and direction, into one line without long jumps.
+    If they don't all connect, or they branch, this is the longest route through them.
+    """
+    if not ways:
+        return []
+    line = _join_in_order(ways)
+    if line is None:
+        line = max(
+            (_longest_route(part) for part in _connected_parts(_split_edges(ways))),
+            key=geodesic_length,
+        )
+        line = _start_like(line, ways[0])
+    return line
+
+
+def _join_in_order(ways: list[Line]) -> Optional[Line]:
+    """The common case: members listed in walking order, some of them reversed."""
+    if len(ways) == 1:
+        return list(ways[0])
+    for first in (ways[0], ways[0][::-1]):
+        line = list(first)
+        for way in ways[1:]:
+            to_start, to_end = _distance(line[-1], way[0]), _distance(line[-1], way[-1])
+            if min(to_start, to_end) > MAX_GAP_M:
+                break
+            way = way if to_start <= to_end else way[::-1]
+            line.extend(way[1:] if way[0] == line[-1] else way)
+        else:
+            return line
+    return None
+
+
+def _split_edges(ways: list[Line]) -> list[Line]:
+    """Cut the ways wherever they meet, since OSM ways can cross in their middle."""
+    uses = defaultdict(int)
+    for way in ways:
+        for point in way:
+            uses[point] += 1
+    edges, seen = [], set()
+    for way in ways:
+        start = 0
+        for i in range(1, len(way)):
+            if i == len(way) - 1 or uses[way[i]] > 1:
+                edge = way[start : i + 1]
+                key = min(tuple(edge), tuple(reversed(edge)))
+                if key not in seen:
+                    seen.add(key)
+                    edges.append(edge)
+                start = i
+    return edges
+
+
+def _connected_parts(edges: list[Line]) -> list[list[Line]]:
+    """Group edges that connect, after bridging small gaps at dead ends."""
+    parent: dict[Point, Point] = {}
+
+    def root(p: Point) -> Point:
+        parent.setdefault(p, p)
+        while parent[p] != p:
+            parent[p] = parent[parent[p]]
+            p = parent[p]
+        return p
+
+    degree = defaultdict(int)
+    for edge in edges:
+        for end in (edge[0], edge[-1]):
+            degree[end] += 1
+        parent[root(edge[0])] = root(edge[-1])
+
+    gaps = sorted(
+        (distance, a, b)
+        for a, b in combinations(degree, 2)
+        if 1 in (degree[a], degree[b])
+        and root(a) != root(b)
+        and abs(a[1] - b[1]) < 0.002  # Skip the slow distance for faraway pairs
+        and (distance := _distance(a, b)) <= MAX_GAP_M
+    )
+    edges = list(edges)
+    for _, a, b in gaps:
+        if root(a) != root(b):
+            parent[root(a)] = root(b)
+            edges.append([a, b])
+
+    parts = defaultdict(list)
+    for edge in edges:
+        parts[root(edge[0])].append(edge)
+    return list(parts.values())
+
+
+def _merge_chains(edges: list[Line]) -> list[Line]:
+    """Join edges at points where exactly two meet, leaving only real junctions."""
+    edges = dict(enumerate(edges))
+    ends = defaultdict(set)
+    for i, edge in edges.items():
+        ends[edge[0]].add(i)
+        ends[edge[-1]].add(i)
+    for point in list(ends):
+        if len(ends[point]) != 2:
+            continue
+        i, j = ends[point]
+        a, b = edges[i], edges[j]
+        if a[0] == a[-1] or b[0] == b[-1]:
+            continue  # A loop that starts here
+        a = a if a[-1] == point else a[::-1]
+        b = b if b[0] == point else b[::-1]
+        edges[i] = a + b[1:]
+        del edges[j], ends[point]
+        ends[b[-1]].discard(j)
+        ends[b[-1]].add(i)
+    return list(edges.values())
+
+
+def _longest_route(edges: list[Line]) -> Line:
+    """The longest route that uses no edge twice. Loops may pass a junction again."""
+    edges = _merge_chains(edges)
+    if len(edges) == 1:
+        return edges[0]
+    lengths = [geodesic_length(edge) for edge in edges]
+    total = sum(lengths)
+    at = defaultdict(list)
+    for i, edge in enumerate(edges):
+        at[edge[0]].append(i)
+        if edge[-1] != edge[0]:
+            at[edge[-1]].append(i)
+    for choices in at.values():
+        choices.sort(key=lambda i: -lengths[i])
+
+    # Dead ends first: a trail's real start is usually one of them
+    starts = sorted(at, key=lambda p: (len(at[p]), p))
+    best, best_length = (starts[0], ()), 0.0
+    budget = max(MAX_SEARCH_STEPS // len(starts), 100)
+    for start in starts:
+        steps = 0
+        stack = [(start, 0.0, ())]
+        while stack and steps < budget:
+            steps += 1
+            point, length, path = stack.pop()
+            if length > best_length:
+                best, best_length = (start, path), length
+            for i in reversed(at[point]):
+                if i not in path:
+                    edge = edges[i]
+                    end = edge[-1] if edge[0] == point else edge[0]
+                    stack.append((end, length + lengths[i], (*path, i)))
+        if best_length >= total - 0.01:
+            break
+
+    point, path = best
+    line = [point]
+    for i in path:
+        edge = edges[i] if edges[i][0] == line[-1] else edges[i][::-1]
+        line.extend(edge[1:])
+    return line
+
+
+def _start_like(line: Line, first_way: Line) -> Line:
+    """Start where the relation's first member does, so imports are repeatable."""
+    if line[0] == line[-1]:
+        for point in first_way:
+            if point in line:
+                i = line.index(point)
+                return line[i:-1] + line[: i + 1]
+        return line
+    first = first_way[len(first_way) // 2]
+    return (
+        line if _distance(line[0], first) <= _distance(line[-1], first) else line[::-1]
+    )
+
+
+def _is_walkable(tags: dict) -> bool:
+    return (
+        tags.get("access") not in ("private", "no")
+        and tags.get("foot") not in ("private", "no")
+        and tags.get("footway") not in ("sidewalk", "crossing")
+    )
+
+
+def named_trails(ways: list[dict], relations: list[dict]) -> list[dict]:
+    """
+    Trails that OSM has only as paths with a name, in any number of pieces. Each is
+    returned as a relation of its ways, with minus the lowest way's id as its own, so
+    it can't be taken for a real relation. Left out if a hiking route of that name has
+    the same ways.
+    """
+    in_route = {
+        (member["ref"], relation.get("tags", {}).get("name", "").casefold())
+        for relation in relations
+        for member in relation.get("members", [])
+        if "ref" in member
+    }
+    by_name = defaultdict(dict)
+    for way in ways:
+        tags = way.get("tags", {})
+        name = tags.get("name", "").strip()
+        points = [(p["lon"], p["lat"]) for p in way.get("geometry", []) if p]
+        if name and len(points) > 1 and _is_walkable(tags):
+            by_name[name.casefold()][way["id"]] = (way, shapely.LineString(points))
+
+    trails = []
+    for name, found in by_name.items():
+        # Different trails can share a name, so only nearby ways belong together
+        ids = sorted(found)
+        lines = [found[id][1] for id in ids]
+        tree = shapely.STRtree(lines)
+        left = set(range(len(ids)))
+        while left:
+            group, pending = set(), [min(left)]
+            while pending:
+                i = pending.pop()
+                if i in left:
+                    left.discard(i)
+                    group.add(i)
+                    near = tree.query(lines[i], "dwithin", SAME_TRAIL_DEGREES)
+                    pending.extend(near.tolist())
+            members = [found[ids[i]][0] for i in sorted(group)]
+            if any((way["id"], name) in in_route for way in members):
+                continue
+            if sum(geodesic_length(lines[i].coords) for i in group) < MIN_TRAIL_M:
+                continue
+            trails.append(
+                {
+                    "type": "relation",
+                    "id": -members[0]["id"],
+                    "tags": members[0]["tags"],
+                    "members": [
+                        {
+                            "type": "way",
+                            "ref": way["id"],
+                            "role": "",
+                            "geometry": way["geometry"],
+                        }
+                        for way in members
+                    ],
+                }
+            )
+    return trails

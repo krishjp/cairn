@@ -1,11 +1,11 @@
 # Cairn: Trail Rankings
 
-Cairn is a social platform for hikers to track Strava activities and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
+Cairn is a social platform for hikers to log hikes (by hand, with the phone recorder, from a GPX file or from Strava) and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
 
 ---
 
 ### Documentation
-[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md)
+[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md) • [Specification](spec.md) • [User Flows](USER_FLOWS.md) • [Battery Test](BATTERY_TEST.md) • [Current Status](handoff.md)
 
 ---
 
@@ -16,20 +16,25 @@ Cairn is a social platform for hikers to track Strava activities and rank trails
 *   **Database:** PostgreSQL 18 + PostGIS 3.6 (Geospatial indexing)
 *   **ORM:** SQLModel (SQLAlchemy-based) + GeoAlchemy2
 *   **Tunnels:** Dockerized ngrok for local webhook/OAuth testing
-*   **Integration:** Strava API (OAuth2 + Webhooks)
-*   **Map Data:** OpenStreetMap (OSM) via Overpass API
+*   **Integration (optional):** Strava API (OAuth2 + Webhooks)
+*   **Map Data:** OpenStreetMap (OSM) via Overpass API, checked against USGS trail data
+*   **Map Display:** MapLibre with OpenFreeMap tiles
 
 ## System Architecture
 
 ```mermaid
 graph TD
     subgraph Ingestion
-        A1[Strava Webhook]
-        A2[Hikebox Upload]
+        A1[Logged by Hand]
+        A2[Phone Recorder]
+        A3[GPX Upload]
+        A4[Strava, optional]
     end
 
     A1 --> B[FastAPI Backend]
     A2 --> B
+    A3 --> B
+    A4 --> B
     
     B --> C[Overpass API]
     B --> D[(PostgreSQL/PostGIS)]
@@ -55,21 +60,24 @@ graph TD
 ### 1. Ingestion & Geometry Matching
 Cairn automatically identifies which trail a user hiked by comparing their raw GPS stream against "Canonical Routes" seeded from OpenStreetMap.
 
-*   **Matching Logic:** Implemented using `Shapely`. The system buffers canonical routes by ~20 meters and calculates the intersection with the user's activity.
-*   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and imagery from Wikimedia Commons.
-*   **Trail Promotion:** For activities with <80% match, users can "promote" their track to a new Canonical Route with automated geometry cleaning.
+*   **Matching Logic:** Implemented using `Shapely`. A hike matches a trail when at least 80% of it is within 20 meters of the trail and it covers the trail from end to end. A hike on part of a longer trail gets a suggested section, which can be ranked like a trail. One that went along several trails can be ranked on each.
+*   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and credited photos of landmarks they pass from Wikimedia Commons.
+*   **Named Routes:** A hiker can name a recorded or uploaded hike that is on no known trail. It becomes a trail once an admin approves it.
+*   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home.
+*   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
 
 ### 2. Ranking Engine
 Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 comparisons with high efficiency. The system tracks both **Quality ($\mu$)** and **Uncertainty ($\sigma$)**.
 
 *   **Pairwise Comparisons:** Users calibrate their list by comparing two trails. The system uses **Active Selection** to suggest pairs that drive convergence as fast as possible.
-*   **Dynamic Percentile Bucketing**: Hikes are categorized into **Peak** (Top 25%), **Another Hike** (Mid 50%), and **A Hill** (Bottom 25%).
+*   **Second Thoughts:** A hike can be ranked again at any time, and a trail hiked as often as you like.
+*   **Buckets**: Hikes are labelled **Peak** (7.0 - 10.0), **Another Hike** (4.0 - 6.9) or **A Hill** (0.0 - 3.9) from your own score.
 
 ### 3. Social Feed & Engagement
 The **Mountain Circle** feed aggregates hiking activities from the user and their followed friends, ordered by **recency of ranking/calibration**.
 
 *   **Hike Detail Page**: A minimalist, dictionary-style overview for every trail.
-*   **Privacy Isolation**: Strava notes and unranked activities are private by default; users can create platform-native public reviews.
+*   **Privacy Isolation**: Strava notes and unranked activities are private by default; each ranking and review is shared with everyone or with friends only.
 
 ## UI & Design Philosophy
 

@@ -1,19 +1,120 @@
-import requests
+"""Imports trails from OpenStreetMap (© OpenStreetMap contributors, ODbL)."""
+
+import json
 import logging
-from typing import List, Dict, Any, Optional
-from app.models.models import CanonicalRoute
-from sqlmodel import Session, select
-from app.core.db import engine
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import requests
+from geoalchemy2.shape import from_shape
+from shapely.geometry import LineString
+from sqlmodel import Session, delete, select
+
 from app.core.constants import DEFAULT_SEED_BBOX
+from app.core.db import engine
+from app.models.models import (
+    CanonicalRoute,
+    SectionSuggestion,
+    TrailApproach,
+    TrailPoint,
+)
+from app.services.approaches import PathNetwork, join_way, suggest_approach
+from app.services.official import (
+    added_before,
+    compare_official,
+    fetch_official_trails,
+    used_line,
+)
+from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
+from app.services.sections import get_or_create_section, move_sections
+from app.services.trail_line import TrailLine, geodesic_length
 
 logger = logging.getLogger(__name__)
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+SAMPLE_FILE = Path(__file__).parent.parent / "sample_data" / "yosemite_trails.json"
+
+ALIAS_TAGS = (
+    "alt_name",
+    "short_name",
+    "official_name",
+    "loc_name",
+    "old_name",
+    "ref",
+)
+# How far from the trail a named place may be and still count as on it, in metres.
+# Peaks, falls and viewpoints are often a little way off; a guidepost stands beside its trail.
+POINT_REACH_M = {
+    "trailhead": 150.0,
+    "peak": 100.0,
+    "pass": 60.0,
+    "waterfall": 150.0,
+    "viewpoint": 100.0,
+    "guidepost": 30.0,
+}
+# The same name again within this distance is the same place
+SAME_POINT_M = 500.0
+# A section's ends must be this close to a trail's new line to move onto it
+MAX_SECTION_MOVE_M = 250.0
+# Paths people hike on that need no more than a name to be a trail
+PATHS = 'way["highway"~"^(path|footway|track|steps|bridleway)$"]["name"]'
+# Roads people can drive or be dropped off on
+ROADS = (
+    'way["highway"~"^(trunk|primary|secondary|tertiary|unclassified|residential|'
+    'living_street|service)$"]["access"!~"^(no|private)$"]'
+)
+# How long to wait before asking a busy server again
+RETRY_WAITS_S = (5, 15)
+# Named paths are fetched this far past the area, so those at its edge are whole
+EDGE_DEGREES = 0.03
+
+# Hikes known to need the way to their start, which services.approaches otherwise asks an
+# admin about: OpenStreetMap names only the last part, far up another trail. By that
+# part's id: the trail that leads to it, and where people set out on it.
+APPROACHES = {
+    14326868: (14326789, (-112.95153, 37.25997)),  # Angels Landing, from the Grotto
+    16315186: (1244828, (-119.55778, 37.73282)),  # Half Dome, from Happy Isles
+}
+# A trail's start must be this close to the trail that leads to it, and that trail this
+# close to where people set out
+APPROACH_REACH_M = 100.0
 
 
-def fetch_hiking_routes(bbox: str) -> List[Dict[str, Any]]:
+class OverpassError(RuntimeError):
+    """The trails couldn't be fetched."""
+
+
+def _overpass(query: str) -> Optional[List[Dict[str, Any]]]:
+    """The query's elements, or None if it failed."""
+    headers = {
+        "User-Agent": "Cairn-Project/1.0",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    data = None
+    for wait in (*RETRY_WAITS_S, None):
+        try:
+            response = requests.post(
+                OVERPASS_URL, data={"data": query}, headers=headers, timeout=200
+            )
+            response.raise_for_status()
+            data = response.json()
+            break
+        except Exception as e:  # The public server is often busy for a moment
+            logger.error(f"Error fetching from Overpass: {e}")
+            if wait is None:
+                return None
+            time.sleep(wait)
+    if "remark" in data:  # Overpass reports running out of time or memory like this
+        logger.error(f"Overpass sent an incomplete answer: {data['remark']}")
+        return None
+    return data.get("elements", [])
+
+
+def fetch_hiking_routes(bbox: str) -> Optional[List[Dict[str, Any]]]:
     """
-    Fetch hiking routes from Overpass API within a given bounding box.
+    Fetch hiking routes from Overpass API within a given bounding box. None if that
+    failed.
     bbox format: "lat_min,lon_min,lat_max,lon_max"
     """
     query = f"""
@@ -25,78 +126,373 @@ def fetch_hiking_routes(bbox: str) -> List[Dict[str, Any]]:
     );
     out geom;
     """
-    headers = {
-        "User-Agent": "Cairn-Project/1.0 (github: krishjp)",
-        "Content-Type": "application/x-www-form-urlencoded",
-    }
-    try:
-        response = requests.post(OVERPASS_URL, data={"data": query}, headers=headers)
-        response.raise_for_status()
-        data = response.json()
-        return data.get("elements", [])
-    except Exception as e:
-        logger.error(f"Error fetching from Overpass: {e}")
-        return []
+    return _overpass(query)
+
+
+def fetch_named_paths(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """The paths with a name in and just around a bounding box. None if that failed."""
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    wider = ",".join(
+        f"{value:.5f}"
+        for value in (
+            south - EDGE_DEGREES,
+            west - EDGE_DEGREES,
+            north + EDGE_DEGREES,
+            east + EDGE_DEGREES,
+        )
+    )
+    return _overpass(f"[out:json][timeout:180];{PATHS}({wider});out geom;")
+
+
+def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """
+    Where the trails in a bounding box can be reached: points shared with a road, the
+    roads for their names, parking, bus stops, and trailheads for their names. None if
+    that failed.
+    """
+    query = f"""
+    [out:json][timeout:180];
+    relation["route"="hiking"]({bbox})->.r;
+    (way(r.r)({bbox}); {PATHS}({bbox});)->.p;
+    node(w.p)->.n;
+    {ROADS.replace("way", "way(bn.n)", 1)}->.roads;
+    node(w.roads)->.m;
+    node.n.m;
+    out;
+    way.roads["name"];
+    out body;
+    nwr(around.p:75)["amenity"="parking"]["access"!~"^(no|private)$"];
+    out center;
+    node(around.p:75)["highway"~"^(bus_stop|trailhead)$"];
+    out;
+    """
+    return _overpass(query)
+
+
+def _is_inside(element: Dict[str, Any], bbox: str) -> bool:
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    return any(
+        p and south <= p["lat"] <= north and west <= p["lon"] <= east
+        for member in element["members"]
+        for p in member["geometry"]
+    )
+
+
+def with_named_trails(
+    elements: List[Dict[str, Any]], paths: List[Dict[str, Any]], bbox: str
+) -> List[Dict[str, Any]]:
+    """The hiking routes, and the trails made of named paths that aren't one of them."""
+    trails = named_trails(paths, [e for e in elements if e["type"] == "relation"])
+    trails = [trail for trail in trails if _is_inside(trail, bbox)]
+    # A single way of a trail that is now complete isn't a trail itself
+    joined = {member["ref"] for trail in trails for member in trail["members"]}
+    return [e for e in elements if e["type"] != "way" or e["id"] not in joined] + trails
+
+
+def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """
+    Fetch the named places beside the trails in a bounding box, and the named
+    paths that meet them. None if that failed.
+    """
+    query = f"""
+    [out:json][timeout:180];
+    relation["route"="hiking"]({bbox})->.r;
+    (
+      way(r.r);
+      way["hiking"="yes"]({bbox});
+      way["route"="hiking"]({bbox});
+      {PATHS}({bbox});
+    )->.w;
+    (
+      node(around.w:150)["name"]["natural"~"^(peak|saddle)$"];
+      node(around.w:150)["name"]["mountain_pass"="yes"];
+      node(around.w:150)["name"]["waterway"="waterfall"];
+      node(around.w:150)["name"]["tourism"="viewpoint"];
+      node(around.w:150)["name"]["highway"="trailhead"];
+      node(around.w:150)["name"]["information"="guidepost"];
+    );
+    out;
+    node(w.w)->.n;
+    way(bn.n)["highway"~"^(path|footway|track|steps|bridleway)$"]["name"];
+    out geom;
+    """
+    return _overpass(query)
+
+
+def osm_element_to_line(element: Dict[str, Any]) -> Optional[LineString]:
+    """The line of an OSM way, or the main route of a relation as one line."""
+    if element["type"] == "way":
+        coords = [(p["lon"], p["lat"]) for p in element.get("geometry", []) if p]
+    elif element["type"] == "relation":
+        ways = main_ways(element)
+        coords = join_ways(ways)
+        mapped, kept = sum(map(geodesic_length, ways)), geodesic_length(coords)
+        if mapped - kept > 100:
+            logger.warning(
+                f"Relation {element['id']} branches or has gaps: kept its longest "
+                f"continuous line, {kept / 1000:.1f} of {mapped / 1000:.1f} km."
+            )
+    else:
+        return None
+    if geodesic_length(coords) == 0:
+        return None
+    return LineString(coords)
 
 
 def osm_element_to_wkt(element: Dict[str, Any]) -> Optional[str]:
-    """
-    Convert an OSM element (way or relation) with geometry to a WKT LineString.
-    Note: For relations, this simplifies by concatenating all way members.
-    """
-    if element["type"] == "way" and "geometry" in element:
-        coords = [f"{pt['lon']} {pt['lat']}" for pt in element["geometry"]]
-        return f"LINESTRING({', '.join(coords)})"
+    """Convert an OSM element (way or relation) with geometry to a WKT LineString."""
+    line = osm_element_to_line(element)
+    if line is None:
+        return None
+    return f"LINESTRING({', '.join(f'{lon} {lat}' for lon, lat in line.coords)})"
 
-    elif element["type"] == "relation" and "members" in element:
-        # A bit more complex: relations have members. We try to combine all way members into one linestring
-        all_coords = []
-        for member in element["members"]:
-            if member["type"] == "way" and "geometry" in member:
-                all_coords.extend(
-                    [f"{pt['lon']} {pt['lat']}" for pt in member["geometry"]]
-                )
 
-        if all_coords:
-            return f"LINESTRING({', '.join(all_coords)})"
+def _aliases(tags: Dict[str, str], name: str) -> List[str]:
+    values = [v.strip() for tag in ALIAS_TAGS for v in tags.get(tag, "").split(";")]
+    return [v for v in dict.fromkeys(values) if v and v != name]
 
+
+def _point_kind(tags: Dict[str, str]) -> Optional[str]:
+    if tags.get("highway") == "trailhead":
+        return "trailhead"
+    if tags.get("mountain_pass") == "yes" or tags.get("natural") == "saddle":
+        return "pass"
+    if tags.get("natural") == "peak":
+        return "peak"
+    if tags.get("waterway") == "waterfall":
+        return "waterfall"
+    if tags.get("information") == "guidepost":
+        return "guidepost"
+    if tags.get("tourism") == "viewpoint":
+        return "viewpoint"
     return None
 
 
-def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX):
+def find_points(
+    element: Dict[str, Any], line: LineString, names: List[str], context: List[Dict]
+) -> List[TrailPoint]:
+    """The named places along a trail, in order. Doesn't set their route_id."""
+    trail = TrailLine.of(line)
+    west, south, east, north = line.bounds
+    margin = 0.005  # Well over 150 m
+    own_ways = {element["id"]} if element["type"] == "way" else set()
+    own_ways |= {m.get("ref") for m in element.get("members", [])}
+    own_names = {name.casefold() for name in names}
+    vertices = set(line.coords)
+
+    found = []
+    for other in context:
+        tags = other.get("tags", {})
+        name = tags.get("name", "").strip()
+        if not name or name.casefold() in own_names:
+            continue
+        if other["type"] == "node":
+            kind = _point_kind(tags)
+            lon, lat = other["lon"], other["lat"]
+            if (
+                kind
+                and west - margin <= lon <= east + margin
+                and south - margin <= lat <= north + margin
+            ):
+                for at in trail.locate_all(lon, lat, POINT_REACH_M[kind]):
+                    found.append((at, name, kind))
+        elif other["type"] == "way" and other["id"] not in own_ways:
+            for p in other.get("geometry", []):
+                if p and (p["lon"], p["lat"]) in vertices:
+                    at, _ = trail.locate(p["lon"], p["lat"])
+                    found.append((at, f"{name} junction", "junction"))
+
+    points, last_seen = [], {}
+    for at, name, kind in sorted(found):
+        # Also skips the rest of a stretch that two trails share
+        if name not in last_seen or at - last_seen[name] > SAME_POINT_M:
+            points.append(TrailPoint(name=name, kind=kind, distance_m=at))
+        last_seen[name] = at
+    return points
+
+
+def _known_way(ids: List[int], line: LineString, session: Session) -> Optional[Dict]:
+    """
+    The way to a trail in APPROACHES, as TrailApproach keeps it. None for other trails,
+    or if the trail that leads there isn't in the database or has changed.
+    """
+    known = next((APPROACHES[id] for id in ids if id in APPROACHES), None)
+    if not known:
+        return None
+    lead_id, trailhead = known
+    lead = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.osm_id.in_([lead_id, -lead_id]))
+    ).first()
+    if not lead:
+        return None
+    lead_line = TrailLine.of(lead.geometry)
+    set_out, away = lead_line.locate(*trailhead)
+    turn_off, gap = min(
+        (lead_line.locate(*end) for end in (line.coords[0], line.coords[-1])),
+        key=lambda found: found[1],
+    )
+    if max(away, gap) > APPROACH_REACH_M:
+        return None
+    way_there = list(lead_line.slice(*sorted((set_out, turn_off))).coords)
+    if set_out > turn_off:
+        way_there.reverse()
+    return {
+        "start": None,
+        "via": lead.name,
+        "length_m": round(abs(turn_off - set_out), 1),
+        "line": [list(point) for point in way_there],
+    }
+
+
+def import_trail(
+    element: Dict[str, Any], context: Optional[List[Dict]], session: Session
+) -> Optional[CanonicalRoute]:
+    """
+    Add an OSM way or relation as a trail, or update the trail it became before.
+    Without `context`, a known trail keeps the named places it had.
+    """
+    osm_id = element["id"]
+    tags = element.get("tags", {})
+    name = tags.get("name") or tags.get("ref") or f"Unnamed Trail {osm_id}"
+    line = osm_element_to_line(element)
+    if line is None:
+        return None
+    trail = TrailLine.of(line)
+    known = CanonicalRoute.osm_id == osm_id
+    if osm_id < 0:  # From named_trails, whose lowest way can change
+        if trail.length < MIN_TRAIL_M:
+            return None
+        ways = [member["ref"] for member in element["members"]]
+        known = CanonicalRoute.osm_id.in_([-way for way in ways]) | (
+            CanonicalRoute.osm_id.in_(ways) & (CanonicalRoute.name == name)
+        )
+    # Locked so that nobody adds a section to the old line meanwhile
+    route = session.exec(
+        select(CanonicalRoute)
+        .where(known)
+        .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not route:
+        route = added_before(name, line, session)
+        if route:
+            route.osm_id = osm_id
+    line = used_line(route, session) or line
+    trail = TrailLine.of(line)
+    approach = session.get(TrailApproach, route.id) if route else None
+    new_way = None
+    if not approach or approach.status == "pending":
+        ids = [osm_id, -osm_id, route.osm_id if route else None]
+        new_way = _known_way(ids, line, session)
+    way = approach.ways[0] if approach and approach.status == "joined" else new_way
+    if way:
+        whole = join_way(way["line"], line)
+        if whole is None:
+            logger.warning(f"Kept the old line of {name} ({osm_id}): its start moved.")
+            return route
+        missing_share = way["length_m"] / trail.length
+        line, trail = whole, TrailLine.of(whole)
+    if route and not move_sections(route, trail, MAX_SECTION_MOVE_M, session):
+        logger.warning(
+            f"Kept the old line of {route.name} ({osm_id}): "
+            "it has sections that the new one doesn't pass."
+        )
+        return route
+
+    route = route or CanonicalRoute(osm_id=osm_id, name=name, geometry=None)
+    aliases = _aliases(tags, name)
+    route.name = name
+    route.aliases = "\n".join(aliases) or None
+    route.geometry = from_shape(line, srid=4326)
+    route.length_m = trail.length
+    session.add(route)
+    session.flush()
+    if new_way:
+        approach = approach or TrailApproach(route_id=route.id, missing_share=0)
+        approach.status, approach.ways = "joined", [new_way]
+        approach.missing_share = missing_share
+        session.add(approach)
+
+    if context is not None:
+        session.exec(delete(TrailPoint).where(TrailPoint.route_id == route.id))
+        for point in find_points(element, line, [name, *aliases], context):
+            point.route_id = route.id
+            session.add(point)
+    return route
+
+
+def import_trails(
+    elements: List[Dict[str, Any]],
+    context: Optional[List[Dict]],
+    session: Session,
+    network: Optional[PathNetwork] = None,
+    official: Optional[tuple[List[Dict], str]] = None,
+) -> int:
+    """
+    With a `network`, also asks an admin about trails nobody can start on, and with
+    `official` trails and their bbox, about those that differ or are missing.
+    """
+    count, lines = 0, {}
+    # Those that need another trail's line come after it
+    for element in sorted(elements, key=lambda e: abs(e["id"]) in APPROACHES):
+        route = import_trail(element, context, session)
+        if route:
+            count += 1
+            line = osm_element_to_line(element)
+            lines[route.id] = (route.name, line)
+            if network and not used_line(route, session):
+                suggest_approach(route, line, network, session)
+        session.commit()
+    if official:
+        features, bbox = official
+        compare_official(features, lines, bbox, session)
+    # Hikes that matched nothing get checked against the new trails
+    session.exec(delete(SectionSuggestion))
+    session.commit()
+    logger.info(f"Successfully seeded/updated {count} routes from OSM.")
+    return count
+
+
+def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     """
     Seeds the canonical_routes table with data from OSM.
     Default bbox is roughly the San Francisco area.
     """
-    elements = fetch_hiking_routes(bbox)
-    count = 0
-
+    routes = fetch_hiking_routes(bbox)
+    paths = fetch_named_paths(bbox) if routes is not None else None
+    if routes is None or paths is None:
+        # With only one of them, trails would be missing or in there twice
+        raise OverpassError("OpenStreetMap didn't answer, so nothing was imported.")
+    elements = with_named_trails(routes, paths, bbox)
+    if not elements:
+        return 0
+    context = fetch_trail_context(bbox)
+    if context is None:
+        logger.warning("Couldn't fetch the named places along the trails.")
+    access = fetch_access(bbox)
+    if access is None:
+        logger.warning("Couldn't check where the trails can be reached.")
+    network = PathNetwork(routes + paths, access) if access is not None else None
+    features = fetch_official_trails(bbox)
+    if features is None:
+        logger.warning("Couldn't compare the trails with official ones.")
+    official = (features, bbox) if features else None
     with Session(engine) as session:
-        for el in elements:
-            osm_id = el["id"]
-            tags = el.get("tags", {})
-            name = tags.get("name") or tags.get("ref") or f"Unnamed Trail {osm_id}"
+        return import_trails(elements, context, session, network, official)
 
-            wkt = osm_element_to_wkt(el)
-            if not wkt:
-                continue
 
-            # Use upsert logic
-            statement = select(CanonicalRoute).where(CanonicalRoute.osm_id == osm_id)
-            existing = session.exec(statement).first()
-
-            if existing:
-                existing.name = name
-                existing.geometry = wkt
-            else:
-                route = CanonicalRoute(osm_id=osm_id, name=name, geometry=wkt)
-                session.add(route)
-
-            count += 1
-            if count % 50 == 0:
-                session.commit()
-
-        session.commit()
-
-    logger.info(f"Successfully seeded/updated {count} routes from OSM.")
-    return count
+def seed_sample_trails() -> int:
+    """Seeds a few Yosemite trails and sections from a file, without the network."""
+    data = json.loads(SAMPLE_FILE.read_text())
+    with Session(engine) as session:
+        count = import_trails(data["elements"], data["context"], session)
+        for sample in data["sections"]:
+            trail = session.exec(
+                select(CanonicalRoute).where(CanonicalRoute.osm_id == sample["osm_id"])
+            ).one()
+            get_or_create_section(
+                trail.id, sample["start_m"], sample["end_m"], None, session
+            )
+            session.commit()
+        return count

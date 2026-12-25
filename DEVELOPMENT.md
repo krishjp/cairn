@@ -25,6 +25,10 @@ docker compose up -d
 docker compose exec backend alembic upgrade head
 ```
 
+The database, the API and the ngrok dashboard listen on this machine only.
+- **A phone on the same Wi-Fi:** set `BACKEND_BIND=0.0.0.0` in `.env`, and set `EXPO_PUBLIC_API_URL` to `http://<this machine's address>:8000`. Anyone on that network can then reach the API.
+- **A public tunnel** (Strava webhooks, or a phone elsewhere): ngrok starts only when asked for, with `docker compose --profile tunnel up -d`. Stop it with `docker compose --profile tunnel rm -sf ngrok`.
+
 > [!TIP]
 > If you've just pulled changes that updated `backend/requirements.txt`, you should rebuild your backend image to install new dependencies:
 > ```bash
@@ -42,10 +46,24 @@ Cairn uses Alembic for database migrations, providing a workflow similar to Djan
     ```bash
     docker compose exec backend alembic upgrade head
     ```
-*   **Revert last migration**:
+*   **Revert last migration** (only on a database you can throw away):
     ```bash
     docker compose exec backend alembic downgrade -1
     ```
+
+> [!CAUTION]
+> Never downgrade a database with real data: downgrading drops columns and tables. Restore a backup instead.
+
+### Backups
+```bash
+scripts/backup.sh                                             # Saved in ~/cairn-backups
+scripts/restore.sh ~/cairn-backups/cairn_db-backup-<time>.dump  # Replaces the database
+```
+`backup.sh` needs the `db` service running. It reports success only after reading the whole dump back, keeps the newest 14 it made, and makes each file readable by you alone. The files hold people's email addresses and GPS tracks, and stay on this machine, so copy them somewhere else too.
+
+`restore.sh` asks you to type the database name, takes a safety backup (`*-prerestore-*`, never removed for you), loads the file into a new database and only then swaps it in. It stops the backend for the swap and starts it again. If the backup is from older code, run `docker compose exec backend alembic upgrade head` afterwards.
+
+For another database or folder, set `CAIRN_DB` or `CAIRN_BACKUP_DIR`.
 
 ### 4. Seed Trail Data
 Populate the database with trails from specific regions. This command automatically triggers automated enrichment (descriptions from Wikipedia and imagery from Wikimedia Commons):
@@ -53,10 +71,87 @@ Populate the database with trails from specific regions. This command automatica
 ```bash
 # Seed and enrich a park (e.g., yosemite)
 docker compose exec backend python -m app.seed_osm --park yosemite
+# Others: rainier, zion, olympic, rocky-mountain, grand-canyon, southern-california
 
 # Or seed a custom bounding box
 docker compose exec backend python -m app.seed_osm --bbox "lat_min,lon_min,lat_max,lon_max"
+
+# Or 13 Yosemite trails with named points and sections, without the network
+docker compose exec backend python -m app.seed_osm --sample
 ```
+
+To try the app with people in it, fill the database with demo data. This adds 76 trails and sections from 13 national and state parks and 24 made-up hikers who follow, rank and review them, without the network. It only runs with `ENVIRONMENT=development`:
+
+```bash
+docker compose exec backend python -m app.seed_demo
+```
+
+Trails with a photo show it from Wikimedia's servers, so that part needs a connection. `services/photos.py` finds photos for imported trails by matching Wikidata landmarks to the trail's line. About one in ten isn't a good header, so look through them after importing a park.
+
+It prints four hikers to [sign in](#signing-in) as. Running it again starts the made-up hikers over, and leaves other accounts alone.
+
+Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
+
+Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
+
+> [!IMPORTANT]
+> Trails seeded before sections were added have wrong shapes and lengths. After running the migration, seed the same areas again to repair them.
+
+Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, part of which the tests use. Anything that shows it to people needs that credit.
+
+An import also fetches the USGS's trails for the area, which are in the public domain, to [compare them](backend/app/services/official.py) with ours. USGS asks to be credited. Lines from it end up in the same table as OpenStreetMap's, so treat the whole table as under the ODbL when sharing it.
+
+### 5. Trail Sections
+A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
+
+*   A hike matches a trail only if it covers all of it, and a section only if it covers that section. A hike on part of a trail gets a suggested section instead, cached in `section_suggestions` until the next seeding.
+*   The tolerances are at the top of `services/sections.py`, and the overlap settings are in `core/config.py`.
+*   Loops: a section can't cross the point where the loop's line starts, so such a hike gets no suggestion.
+*   `GET /api/v1/routes/{id}/sections` also returns `line`, the trail simplified to at most 1,500 `[longitude, latitude, metres from the start]` points, which the map uses to choose a start and end.
+
+---
+
+## Production
+`docker-compose.prod.yml` runs the database, the backend, the website and, when asked, a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/). It has its own containers and data, so it can run beside the development setup. Only the tunnel lets visitors in: no port is open to the network.
+
+### Rehearse on your own machine
+```bash
+cp .env.production.example .env.production
+```
+In `.env.production`, switch to the second `COMPOSE_FILE` line, set `SITE_URL=http://localhost:8080`, and fill in `POSTGRES_PASSWORD` and `SECRET_KEY` with the commands shown there. Then:
+```bash
+docker compose --env-file .env.production up -d --build
+```
+The first build takes several minutes. The site is at http://localhost:8080, and every email it sends lands at http://localhost:8025. Everything else behaves as in production.
+
+A new database has no trails. Add some with either of:
+```bash
+docker compose --env-file .env.production exec backend python -m app.seed_osm --sample
+docker compose --env-file .env.production exec backend python -m app.seed_osm --park yosemite
+```
+`seed_demo` and the `wipe_` tools refuse to run in production.
+
+To stop it, use `docker compose --env-file .env.production down`. That keeps the data; adding `-v` deletes it.
+
+### On a server
+1. Keep the first `COMPOSE_FILE` line, set `SITE_URL` to the site's `https://` address, and fill in the `SMTP_*` values.
+2. In Cloudflare, create a tunnel, point its public hostname at `http://web:8080`, and put its token in `TUNNEL_TOKEN`.
+3. Start it with `docker compose --env-file .env.production --profile tunnel up -d --build`.
+
+Run the same command to update, after a backup. The database is brought up to date before the new backend starts. The site is briefly unavailable.
+
+Building the website is the heaviest step. On a server with little memory, build the images elsewhere, for the same kind of processor.
+
+### Backups
+The backup scripts work on production when told to:
+```bash
+CAIRN_ENV_FILE=.env.production scripts/backup.sh
+CAIRN_ENV_FILE=.env.production scripts/restore.sh ~/cairn-backups/cairn-backup-<time>.dump
+```
+Nothing runs them for you yet, and they save to the same machine. Schedule them with `cron` and copy the files elsewhere.
+
+### The phone app
+It needs the site's address when it is built: set `EXPO_PUBLIC_API_URL` to `SITE_URL`. The website doesn't, since it calls the address it was loaded from.
 
 ---
 
@@ -67,6 +162,7 @@ Reset all comparison history and personal scores for testing:
 ```bash
 docker compose exec backend python -m app.wipe_rankings
 ```
+`app.wipe_db` drops every table. These, and `manage_mock_data`, run only with `ENVIRONMENT=development` and ask for the database name first. Without a terminal, pass `--yes-really <name>`.
 
 ### Mock Data Management
 Populate your feed with test activities from Yosemite (Mist Trail, etc.):
@@ -78,6 +174,31 @@ docker compose exec backend python -m app.manage_mock_data --attach-user <USERNA
 docker compose exec backend python -m app.manage_mock_data --attach <YOUR_USER_ID>
 ```
 
+### Signing In
+People sign in with a link or a six-digit code sent by email. Without `SMTP_HOST` in `.env`, the email is written to the backend log instead:
+```bash
+docker compose logs backend | grep -A3 "sign-in code"
+```
+To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL.
+
+A code lasts 5 minutes and works only in the browser or app that asked for it. A link lasts 15. After 10 wrong codes in a day, an address can sign in only with the link. The limits are at the top of `services/email_login.py`.
+
+[Production](#production) differs in a few ways:
+- The backend refuses to start with a weak `SECRET_KEY`, `STRAVA_MOCK` or `exp://`.
+- Email sign-in is unavailable without the `SMTP_*` values.
+- Sign-in limits use the visitor's address from Cloudflare (`CLIENT_IP_HEADER`). With another proxy, change it, or everyone shares one limit.
+- `/docs` is served only in development.
+
+Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
+
+### Adding Hikes Without Strava
+Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file, or a hike from the phone recorder) or `strava`.
+
+### Mock Strava
+Set `STRAVA_MOCK=true` in `.env` to develop without a Strava account or API subscription. "Sign in with Strava" then signs you in as `mockhiker` (or connects it to your account, from Settings), and **Settings > Strava Sync** pulls hikes along the first few trails in your database (seed some first), plus one on part of the longest trail and one that matches no trail.
+
+Never turn this on in production: anyone could log in as the mock hiker.
+
 ### Mock Strava Webhooks
 Simulate the end-to-end ingestion flow (creation + matching) without real Strava API calls:
 ```bash
@@ -86,7 +207,7 @@ docker compose exec backend python -m app.mock_webhook --username <USERNAME> --r
 ```
 
 ### User Management
-Promote or demote users to admin status:
+Admins approve the routes hikers name, under **new routes** in the profile menu. Promote or demote users to admin status, then have them sign in again:
 ```bash
 # Promote a user to admin
 docker compose exec backend python -m app.manage_users --username <USERNAME> --admin
@@ -108,7 +229,22 @@ npm run web  # For browser access
 npx expo start  # Scan QR code with Expo Go on your phone
 ```
 
+### Trail map
+The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap](https://openfreemap.org). It needs no key or account, but has no uptime guarantee.
+
+*   On phones it needs its own build of the app. In Expo Go the step says the map can't be shown, and the list and typed miles still work.
+*   Without a connection the trail and its places are still drawn, without the background. Phones also leave out the names on the map; the list under it has them.
+*   Tiles must be credited to OpenMapTiles and OpenStreetMap. `TileCredit` does this.
+*   Keep `maplibre-gl` on version 5. Version 6 is only published as ES modules, which Metro's web bundles can't load.
+
+### Hike recorder
+The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:
+
+```bash
+cd frontend && npm test
+```
+
 ## API Documentation
-Once the stack is running, interactive documentation is available at:
+Once the stack is running with `ENVIRONMENT=development`, interactive documentation is available at:
 *   **Swagger UI:** http://localhost:8000/docs
-*   **Ngrok Dashboard:** http://localhost:4040
+*   **Ngrok Dashboard** (with the `tunnel` profile): http://localhost:4040

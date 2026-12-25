@@ -1,85 +1,94 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Dimensions, SafeAreaView, TextInput, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Pressable, Easing, Platform } from 'react-native';
+import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { CairnLogo } from '../components/CairnLogo';
-import { StravaLogo } from '../components/StravaLogo';
-import { PoweredByStrava } from '../components/PoweredByStrava';
+import { Ionicons } from '@expo/vector-icons';
+import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../components/Screen';
+import { apiRequest } from '../lib/api';
+import { LoadingBar } from '../components/LoadingBar';
+import { loadFirstFeed } from '../lib/firstFeed';
+import { LoadError } from '../components/LoadError';
+import { RecordingBanner } from '../components/RecordingBanner';
+import { Radius, Spacing } from '../constants/Layout';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HEADING_SCALE } from '../constants/Layout';
 
-const { height } = Dimensions.get('window');
+/** How long the intro stays at least, signed in or not, unless it is tapped. */
+const SPLASH_MS = 2500;
+/** With a bad signal it goes on without the next page's content, so that hikers can still record. */
+const MAX_SPLASH_MS = 8000;
 
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
-  const [mockName, setMockName] = useState('');
-  const { signIn, user, isLoading } = useAuth();
+  const [isSplashShown, setIsSplashShown] = useState(false);
+  const [hasSeenIntro, setHasSeenIntro] = useState(false);
+  const [isNextPageReady, setIsNextPageReady] = useState(false);
+  const { user, isLoading, api } = useAuth();
+  const insets = useSafeAreaInsets();
   const fadeAnim = useRef(new Animated.Value(1)).current;
-  const contentFadeAnim = useRef(new Animated.Value(0)).current;
+  const progress = useRef(new Animated.Value(0)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
   const [isTrendingLoading, setIsTrendingLoading] = useState(true);
+  const [hasTrendingError, setHasTrendingError] = useState(false);
 
-  const segments = require('expo-router').useSegments();
+  usePageTitle('The social trail network');
 
+  // Counted from when it is on screen, since a phone can take a while to get there
   useEffect(() => {
-    // Only redirect if we are on the landing page (segments empty)
-    if (!isLoading && user && segments.length === 0) {
-      router.replace('/(app)/dashboard');
-    }
-  }, [user, isLoading, segments]);
+    if (!isSplashShown) return;
+    // Nearly there when the intro is over, and then waits for the rest
+    Animated.timing(progress, { toValue: 0.9, duration: SPLASH_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    const seen = setTimeout(() => setHasSeenIntro(true), SPLASH_MS);
+    const tooLong = setTimeout(() => setIsNextPageReady(true), MAX_SPLASH_MS);
+    return () => {
+      clearTimeout(seen);
+      clearTimeout(tooLong);
+    };
+  }, [isSplashShown]);
 
+  // Loads the page after the intro meanwhile. If that fails, the page says so itself.
   useEffect(() => {
-    // Splash sequence
-    const timer = setTimeout(() => {
-      // Fade out splash
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 1000,
-        useNativeDriver: true,
-      }).start(() => {
-        setShowSplash(false);
-        // Fade in content
-        Animated.timing(contentFadeAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }).start();
-      });
-    }, 2500); // Show splash for 2.5s
+    // Signing in later, on the page above this one, loads its own
+    if (isLoading || (user && !showSplash)) return;
+    const loading = user ? loadFirstFeed(user.id, api).catch(() => {}) : fetchTrending();
+    loading.finally(() => setIsNextPageReady(true));
+    // The session can turn out to have expired meanwhile
+  }, [isLoading, user?.id]);
 
-    return () => clearTimeout(timer);
-  }, []);
-
+  const isDone = hasSeenIntro && isNextPageReady && !isLoading;
   useEffect(() => {
-    fetchTrending();
-  }, []);
+    if (!isDone) return;
+    Animated.sequence([
+      Animated.timing(progress, { toValue: 1, duration: 200, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+    ]).start(() => setShowSplash(false));
+  }, [isDone]);
 
   const fetchTrending = async () => {
+    setIsTrendingLoading(true);
+    setHasTrendingError(false);
     try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/v1/ranking/trending?limit=3`,
-        { headers: { 'ngrok-skip-browser-warning': 'true' } }
-      );
-      const data = await response.json();
-      if (Array.isArray(data)) {
-        setTrendingRoutes(data);
-      }
+      setTrendingRoutes(await apiRequest('/ranking/trending', { query: { limit: 3 } }));
     } catch (err) {
       console.error("Failed to fetch trending:", err);
+      setHasTrendingError(true);
     } finally {
       setIsTrendingLoading(false);
     }
   };
 
-
   if (showSplash) {
     return (
-      <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]}>
-        <View style={styles.splashContent}>
+      <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]} onLayout={() => setIsSplashShown(true)}>
+        <Pressable style={styles.splashContent} onPress={() => setHasSeenIntro(true)} accessibilityLabel="Skip intro">
           <CairnLogo size={120} color={Colors.primary} />
 
           <View style={styles.definitionContainer}>
             <View style={styles.wordRow}>
-              <Text style={styles.word}>cairn</Text>
+              <Text style={styles.word} maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
               <Text style={styles.phonetic}>/keərn/</Text>
             </View>
             <Text style={styles.partOfSpeech}>noun</Text>
@@ -87,19 +96,26 @@ export default function Home() {
               a mound of rough stones built as a memorial or landmark, typically on a hilltop or skyline.
             </Text>
           </View>
-        </View>
+          <LoadingBar progress={progress} style={styles.splashBar} />
+        </Pressable>
       </Animated.View>
     );
   }
 
+  if (user) {
+    return <Redirect href="/dashboard" />;
+  }
+
   return (
-    <Animated.View style={[styles.container, { opacity: contentFadeAnim }]}>
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+    // No fade-in: on a slow phone it can finish before this is on screen, which then stays invisible
+    <View style={styles.container}>
+      <Screen edges={SCROLL_EDGES}>
+        <RecordingBanner />
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>
             <CairnLogo size={32} color={Colors.primary} />
-            <TouchableOpacity onPress={() => router.push('/auth/strava')}>
+            <TouchableOpacity onPress={() => router.push('/auth/email')} style={styles.textButton} accessibilityRole="button">
               <Text style={styles.loginText}>Sign In</Text>
             </TouchableOpacity>
           </View>
@@ -107,7 +123,7 @@ export default function Home() {
           {/* Hero Section - Dictionary Style */}
           <View style={styles.heroSection}>
             <View style={styles.heroWordRow}>
-              <Text style={styles.heroWord}>cairn</Text>
+              <Text style={styles.heroWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
             </View>
             <Text style={styles.heroPart}>noun • <Text style={styles.heroSubheading}>The social trail network.</Text></Text>
             <Text style={styles.heroDefinition}>
@@ -118,12 +134,19 @@ export default function Home() {
           {/* Primary CTA */}
           <View style={styles.actionContainer}>
             <TouchableOpacity
-              style={styles.stravaButton}
-              onPress={() => router.push('/auth/strava')}
+              style={styles.beginButton}
+              onPress={() => router.push('/auth/email')}
+              accessibilityRole="button"
             >
-              <StravaLogo size={20} color={Colors.text} />
-              <Text style={styles.stravaButtonText}>Begin with Strava</Text>
+              <Ionicons name="mail-outline" size={20} color={Colors.text} />
+              <Text style={styles.beginButtonText}>Begin with email</Text>
             </TouchableOpacity>
+            {/* Needs no account and no signal, so it must be reachable while sign-in can't finish */}
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity onPress={() => router.push('/record')} style={styles.textButton} accessibilityRole="button">
+                <Text style={styles.loginText}>Record a hike</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={styles.divider} />
@@ -131,13 +154,15 @@ export default function Home() {
           {/* Preview Section */}
           <View style={styles.previewSection}>
             <View style={styles.previewHeader}>
-              <Text style={styles.previewTitle}>trending</Text>
+              <Text style={styles.previewTitle} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>trending</Text>
               <Text style={styles.previewSub}>noun • <Text style={styles.subheading}>Global Peaks</Text></Text>
             </View>
 
             <View style={styles.previewList}>
               {isTrendingLoading ? (
-                <ActivityIndicator size="small" color={Colors.primary} />
+                <LoadingBar />
+              ) : hasTrendingError ? (
+                <LoadError message="Couldn't load trending trails. Check your connection." onRetry={fetchTrending} />
               ) : trendingRoutes.length > 0 ? (
                 trendingRoutes.map((route, index) => (
                   <PreviewItem 
@@ -153,13 +178,9 @@ export default function Home() {
             </View>
 
           </View>
-
-          <View style={styles.footer}>
-            <PoweredByStrava />
-          </View>
         </ScrollView>
-      </SafeAreaView>
-    </Animated.View>
+      </Screen>
+    </View>
   );
 }
 
@@ -168,9 +189,7 @@ function PreviewItem({ rank, name, rating }: { rank: number; name: string; ratin
     <View style={styles.previewItem}>
       <View style={styles.previewItemInfo}>
         <Text style={styles.rankText}>{rank}.</Text>
-        <View>
-          <Text style={styles.trailName}>{name}</Text>
-        </View>
+        <Text style={styles.trailName} numberOfLines={3}>{name}</Text>
       </View>
       <View style={styles.ratingBadge}>
         <Text style={styles.ratingText}>{rating.toFixed(2)} rating</Text>
@@ -184,9 +203,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  safeArea: {
-    flex: 1,
-  },
   splashContainer: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -194,12 +210,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   splashContent: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     width: '80%',
+    maxWidth: MAX_CONTENT_WIDTH / 2,
   },
   definitionContainer: {
     marginTop: 40,
     width: '100%',
+  },
+  splashBar: {
+    marginTop: 48,
   },
   wordRow: {
     flexDirection: 'row',
@@ -232,11 +254,15 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     letterSpacing: 0.2,
   },
+  textButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   navBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     paddingVertical: 12,
   },
   loginText: {
@@ -248,7 +274,7 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   heroSection: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     paddingTop: 40,
     paddingBottom: 30,
   },
@@ -282,22 +308,22 @@ const styles = StyleSheet.create({
     fontWeight: '300',
   },
   actionContainer: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
     marginTop: 20,
     marginBottom: 40,
   },
-  stravaButton: {
+  beginButton: {
     backgroundColor: Colors.surface,
     flexDirection: 'row',
     height: 64,
-    borderRadius: 0,
+    borderRadius: Radius.control,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
     gap: 12,
   },
-  stravaButtonText: {
+  beginButtonText: {
     color: Colors.text,
     fontSize: 18,
     fontWeight: '700',
@@ -305,11 +331,11 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: Colors.border,
-    marginHorizontal: 24,
+    marginHorizontal: Spacing.screen,
     marginBottom: 40,
   },
   previewSection: {
-    paddingHorizontal: 24,
+    paddingHorizontal: Spacing.screen,
   },
   previewHeader: {
     marginBottom: 24,
@@ -332,19 +358,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   previewList: {
-    gap: 16,
+    gap: Spacing.gap,
   },
   previewItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     backgroundColor: Colors.surface,
-    padding: 20,
-    borderRadius: 0,
+    padding: Spacing.card,
+    borderRadius: Radius.card,
     borderWidth: 1,
     borderColor: Colors.border,
   },
   previewItemInfo: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -355,6 +383,7 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   trailName: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '300',
     color: Colors.text,
@@ -363,7 +392,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(67, 160, 71, 0.1)',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 0,
+    borderRadius: Radius.control,
     borderWidth: 1,
     borderColor: 'rgba(67, 160, 71, 0.2)',
   },
@@ -378,9 +407,5 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 20,
     fontStyle: 'italic',
-  },
-  footer: {
-    marginTop: 60,
-    paddingBottom: 40,
   },
 });

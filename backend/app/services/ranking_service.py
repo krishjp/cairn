@@ -1,9 +1,202 @@
 import math
+import uuid
 from typing import Tuple
+
+from sqlalchemy import case, delete, exists, or_
+from sqlalchemy.orm import aliased
+from sqlmodel import Session, func, select
+
 from app.core.config import settings
+from app.models.models import Activity, Comparison, Follow, User, UserRouteRating
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
+
+
+# With fewer ratings than this, a private score could be read off the average
+PRIVATE_RATINGS_MIN = 3
+
+
+# Trails with fewer ratings than this come after the others in public lists, so one
+# person's favourite can't top them
+PUBLIC_LIST_MIN = 3
+
+# How far past a neighbour a hike moves when a choice puts it on the other side
+STEP = 0.05
+
+
+def is_live():
+    """
+    Where clause: a rating counts and shows only while its hiker has a hike on that
+    trail that isn't hidden.
+    """
+    return exists().where(
+        Activity.user_id == UserRouteRating.user_id,
+        Activity.canonical_route_id == UserRouteRating.canonical_route_id,
+        Activity.is_ignored.is_(False),
+    )
+
+
+def visible_to(viewer_id: uuid.UUID):
+    """
+    Where clause: ratings this person may see. Anyone may see a public one. A private
+    one is for friends: followers the hiker approved, or whom they follow back.
+    Following a public account needs no approval, so it isn't enough by itself.
+    """
+    following, back, hiker = aliased(Follow), aliased(Follow), aliased(User)
+    follows_back = exists().where(
+        back.follower_id == following.followed_id,
+        back.followed_id == viewer_id,
+        back.status == "accepted",
+    )
+    friends = (
+        select(following.followed_id)
+        .join(hiker, hiker.id == following.followed_id)
+        .where(
+            following.follower_id == viewer_id,
+            following.status == "accepted",
+            or_(hiker.is_private, follows_back),
+        )
+    )
+    return or_(
+        UserRouteRating.is_private.is_(False),
+        UserRouteRating.user_id == viewer_id,
+        UserRouteRating.user_id.in_(friends),
+    )
+
+
+def public_ratings_query():
+    """
+    The public average and number of ratings of each route. Private ratings count once
+    a route has enough of them to hide in; a route left with none has a null score.
+    """
+    total = func.count()
+    public = func.count().filter(UserRouteRating.is_private.is_(False))
+    everyone = total >= PRIVATE_RATINGS_MIN
+    return (
+        select(
+            UserRouteRating.canonical_route_id.label("route_id"),
+            case(
+                (everyone, func.avg(UserRouteRating.rating_score)),
+                else_=func.avg(UserRouteRating.rating_score).filter(
+                    UserRouteRating.is_private.is_(False)
+                ),
+            ).label("score"),
+            case((everyone, total), else_=public).label("count"),
+        )
+        .where(is_live())
+        .group_by(UserRouteRating.canonical_route_id)
+    )
+
+
+def public_ratings(route_ids: list[int], session: Session) -> dict:
+    """(score, number of ratings) by route id, for routes with a public score."""
+    stmt = public_ratings_query().where(
+        UserRouteRating.canonical_route_id.in_(route_ids)
+    )
+    return {
+        route_id: (score, count)
+        for route_id, score, count in session.exec(stmt).all()
+        if count
+    }
+
+
+def hikes_until_scores(user: User, session: Session) -> int:
+    """How many more hikes someone must rank before they see scores."""
+    ranked = session.exec(
+        select(func.count()).where(UserRouteRating.user_id == user.id, is_live())
+    ).one()
+    return max(settings.RANKING_CALIBRATION_THRESHOLD - ranked, 0)
+
+
+def can_see_scores(user: User, session: Session) -> bool:
+    """Scores stay hidden until someone has ranked enough hikes of their own."""
+    return hikes_until_scores(user, session) == 0
+
+
+def lock_user(user: User, session: Session) -> None:
+    """Makes identical requests sent at once take turns, until the next commit."""
+    session.exec(select(User.id).where(User.id == user.id).with_for_update()).one()
+
+
+class Choices:
+    """
+    A hiker's scores and past choices. Every choice holds: a hike scores above those it
+    was chosen over and below those chosen over it.
+    """
+
+    def __init__(self, user: User, session: Session):
+        self.ratings = {
+            r.canonical_route_id: r
+            for r in session.exec(
+                select(UserRouteRating).where(UserRouteRating.user_id == user.id)
+            )
+        }
+        self.pairs = {
+            (c.winner_route_id, c.loser_route_id)
+            for c in session.exec(
+                select(Comparison).where(Comparison.user_id == user.id)
+            )
+        }
+
+    def limits(self, route_id: int) -> Tuple[float, float]:
+        """The scores a hike must stay between, given the choices made about it."""
+        beaten = [lost for won, lost in self.pairs if won == route_id]
+        better = [won for won, lost in self.pairs if lost == route_id]
+        score = {id: r.rating_mu for id, r in self.ratings.items()}
+        return (
+            max((score[id] for id in beaten if id in score), default=0.0),
+            min((score[id] for id in better if id in score), default=10.0),
+        )
+
+    def move(self, route_id: int, mu: float) -> None:
+        """Gives a hike a new score, or the nearest one its choices allow."""
+        low, high = self.limits(route_id)
+        rating = self.ratings[route_id]
+        if low >= high:  # Choices from before they had to hold, or that go in a circle
+            return
+        if mu <= low:
+            mu = low + min(STEP, (high - low) / 2)
+        elif mu >= high:
+            mu = high - min(STEP, (high - low) / 2)
+        rating.rating_mu = rating.rating_score = mu
+
+    def choose(self, winner_id: int, loser_id: int) -> None:
+        """Updates both scores for a new choice, which overrides the opposite one."""
+        winner, loser = self.ratings[winner_id], self.ratings[loser_id]
+        (winner_mu, winner.rating_sigma), (loser_mu, loser.rating_sigma) = (
+            update_rating(
+                winner.rating_mu,
+                winner.rating_sigma,
+                loser.rating_mu,
+                loser.rating_sigma,
+            )
+        )
+        self.pairs.discard((loser_id, winner_id))
+        # Each within its older choices first, then the winner above the loser
+        self.move(loser_id, loser_mu)
+        self.move(winner_id, winner_mu)
+        self.pairs.add((winner_id, loser_id))
+        if winner.rating_mu > loser.rating_mu:
+            return
+        ceiling = self.limits(winner_id)[1]
+        if ceiling > loser.rating_mu:
+            self.move(winner_id, winner.rating_mu)
+        else:
+            self.move(loser_id, loser.rating_mu)
+
+
+def forget_choices(user: User, route_id: int, session: Session) -> None:
+    """Drops the choices about a hike the hiker now feels differently about."""
+    session.exec(
+        delete(Comparison).where(
+            Comparison.user_id == user.id,
+            or_(
+                Comparison.winner_route_id == route_id,
+                Comparison.loser_route_id == route_id,
+            ),
+        )
+    )
 
 
 def calculate_v_w(difference: float, draw_margin: float):
@@ -82,23 +275,9 @@ def calculate_match_quality(
     return quality
 
 
-def assign_bucket_label(index: int, total_ranked: int) -> str:
-    """
-    Assigns a bucket label based on percentile rank.
-    25% Peak, 50% Another Hike, 25% A Hill.
-    """
-    if total_ranked == 0:
-        return "A Hill"
-
-    peak_threshold = int(total_ranked * settings.RANKING_PERCENTILE_PEAK)
-    hike_threshold = int(
-        total_ranked
-        * (settings.RANKING_PERCENTILE_PEAK + settings.RANKING_PERCENTILE_HIKE)
-    )
-
-    if index < peak_threshold:
+def assign_bucket_label(score: float) -> str:
+    """The bucket a score falls in, with the ranges the bucket screen shows."""
+    score = round(score, 2)  # As shown to the hiker
+    if score >= 7:
         return "Peak"
-    elif index < hike_threshold:
-        return "Another Hike"
-    else:
-        return "A Hill"
+    return "Another Hike" if score >= 4 else "A Hill"

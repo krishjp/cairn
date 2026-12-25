@@ -1,0 +1,311 @@
+"""
+Finds imported trails that start partway along another one, and the ways to get there.
+
+OpenStreetMap names only the last part of some hikes: "Angels Landing Trail" begins two
+miles up another trail. Others are real side trails, which looks the same on a map. So
+an admin decides, and picks where people set out, since the nearest road isn't always it.
+"""
+
+import heapq
+import logging
+from collections import defaultdict
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import shapely
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString, Point
+from sqlmodel import Session, func, select
+
+from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
+from app.services.sections import move_sections, trail_length
+from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
+
+logger = logging.getLogger(__name__)
+
+# People can start at a road, parking or bus stop this close to a path
+ACCESS_REACH_M = 75.0
+# Shorter ways there don't change the hike. Nobody means a longer one.
+MIN_WAY_M = 300.0
+MAX_WAY_M = 16_000.0
+# Places to start this close together are one
+SAME_START_M = 400.0
+MAX_STARTS = 6
+# Roads can meet paths many times, and other places are worth showing too
+MAX_ON_ONE_ROAD = 2
+# A way there that adds less than this much of the trail's length isn't worth asking about
+MIN_MISSING_SHARE = 0.25
+# A place is called after a trailhead, parking or stop this near
+NAME_REACH_M = 250.0
+# A trail's end may have moved this far since its way there was saved
+MAX_MOVE_M = 100.0
+# A trail's sections must be this close to its new line
+MAX_SECTION_MOVE_M = 250.0
+MAX_LINE_POINTS = 500
+
+
+class ApproachError(ValueError):
+    """The message is shown to the admin."""
+
+    def __init__(self, message: str, status: int = 409):
+        super().__init__(message)
+        self.status = status
+
+
+def join_way(way_there: list, line: LineString) -> Optional[LineString]:
+    """The way there and then the trail, or None if they don't meet any more."""
+    rest = [tuple(point[:2]) for point in line.coords]
+    way_there = [tuple(point) for point in way_there]
+    gaps = [geodesic_length([way_there[-1], end]) for end in (rest[0], rest[-1])]
+    if min(gaps) > MAX_MOVE_M:
+        return None
+    if gaps[1] < gaps[0]:
+        rest.reverse()
+    return LineString([*way_there[:-1], *rest])
+
+
+class PathNetwork:
+    """The paths of an area, and where they can be reached without hiking."""
+
+    def __init__(self, paths: List[Dict[str, Any]], access: List[Dict[str, Any]]):
+        """
+        `paths` are OSM ways and relations with their geometry. `access` is what
+        osm.fetch_access returns.
+        """
+        self.links: dict[tuple, dict[tuple, tuple[float, str]]] = defaultdict(dict)
+        for element in paths:
+            name = element.get("tags", {}).get("name", "")
+            for way in element.get("members", [element]):
+                points = way.get("geometry") or []
+                for a, b in zip(points, points[1:]):
+                    if a and b:
+                        self._link((a["lon"], a["lat"]), (b["lon"], b["lat"]), name)
+
+        self.roads: dict[tuple, str] = {}
+        self.named, stops = [], []
+        road_at = {
+            node: element["tags"]["name"]
+            for element in access
+            if element["type"] == "way"
+            and "nodes" in element
+            and "center" not in element
+            for node in element["nodes"]
+        }
+        for element in access:
+            if element["type"] == "way" and "center" not in element:
+                continue
+            tags, at = element.get("tags", {}), element.get("center", element)
+            place = (at["lon"], at["lat"])
+            kind = tags.get("highway") or tags.get("amenity")
+            if tags.get("name"):
+                rank = {"trailhead": 0, "parking": 1}.get(kind, 2)
+                self.named.append((rank, tags["name"].strip(), place))
+            if element["id"] in road_at:
+                self.roads[place] = road_at[element["id"]]
+            # A trailhead can be where one trail leaves another, far from any road
+            if kind != "trailhead":
+                stops.append(place)
+
+        self.entrances = set()
+        points = list(self.links)
+        if points and stops:
+            tree = shapely.STRtree([Point(p) for p in points])
+            for stop in stops:
+                nearest = points[int(tree.nearest(Point(stop)))]
+                if geodesic_length([stop, nearest]) <= ACCESS_REACH_M:
+                    self.entrances.add(nearest)
+        self._entrance_tree = shapely.STRtree([Point(p) for p in self.entrances])
+
+    def _link(self, a: tuple, b: tuple, name: str) -> None:
+        if a != b:
+            length = geodesic_length([a, b])
+            self.links[a].setdefault(b, (length, name))
+            self.links[b].setdefault(a, (length, name))
+
+    def can_start_on(self, line: LineString) -> bool:
+        """Whether people can get onto a trail itself without hiking there."""
+        reach = ACCESS_REACH_M / METERS_PER_DEGREE
+        near = self._entrance_tree.query(line, "dwithin", reach)
+        return len(near) > 0
+
+    def ways_to(self, line: LineString) -> list[dict]:
+        """
+        The shortest way to a trail's nearer end from each place people can start,
+        nearest first. Each ends where the trail does.
+        """
+        coords = [tuple(point[:2]) for point in line.coords]
+        ends = {coords[0], coords[-1]}
+        its_own = set(coords) - ends
+        length = {end: 0.0 for end in ends}
+        came_from: dict[tuple, tuple] = {}
+        queue = [(0.0, end) for end in sorted(ends)]
+        done, found = set(), []
+        times_on = defaultdict(int)
+        while queue and len(found) < MAX_STARTS:
+            so_far, point = heapq.heappop(queue)
+            if point in done:
+                continue
+            done.add(point)
+            if point in self.entrances and all(
+                geodesic_length([point, way["line"][0]]) > SAME_START_M for way in found
+            ):
+                way = self._way_from(point, so_far, came_from)
+                times_on[way["start"]] += 1
+                if times_on[way["start"]] <= MAX_ON_ONE_ROAD:
+                    found.append(way)
+            for other, (step, _) in self.links[point].items():
+                further = so_far + step
+                if other in its_own or further > MAX_WAY_M:
+                    continue
+                if further < length.get(other, float("inf")):
+                    length[other] = further
+                    came_from[other] = point
+                    heapq.heappush(queue, (further, other))
+        return found
+
+    def _way_from(self, start: tuple, length_m: float, came_from: dict) -> dict:
+        line, along = [start], defaultdict(float)
+        while line[-1] in came_from:
+            here, there = line[-1], came_from[line[-1]]
+            step, name = self.links[here][there]
+            along[name] += step
+            line.append(there)
+        along.pop("", None)
+        via = max(along, key=along.get) if along else None
+        return {
+            "start": self._name_of(start) or self.roads.get(start) or "Unnamed road",
+            "via": via,
+            "length_m": round(length_m, 1),
+            "line": [list(point) for point in line],
+        }
+
+    def _name_of(self, place: tuple) -> Optional[str]:
+        near = [
+            (rank, geodesic_length([place, other]), name)
+            for rank, name, other in self.named
+            if abs(place[1] - other[1]) < 0.005 and abs(place[0] - other[0]) < 0.01
+        ]
+        near = [found for found in near if found[1] <= NAME_REACH_M]
+        return min(near)[2] if near else None
+
+
+def suggest_approach(
+    route: CanonicalRoute, line: LineString, network: PathNetwork, session: Session
+) -> None:
+    """
+    Asks an admin about a trail nobody can start on, unless one has decided already.
+    `line` is the trail as it is in OSM.
+    """
+    known = session.get(TrailApproach, route.id)
+    if known and known.status != "pending":
+        return
+    ways = []
+    # A loop starts wherever it is reached, so it has no end to add the way to
+    if line.coords[0] != line.coords[-1] and not network.can_start_on(line):
+        ways = network.ways_to(line)
+    missing = ways[0]["length_m"] if ways else 0.0
+    share = missing / TrailLine.of(line).length
+    if missing >= MIN_WAY_M and share >= MIN_MISSING_SHARE:
+        known = known or TrailApproach(route_id=route.id, missing_share=share)
+        known.ways, known.missing_share = ways, share
+        session.add(known)
+    elif known:
+        session.delete(known)
+
+
+def waiting_approaches(limit: int, session: Session) -> dict:
+    """Trails that wait for an answer, most incomplete first, and how many there are."""
+    waiting = TrailApproach.status == "pending"
+    found = session.exec(
+        select(TrailApproach, CanonicalRoute)
+        .join(CanonicalRoute, CanonicalRoute.id == TrailApproach.route_id)
+        .where(waiting)
+        .order_by(TrailApproach.missing_share.desc(), TrailApproach.route_id)
+        .limit(limit)
+    ).all()
+    items = []
+    for approach, route in found:
+        line = to_shape(route.geometry)
+        starts = []
+        for way in approach.ways:
+            whole = join_way(way["line"], line)
+            if whole is None:
+                continue
+            trail = TrailLine.of(whole)
+            starts.append(
+                {
+                    "at": way["line"][0],
+                    "name": way["start"],
+                    "via": way["via"],
+                    "way_m": way["length_m"],
+                    "length_m": trail.length,
+                    "line": trail.simplified(MAX_LINE_POINTS),
+                }
+            )
+        items.append(
+            {
+                "route_id": route.id,
+                "name": route.name,
+                "length_m": trail_length(route),
+                "line": TrailLine.of(line).simplified(MAX_LINE_POINTS),
+                "starts": starts,
+            }
+        )
+    total = session.exec(select(func.count(TrailApproach.route_id)).where(waiting))
+    return {"total": total.one(), "items": items}
+
+
+def _lock_pending(route_id: int, session: Session) -> TrailApproach:
+    approach = session.exec(
+        select(TrailApproach)
+        .where(TrailApproach.route_id == route_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not approach:
+        raise ApproachError("This trail isn't waiting for an answer.", 404)
+    if approach.status != "pending":
+        raise ApproachError("This trail was already answered.")
+    return approach
+
+
+def keep_as_is(route_id: int, session: Session) -> None:
+    """The trail is a side trail. Later imports don't ask again."""
+    approach = _lock_pending(route_id, session)
+    approach.status, approach.ways = "kept", []
+    approach.decided_at = datetime.utcnow()
+    session.commit()
+
+
+def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
+    """
+    Makes the trail start at one of the suggested places, and returns its new length.
+    Its hikes and ratings stay, and later imports add the same way there.
+    """
+    approach = _lock_pending(route_id, session)
+    way = next((way for way in approach.ways if tuple(way["line"][0]) == at), None)
+    if not way:  # Imported again since the admin's page was loaded
+        raise ApproachError("The places to start have changed. Please pick again.")
+    route = session.exec(
+        select(CanonicalRoute)
+        .where(CanonicalRoute.id == route_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    line = join_way(way["line"], to_shape(route.geometry))
+    if line is None:
+        raise ApproachError("The trail has moved. Please import it again.")
+    old, new = TrailLine.of(route.geometry), TrailLine.of(line)
+    if not move_sections(route, new, MAX_SECTION_MOVE_M, session):
+        raise ApproachError("This trail has sections that the new line doesn't pass.")
+    is_turned = not old.points[-1].tolist() == new.points[-1].tolist()
+    points = select(TrailPoint).where(TrailPoint.route_id == route_id)
+    for point in session.exec(points).all():
+        along = old.length - point.distance_m if is_turned else point.distance_m
+        point.distance_m = new.length - old.length + along
+    route.geometry = from_shape(line, srid=4326)
+    route.length_m = new.length
+    approach.status, approach.ways = "joined", [way]
+    approach.decided_at = datetime.utcnow()
+    session.commit()
+    return new.length

@@ -1,5 +1,21 @@
-from fastapi import APIRouter, BackgroundTasks, Depends
+import uuid
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlmodel import Session
+
+from app.api.v1.endpoints.activities import RouteName
+from app.core.db import get_session
+from app.services.approaches import (
+    ApproachError,
+    keep_as_is,
+    start_at,
+    waiting_approaches,
+)
+from app.services.official import skip_official, use_official, waiting_official
 from app.services.osm import seed_canonical_routes
+from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
 from app.models.models import User
 from app.enrich_routes import enrich
@@ -25,3 +41,129 @@ async def seed_osm(
     """
     background_tasks.add_task(seed_and_enrich, bbox)
     return {"message": "OSM seeding and enrichment started in the background."}
+
+
+class Declined(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.get("/proposals")
+def get_proposals(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Routes named by hikers that wait for approval, and how many there are."""
+    return waiting_proposals(limit, session)
+
+
+@router.post("/proposals/{activity_id}/approve")
+def approve_proposal(
+    activity_id: uuid.UUID,
+    route: RouteName,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Publish a route under this name, which the admin may have changed."""
+    try:
+        return {"route_id": approve(activity_id, route.name, current_admin, session)}
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/proposals/{activity_id}/decline")
+def decline_proposal(
+    activity_id: uuid.UUID,
+    reason: Declined,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Turn a route down, with a note the hiker can read."""
+    note = (reason.note or "").strip() or None
+    try:
+        decline(activity_id, note, current_admin, session)
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+class StartingPlace(BaseModel):
+    """One of the places sent with the trail, as [longitude, latitude]."""
+
+    at: tuple[float, float]
+
+
+@router.get("/approaches")
+def get_approaches(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Imported trails that start partway along another, and how many there are."""
+    return waiting_approaches(limit, session)
+
+
+@router.post("/approaches/{route_id}/start")
+def choose_start(
+    route_id: int,
+    place: StartingPlace,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Make the trail start here, adding the way to where it started before."""
+    try:
+        return {"length_m": start_at(route_id, place.at, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/approaches/{route_id}/keep")
+def keep_trail(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Leave the trail as it is, and don't ask again."""
+    try:
+        keep_as_is(route_id, session)
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+@router.get("/official")
+def get_official(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Official trails that differ from ours or that we don't have."""
+    return waiting_official(limit, session)
+
+
+@router.post("/official/{trail_id}/use")
+def take_official(
+    trail_id: int,
+    new: Optional[RouteName] = None,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Use the official line for our trail, or add the trail, under a name if sent."""
+    try:
+        return {"route_id": use_official(trail_id, new and new.name, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/official/{trail_id}/skip")
+def leave_official(
+    trail_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Keep our line, or leave the trail out, and don't ask again."""
+    try:
+        skip_official(trail_id, session)
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}

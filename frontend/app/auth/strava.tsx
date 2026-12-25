@@ -1,93 +1,111 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, ActivityIndicator, Alert } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Colors } from '../../constants/Colors';
-import { useAuth } from '../../context/AuthContext';
+import { toSessionUser, useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../lib/api';
+import { goBack } from '../../lib/navigation';
+import { Spacing } from '../../constants/Layout';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { LoadingBar } from '../../components/LoadingBar';
 
-WebBrowser.maybeCompleteAuthSession();
+// Browsers often block pop-ups, so on the web the whole page goes to Strava and
+// comes back here. The one-time code proves this tab started the login, so a link
+// carrying someone else's token is ignored.
+const LOGIN_CODE_KEY = 'cairn.strava-login';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
+function startWebLogin(isLinking: boolean): string {
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  sessionStorage.setItem(LOGIN_CODE_KEY, code);
+  return `${window.location.origin}/auth/strava?${isLinking ? 'mode=link&' : ''}login=${code}`;
+}
+
+/** The params Strava login came back with, or null if this tab isn't finishing one. */
+function takeWebLoginResult(): URLSearchParams | null {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('status')) return null;
+
+  const code = sessionStorage.getItem(LOGIN_CODE_KEY);
+  sessionStorage.removeItem(LOGIN_CODE_KEY);
+  // Keep the token out of the address bar and history.
+  window.history.replaceState(window.history.state, '', window.location.pathname);
+  if (!code || params.get('login') !== code) throw new Error('This login link has expired. Please try again.');
+  return params;
+}
 
 export default function StravaAuth() {
-  const { signIn } = useAuth();
-  const [loading, setLoading] = useState(true);
+  const { signIn, api, token: sessionToken, isLoading } = useAuth();
+  // Settings opens this screen with mode=link, to connect Strava to the signed-in account
+  const isLinking = useLocalSearchParams<{ mode?: string }>().mode === 'link';
   const [error, setError] = useState<string | null>(null);
+  usePageTitle('Connect Strava');
+
+  const started = useRef(false);
 
   useEffect(() => {
-    startAuth();
-  }, []);
+    if (isLoading || started.current) return;
+    started.current = true;
+    if (isLinking && !sessionToken) router.replace('/');
+    else startAuth();
+  }, [isLoading]);
+
+  const finishLogin = async (params: URLSearchParams) => {
+    const token = params.get('token');
+    if (params.get('status') !== 'success' || !token) throw new Error('Authentication failed');
+
+    // Fetch the actual profile securely using the token
+    signIn(toSessionUser(await apiRequest('/users/me', { token }), token));
+    router.replace('/dashboard');
+  };
+
+  const finishLink = async (params: URLSearchParams) => {
+    if (params.get('status') !== 'link') throw new Error("Strava didn't confirm the connection");
+    const profile = await api('/strava/link/finish', {
+      method: 'POST',
+      body: { code: params.get('code'), state: params.get('state') },
+    });
+    signIn(toSessionUser(profile, sessionToken!));
+    // The trip to Strava reloaded the web app, so there is no Settings screen to go back to
+    if (Platform.OS === 'web') router.replace('/settings');
+    else goBack();
+  };
+
+  const finish = (params: URLSearchParams) => (isLinking ? finishLink(params) : finishLogin(params));
+
+  const getAuthUrl = async (redirectUri: string): Promise<string> => {
+    const query = { redirect_uri: redirectUri };
+    const { url } = isLinking
+      ? await api('/strava/link/start', { method: 'POST', query })
+      : await apiRequest('/strava/authorize', { query });
+    return url;
+  };
 
   const startAuth = async () => {
     try {
-      setLoading(true);
       setError(null);
+
+      if (Platform.OS === 'web') {
+        const params = takeWebLoginResult();
+        if (params) return await finish(params);
+
+        window.location.replace(await getAuthUrl(startWebLogin(isLinking)));
+        return;
+      }
 
       const redirectUri = AuthSession.makeRedirectUri();
 
-      const response = await fetch(
-        `${API_URL}/api/v1/strava/authorize?redirect_uri=${encodeURIComponent(redirectUri)}`, 
-        {
-          headers: {
-            'ngrok-skip-browser-warning': 'true',
-          },
-        }
-      );
-      
-      if (!response.ok) throw new Error('Failed to get authorization URL');
-      
-      const { url: authUrl } = await response.json();
-
-      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
+      const result = await WebBrowser.openAuthSessionAsync(await getAuthUrl(redirectUri), redirectUri);
 
       if (result.type === 'success' && result.url) {
-        const url = new URL(result.url);
-        const status = url.searchParams.get('status');
-        const token = url.searchParams.get('token');
-
-        if (status === 'success' && token) {
-          // Now fetch the actual profile securely using the token
-          try {
-            const profileResponse = await fetch(`${API_URL}/api/v1/users/me`, {
-              headers: {
-                'ngrok-skip-browser-warning': 'true',
-                'Authorization': `Bearer ${token}`
-              }
-            });
-            
-            if (!profileResponse.ok) throw new Error('Failed to fetch profile');
-            
-            const profileData = await profileResponse.json();
-            
-            // Update the global auth state
-            signIn({ 
-              id: profileData.id, 
-              name: profileData.display_name || 'Explorer',
-              username: profileData.username,
-              token: token,
-              isAdmin: profileData.is_admin,
-              isPrivate: profileData.is_private
-            });
-            
-            Alert.alert("Success", `Connected as ${profileData.display_name || 'Athlete'}`);
-            
-            // Navigate to the dashboard
-            router.replace('/(app)/dashboard');
-          } catch (profileErr) {
-            console.error('Profile fetch failed:', profileErr);
-            throw new Error('Authenticated but failed to retrieve profile');
-          }
-        } else {
-          throw new Error('Authentication failed');
-        }
+        await finish(new URL(result.url).searchParams);
       } else {
-        router.back();
+        goBack();
       }
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'An error occurred during authentication');
-      setLoading(false);
     }
   };
 
@@ -95,14 +113,16 @@ export default function StravaAuth() {
     return (
       <View style={styles.container}>
         <Text style={styles.errorText}>Oops! {error}</Text>
-        <Text style={styles.retryText} onPress={startAuth}>Tap to try again</Text>
+        <TouchableOpacity onPress={startAuth} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }} accessibilityRole="button">
+          <Text style={styles.retryText}>Tap to try again</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <ActivityIndicator size="large" color={Colors.primary} />
+      <LoadingBar />
       <Text style={styles.text}>Connecting to Strava...</Text>
       <Text style={styles.subtext}>You will be redirected to Strava to authorize Cairn.</Text>
     </View>
@@ -115,7 +135,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: Spacing.screen,
   },
   text: {
     color: Colors.text,
