@@ -122,6 +122,7 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F6 | Record in airplane mode, then add it once online | Nothing is lost, and adding it twice makes one hike |
 | F7 | Delete a recording, or discard one, then bring it back | It waits under recently deleted for 30 days, with its track |
 | F8 | Delete it for good | Gone from the phone at once, with no copy of its track left |
+| F9 | Add a hike, lose the connection before the answer, trim it, then add it again | One hike, with the trimmed track, distance and time |
 
 ## G. When things go wrong
 

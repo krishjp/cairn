@@ -143,8 +143,8 @@ function hikeSummary(session: SessionSummary, kept: StoredPoint[]) {
 
 /** The files that go into an export, by name. */
 export function exportFiles(session: SessionSummary, points: StoredPoint[], battery: BatteryRow[]): Record<string, string> {
-  // Which account it went to is nobody's business in a file that gets shared
-  const { setup, points: pointCount, addedBy, ...rest } = session;
+  // Which account it went to, and its id there, are nobody's business in a file that gets shared
+  const { setup, points: pointCount, addedBy, recordingId, ...rest } = session;
   const kept = keptPoints(points, session);
   return {
     'track.gpx': toGpx(`Cairn ${iso(session.startedAt)} (${session.preset})`, kept),

@@ -118,7 +118,7 @@ def measure_on_trail(
     Metres and moving seconds of a recording that were on a trail, both ways if it
     was walked both ways. No seconds if the recording has no times.
     """
-    hike, trail = _hike_line(activity), TrailLine.of(route.geometry)
+    hike, trail = hike_line(activity), TrailLine.of(route.geometry)
     buffer_m = settings.MATCH_BUFFER_METERS
     local = _Local(hike)
     hike_flat, trail_flat = local(hike.points), local(trail.points)
@@ -290,7 +290,7 @@ def trails_on_hike(
     """Every trail, or part of one, that a recorded hike went along, most hiked first."""
     if activity.raw_polyline is None:
         return []
-    hike = _hike_line(activity)
+    hike = hike_line(activity)
     found = []
     for trail in _nearby_trails(hike, session):
         line = TrailLine.of(trail.geometry)
@@ -306,7 +306,7 @@ def trails_on_hike(
     return sorted(found, key=lambda f: (-f[1].on_trail, f[0].id))
 
 
-def _hike_line(activity: Activity) -> TrailLine:
+def hike_line(activity: Activity) -> TrailLine:
     """The recorded track, without the straight lines across its gaps."""
     return TrailLine.of(activity.raw_polyline, activity.track_breaks)
 
@@ -337,7 +337,7 @@ def _match_activity_to_route_with_session(
     if activity.raw_polyline is None:
         return None  # Logged by hand: there is no track to match
 
-    match, partial = find_match(_hike_line(activity), session)
+    match, partial = find_match(hike_line(activity), session)
     if match:
         route, score = match
         activity.canonical_route_id = route.id
@@ -388,7 +388,7 @@ def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSugg
     if not saved:
         # Never checked, or trails were imported since. Assigning the hike is left to
         # its owner here, because this runs when they only look at their list.
-        match, partial = find_match(_hike_line(activity), session)
+        match, partial = find_match(hike_line(activity), session)
         if match:  # The trail or section exists already, so offer it
             route, score = match
             length_m = trail_length(route)

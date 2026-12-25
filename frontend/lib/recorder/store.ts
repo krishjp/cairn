@@ -59,14 +59,19 @@ export type Session = {
   driveAnswered: number | null;
   /** When the hiker deleted it. It can be brought back until it is removed for good. */
   deletedAt: number | null;
+  /** Random, and sent with the hike so that the server knows this recording if it arrives again. */
+  recordingId: string;
 };
 
 export type SessionSummary = Session & { points: number; lastPointAt: number | null };
 
 /** Columns added since the first release, in order. */
 const ADDED_COLUMNS = ['gapFrom INTEGER', 'gapTo INTEGER', 'addedAt INTEGER', 'addedBy TEXT', 'routeId INTEGER',
-  'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER'];
-export const DB_VERSION = 3;
+  'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER', 'recordingId TEXT'];
+export const DB_VERSION = 4;
+
+/** 128 random bits from SQLite, made anew for each row. Says nothing about the phone. */
+const NEW_ID = 'lower(hex(randomblob(16)))';
 
 /** How long a deleted recording can be brought back, as in Apple's Photos and Voice Memos. */
 export const KEEP_DELETED_DAYS = 30;
@@ -149,13 +154,14 @@ export class Store {
       for (const column of ADDED_COLUMNS) {
         if (!existing.includes(column.split(' ')[0])) this.db.execSync(`ALTER TABLE sessions ADD COLUMN ${column}`);
       }
+      this.db.execSync(`UPDATE sessions SET recordingId = ${NEW_ID} WHERE recordingId IS NULL`);
       this.db.execSync(`PRAGMA user_version = ${DB_VERSION}`);
     });
   }
 
   start(preset: string, setup: object, startPct: number | null, now: number): number {
     if (this.active()) throw new Error('A recording is already in progress.');
-    return this.db.runSync('INSERT INTO sessions (startedAt, preset, setup, startPct) VALUES (?, ?, ?, ?)', [
+    return this.db.runSync(`INSERT INTO sessions (startedAt, preset, setup, startPct, recordingId) VALUES (?, ?, ?, ?, ${NEW_ID})`, [
       now,
       preset,
       JSON.stringify(setup),

@@ -216,3 +216,29 @@ test('discarding stops location updates, and the recording can be brought back',
   store.setDeleted(id, null);
   assert.equal(store.get(id).deletedAt, null);
 });
+
+test('a recording is sent with the same id after its answer was lost and it was trimmed', async () => {
+  const { recorder, store, upload } = await launch();
+  await recorder.startRecording('balanced', null);
+  await walk(600);
+  await recorder.stopRecording();
+  const { id, startedAt, recordingId } = store.list()[0];
+  const sent = [];
+  let isLost = true;
+  const api = async (path, options) => {
+    if (path !== '/activities/gpx') return { name: 'Ridge' };
+    sent.push(options.body.get('recording_id'));
+    if (isLost) throw new Error('The connection was lost.');
+    return { route_id: 7, already_logged: true, updated: true };
+  };
+
+  await assert.rejects(upload.addToHikes(id, 'me', api));
+  assert.equal(store.get(id).addedAt, null);
+  store.setTrim(id, startedAt + 60_000, null);
+  isLost = false;
+  const added = await upload.addToHikes(id, 'me', api);
+
+  assert.deepEqual(sent, [recordingId, recordingId]);
+  assert.deepEqual(added, { routeId: 7, trailName: 'Ridge', alreadyLogged: true, updated: true });
+  assert.equal(store.get(id).routeId, 7);
+});

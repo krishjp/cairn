@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Annotated, Optional
+from typing import Annotated, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
@@ -36,6 +36,12 @@ from app.services.matching import (
 )
 from app.services.proposals import ProposalError, propose, withdraw
 from app.services.ranking_service import lock_user
+from app.services.recordings import (
+    has_same_line,
+    is_same_track,
+    measure_again,
+    replace_track,
+)
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -159,37 +165,37 @@ def _unhide(activity: Activity, session: Session) -> None:
 
 def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
     """Uploading a file again adds the times that weren't kept at first."""
-    line = to_shape(activity.raw_polyline)
-    if (
-        activity.track_times
-        or not track.times
-        or line.coords[:] != track.line.coords[:]
-    ):
+    if activity.track_times or not track.times or not has_same_line(activity, track):
         return
     activity.track_times = track.times
-    parts = session.exec(
-        select(Activity).where(Activity.part_of_id == activity.id)
-    ).all()
-    if parts or activity.on_trail_m is not None:
-        route = session.get(CanonicalRoute, activity.canonical_route_id)
-        activity.on_trail_m, activity.on_trail_s = measure_on_trail(activity, route)
-    for part in parts:
-        route = session.get(CanonicalRoute, part.canonical_route_id)
-        part.distance, part.moving_time = measure_on_trail(activity, route)
+    measure_again(activity, session)
     session.commit()
     session.refresh(activity)
 
 
 def _find_recording(
-    track: GpxTrack, user: User, session: Session
+    track: GpxTrack,
+    user: User,
+    session: Session,
+    recording_id: Optional[uuid.UUID] = None,
 ) -> Optional[Activity]:
     """The same recording, if it was uploaded before or synced from Strava."""
+    if recording_id:
+        known = session.exec(
+            select(Activity).where(
+                Activity.user_id == user.id, Activity.recording_id == recording_id
+            )
+        ).first()
+        if known:
+            return known
     same = [Activity.start_date == track.start]
     if not track.start:  # Nothing dates it, so only the very same line counts
         same = [
             Activity.start_date.is_(None),
             Activity.distance == track.distance_m,
         ]
+    if recording_id:  # One with another id is another recording
+        same.append(Activity.recording_id.is_(None))
     candidates = session.exec(
         select(Activity).where(
             Activity.user_id == user.id, Activity.raw_polyline.is_not(None), *same
@@ -206,9 +212,29 @@ def _find_recording(
     return None
 
 
+def _update_recording(
+    activity: Activity, track: GpxTrack, recording_id: uuid.UUID, session: Session
+) -> bool:
+    """Whether the hike has a new track. One from Strava keeps the track it has."""
+    activity.recording_id = recording_id  # It has none if an older app uploaded it
+    if activity.source != SOURCE_GPX or is_same_track(activity, track):
+        session.commit()
+        session.refresh(activity)
+        return False
+    session.flush()
+    replace_track(activity, track, session)
+    session.refresh(activity)
+    return True
+
+
+class GpxUpload(NamedTuple):
+    data: bytes
+    recording_id: Optional[uuid.UUID] = None
+
+
 async def _read_gpx_upload(
     request: Request, _: User = Depends(get_current_user)
-) -> bytes:
+) -> GpxUpload:
     """
     Read the uploaded file, refusing big ones before any of the body is read.
     A `File` parameter would accept the whole upload first, signed in or not.
@@ -228,10 +254,15 @@ async def _read_gpx_upload(
         file = form.get("file")
         if not isinstance(file, UploadFile):
             raise HTTPException(status_code=400, detail="Choose a GPX file to upload.")
+        try:
+            recording_id = form.get("recording_id")
+            recording_id = uuid.UUID(recording_id) if recording_id else None
+        except (AttributeError, ValueError):  # A file, or other text
+            raise HTTPException(status_code=400, detail="recording_id must be a UUID.")
         data = await file.read()
     if len(data) > settings.GPX_MAX_BYTES:
         raise too_large
-    return data
+    return GpxUpload(data, recording_id)
 
 
 @router.post(
@@ -244,7 +275,10 @@ async def _read_gpx_upload(
                     "schema": {
                         "type": "object",
                         "required": ["file"],
-                        "properties": {"file": {"type": "string", "format": "binary"}},
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "recording_id": {"type": "string", "format": "uuid"},
+                        },
                     }
                 }
             },
@@ -252,30 +286,39 @@ async def _read_gpx_upload(
     },
 )
 def upload_gpx(
-    data: bytes = Depends(_read_gpx_upload),
+    upload: GpxUpload = Depends(_read_gpx_upload),
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Log a recorded hike. Unless its track matches a trail, it goes to the staging area."""
+    """
+    Log a recorded hike. Unless its track matches a trail, it goes to the staging area.
+    With the `recording_id` of a hike this person has, that hike gets this track.
+    """
     try:
-        track = parse_gpx(data)
+        track = parse_gpx(upload.data)
     except GpxError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Held until the commit, so the same file sent twice at once is saved once
     lock_user(current_user, session)
-    existing = _find_recording(track, current_user, session)
+    recording_id = upload.recording_id
+    existing = _find_recording(track, current_user, session, recording_id)
     if existing:
+        updated = recording_id is not None and _update_recording(
+            existing, track, recording_id, session
+        )
         _unhide(existing, session)
         _add_times(existing, track, session)
         return {
             **_result(existing, already_logged=True),
+            "updated": updated,
             "suggestion": describe_suggestion(existing, session),
         }
 
     activity = Activity(
         user_id=current_user.id,
         source=SOURCE_GPX,
+        recording_id=recording_id,
         raw_polyline=from_shape(track.line, srid=4326),
         track_breaks=track.breaks or None,
         track_times=track.times,
@@ -286,11 +329,12 @@ def upload_gpx(
         start_date=track.start,
     )
     session.add(activity)
-    session.commit()
+    session.flush()  # Matching commits, so nobody finds this hike before it's matched
     match_activity_to_route(activity.id, session=session)
     session.refresh(activity)
     return {
         **_result(activity, already_logged=False),
+        "updated": False,
         "suggestion": describe_suggestion(activity, session),
     }
 
@@ -424,6 +468,8 @@ def choose_trails(
     Put a hike on several of the trails it went along. The recording goes on the one
     it covers most of, and each other trail gets an activity that is part of it.
     """
+    # In the same order as an upload: adding a hike also needs the hiker's row
+    lock_user(current_user, session)
     # Locked so that a double tap waits, then gets the same answer
     activity = session.exec(
         select(Activity)

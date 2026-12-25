@@ -144,6 +144,19 @@ test('the uploaded GPX has a time on every point and stays within the limits', (
   assert.ok(uploadGpx('Hike', points, 1000, 5000).length <= 5000);
 });
 
+test('each recording has its own random id, which exports leave out', () => {
+  const store = new Store(openNodeDb(':memory:'));
+  const ids = [1, 2].map(() => {
+    const id = store.start('balanced', {}, null, T0);
+    store.finish(id, T0 + 1000);
+    const { recordingId } = store.get(id);
+    assert.match(recordingId, /^[0-9a-f]{32}$/);
+    assert.ok(!Object.values(exportFiles(store.get(id), track(walkFor(60)), [])).join().includes(recordingId));
+    return recordingId;
+  });
+  assert.notEqual(ids[0], ids[1]);
+});
+
 /** The tables as the first release made them. */
 const VERSION_1 = `
 CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, startedAt INTEGER NOT NULL, endedAt INTEGER, preset TEXT NOT NULL,
@@ -172,6 +185,33 @@ test('a database from the first release is upgraded with every recording intact'
   assert.equal(store.active().pausedAt, null);
   store.append(2, [{ t: 8000, lat: 37, lon: -119, ele: null, acc: null }], 1);
   assert.equal(new Store(db).get(2).points, 2); // opening it again changes nothing
+});
+
+test('a database from version 3 keeps every recording and gives each an id', () => {
+  const db = openNodeDb(':memory:');
+  db.execSync(VERSION_1);
+  const added = ['gapFrom INTEGER', 'gapTo INTEGER', 'addedAt INTEGER', 'addedBy TEXT', 'routeId INTEGER', 'pausedAt INTEGER',
+    'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER'];
+  for (const column of added) db.execSync(`ALTER TABLE sessions ADD COLUMN ${column}`);
+  db.execSync(`
+    UPDATE sessions SET addedAt = 9000, addedBy = 'me', routeId = 7, trimFrom = 2000, trimTo = 3000, driveAnswered = 1 WHERE id = 1;
+    UPDATE sessions SET pausedAt = 7500 WHERE id = 2;
+    INSERT INTO sessions (startedAt, endedAt, preset, setup, deletedAt) VALUES (8000, 8500, 'saver', '{}', 9500);
+    PRAGMA user_version = 3;`);
+  const all = () => ['sessions', 'points', 'battery'].map((table) => db.getAllSync(`SELECT * FROM ${table}`, []).map((row) => ({ ...row })));
+  const before = all();
+
+  const store = new Store(db);
+  const [sessions, ...others] = all();
+  assert.deepEqual([sessions.map(({ recordingId, ...rest }) => rest), ...others], before);
+  assert.equal(db.getAllSync('PRAGMA user_version', [])[0].user_version, 4);
+  const ids = sessions.map((s) => s.recordingId);
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.match(id, /^[0-9a-f]{32}$/);
+  assert.equal(store.active().id, 2); // the unfinished one can still be carried on
+
+  new Store(db); // opening it again keeps the ids
+  assert.deepEqual(all()[0].map((s) => s.recordingId), ids);
 });
 
 test('a deleted recording waits 30 days, and one deleted for good leaves nothing', () => {

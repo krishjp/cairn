@@ -227,12 +227,18 @@ class Activity(SQLModel, table=True):
         UniqueConstraint(
             "user_id", "strava_activity_id", name="uq_activities_user_strava"
         ),
+        UniqueConstraint(
+            "user_id", "recording_id", name="uq_activities_user_recording"
+        ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     strava_activity_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
+    # Made up by the phone for each recording, so that one sent again is the same hike.
+    # Anyone could send any id, so it only means something together with the user.
+    recording_id: Optional[uuid.UUID] = None
     source: str = Field(
         default=SOURCE_STRAVA,
         sa_column=Column(Text, nullable=False, server_default=SOURCE_STRAVA),
@@ -328,7 +334,13 @@ def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
     """An activity as the API sends it."""
     activity.id  # Reloads it after a commit, or model_dump would leave fields out
     fields = activity.model_dump(
-        exclude={"raw_polyline", "track_breaks", "track_times", *exclude}
+        exclude={
+            "raw_polyline",
+            "track_breaks",
+            "track_times",
+            "recording_id",
+            *exclude,
+        }
     )
     fields["start_date"] = start_of(activity)
     return fields

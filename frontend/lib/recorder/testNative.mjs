@@ -87,7 +87,7 @@ const STUBS = {
   'expo-sqlite': 'export const openDatabaseSync = () => globalThis.fakes.openDatabaseSync();',
   'expo-task-manager': 'export const defineTask = (_, task) => { globalThis.phone.task = task; };',
   'expo-battery': 'export const getBatteryLevelAsync = async () => 0.8, getBatteryStateAsync = async () => 1, isLowPowerModeEnabledAsync = async () => false;',
-  'expo-file-system': 'export class File {} export class Directory { list() { return []; } } export const Paths = {};',
+  'expo-file-system': 'export class File { constructor(...parts) { this.uri = parts.join("/"); this.name = parts.at(-1); } create() {} write() {} delete() {} } export class Directory { list() { return []; } } export const Paths = {};',
   'expo-sharing': 'export const shareAsync = async () => {};',
 };
 
@@ -109,6 +109,6 @@ export async function launch() {
   runs += 1;
   phone.listeners = [];
   const load = (name) => import(new URL(`./${name}.ts?run=${runs}`, import.meta.url).href);
-  const [recorder, task, summary] = await Promise.all([load('recorder'), load('task'), load('summary')]);
-  return { recorder, task, summary, store: task.getStore() };
+  const [recorder, task, summary, upload] = await Promise.all([load('recorder'), load('task'), load('summary'), load('upload')]);
+  return { recorder, task, summary, upload, store: task.getStore() };
 }

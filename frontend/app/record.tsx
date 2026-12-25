@@ -455,7 +455,7 @@ function PastRecording(props: {
       {isAdded ? (
         <>
           <Text style={styles.added}>
-            {result?.alreadyLogged ? 'Already in your hikes.' : 'Added to your hikes.'}
+            {result?.updated ? 'Your hike now has this track.' : result?.alreadyLogged ? 'Already in your hikes.' : 'Added to your hikes.'}
             {result?.trailName ? ` It matched ${result.trailName}.` : ''}
             {routeId === null ? " It didn't match a whole trail, so it needs sorting." : ''}
           </Text>

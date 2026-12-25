@@ -55,6 +55,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Hard to lose**: Points are saved as they arrive. An unfinished recording carries on when the app is opened again, and says where nothing was saved.
 - **Pause**: Location is off while paused, and the time doesn't count as moving.
 - **Trim**: A finished recording can be shortened at both ends. A drive at the start or end is noticed and offered as a trim. The full track stays on the phone.
+- **Sent again**: Each recording has a random id, sent with it. If the answer to an upload gets lost and the hiker trims the recording before trying again, the hike they already have gets the new track, distance and time, and its trail is matched again. It stays on its trail, whatever the new track covers, if the hiker picked that trail or those trails, or if their rating of it would stop showing without this hike. A hike whose route they named is only offered a trail, and a name that is still waiting is sent back with a note if the track can't be a route any more. An id only counts for the hiker who sent it. Files without one are recognised by their start time and place, or by their exact line.
 - **Deleting**: A deleted or discarded recording can be brought back for 30 days, unless the hiker deletes it for good. No copies of a track are kept outside the recorder.
 - **Battery**: Three presets trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
 
@@ -84,7 +85,7 @@ Unlike restaurants, hikes are lines, not points.
 | `follows` | Who follows whom, `pending` or `accepted` |
 | `canonical_routes` | Trails and their sections. A section has a `parent_id`, `start_m` and `end_m`. `osm_id` is negative for a trail joined from paths with the same name. `images` holds photos with their credits. The three `rating_` columns are unused: public averages come from `user_route_ratings` |
 | `trail_points` | Named places along a trail, replaced on every seeding |
-| `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `part_of_id` links the extra trails of one recording to the first |
+| `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `part_of_id` links the extra trails of one recording to the first. `recording_id` is the phone's id for a recording, unique per hiker and not in any API answer |
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
 | `trail_approaches` | Imported trails nobody can start on: `pending` with the ways to them, `joined` with the chosen one, or `kept` as they were |
 | `official_trails` | Lines from government maps: `pending` for an admin, `used` for our trail or a new one, or `skipped` |

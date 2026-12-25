@@ -169,7 +169,9 @@ def test_gpx_sent_twice_at_once(monkeypatch):
     def upload(_):
         with Session(engine) as session:
             user = session.get(User, user_id)
-            return uploads.upload_gpx(gpx_without_times(), user, session)
+            return uploads.upload_gpx(
+                uploads.GpxUpload(gpx_without_times()), user, session
+            )
 
     try:
         with ThreadPoolExecutor(2) as pool:

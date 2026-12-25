@@ -106,6 +106,19 @@ def propose(activity_id: uuid.UUID, name: str, user: User, session: Session) -> 
     return fields
 
 
+def recheck(activity: Activity, proposal: RouteProposal) -> None:
+    """
+    After its recording changed. One that can't be a route any more goes back to the
+    hiker with the reason, since an admin couldn't look at it.
+    """
+    if proposal.status != "pending":
+        return
+    try:
+        _line_of(activity)
+    except ProposalError as e:
+        proposal.status, proposal.note = "declined", str(e)
+
+
 def withdraw(activity_id: uuid.UUID, user: User, session: Session) -> None:
     """Take back a route that isn't approved. Fine if there is none."""
     _own_activity(activity_id, user, session)

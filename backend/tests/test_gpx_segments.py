@@ -184,7 +184,7 @@ def test_time_on_each_trail(client, session):
     session.add(User(display_name="Walker", username="each_walker"))
 
     def add_trail(name, *points):
-        line = f"SRID=4326;LINESTRING({', '.join(f'{x} {y}' for x, y in points)})"
+        line = f"LINESTRING({', '.join(f'{x} {y}' for x, y in points)})"
         route = CanonicalRoute(name=name, geometry=line)
         session.add(route)
         session.flush()
