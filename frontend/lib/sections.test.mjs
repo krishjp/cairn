@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailDistance, withArticle } from './sections.ts';
+import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailClimb, trailDistance, withArticle } from './sections.ts';
 
 const MILE = 1609.34;
 
@@ -81,4 +81,29 @@ test('one-way trails count the way back, unless people hike through', () => {
   assert.equal(trailDistance({ length_m: 3 * MILE, is_one_way: true, parent: { id: 1, name: 'JMT' } }), '3.0 mi one way');
   assert.equal(trailDistance({ length_m: 3 * MILE, is_one_way: false }), '3.0 mi');
   assert.equal(trailDistance({ length_m: null, is_one_way: true }), null);
+});
+
+test('the climb is for the same hike as the distance', () => {
+  const elevation = { up_m: 600, down_m: 40 };
+  const trail = { length_m: 3 * MILE, is_one_way: true, elevation };
+  assert.equal(trailClimb(trail), '2,100 ft up'); // There and back
+  const section = { ...trail, parent: { id: 1, name: 'JMT' } };
+  assert.equal(trailClimb(section), '2,000 ft up, 150 ft the other way');
+  assert.equal(trailClimb({ ...trail, length_m: 12 * MILE }), '2,000 ft up, 150 ft the other way');
+  assert.equal(trailClimb({ ...section, elevation: { up_m: 600, down_m: 500 } }), '2,000 ft up');
+  assert.equal(trailClimb({ ...section, elevation: { up_m: 0, down_m: 760 } }), 'under 50 ft up, 2,500 ft the other way');
+  assert.equal(trailClimb({ ...trail, is_one_way: false, elevation: { up_m: 520, down_m: 515 } }), '1,700 ft up');
+});
+
+test('the climb is rounded to what the map can tell', () => {
+  const climb = (up_m) => trailClimb({ length_m: MILE, is_one_way: false, elevation: { up_m, down_m: up_m } });
+  assert.equal(climb(3), 'under 50 ft up');
+  assert.equal(climb(47), '150 ft up');
+  assert.equal(climb(14_300), '47,000 ft up');
+});
+
+test('no climb without heights or a length', () => {
+  assert.equal(trailClimb({ length_m: MILE, elevation: null }), null);
+  assert.equal(trailClimb({ length_m: MILE }), null);
+  assert.equal(trailClimb({ length_m: null, elevation: { up_m: 9, down_m: 9 } }), null);
 });

@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 
-/** The credit OpenStreetMap's licence asks for wherever its trails are shown. */
+/** The credit OpenStreetMap's licence asks for wherever its trails are shown, and the one USGS asks for, in its words. */
 export function MapCredit() {
   return (
     <TouchableOpacity
@@ -11,7 +11,8 @@ export function MapCredit() {
       onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}
       accessibilityRole="link"
     >
-      <Text style={styles.text}>Trail data © OpenStreetMap contributors, and USGS</Text>
+      <Text style={styles.text}>Trail data © OpenStreetMap contributors.</Text>
+      <Text style={styles.text}>Map services and data available from U.S. Geological Survey, National Geospatial Program.</Text>
     </TouchableOpacity>
   );
 }
@@ -33,7 +34,7 @@ export function TileCredit() {
 
 const styles = StyleSheet.create({
   credit: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  text: { fontSize: 12, color: Colors.textSecondary },
+  text: { fontSize: 12, color: Colors.textSecondary, textAlign: 'center' },
   // Clear of the map's rounded corner
   tiles: { position: 'absolute', right: 0, bottom: 0, paddingLeft: 4, paddingRight: Radius.card, borderTopLeftRadius: Radius.control, fontSize: 10, lineHeight: 16, backgroundColor: 'rgba(11,13,11,0.8)' },
   link: { textDecorationLine: 'underline' },

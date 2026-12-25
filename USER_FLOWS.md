@@ -50,6 +50,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B25 | Open a trail that needs a permit or is closed, and one of its sections | A notice near the top says so, with the day it was checked and a link to the official page. A screen reader reads all of it |
 | B26 | Search for a closed trail, and compare it with another | Both say "Closed now" |
 | B27 | As an admin, add, edit and end a notice through the API | The trail's page follows. Outside its dates, or once ended, it doesn't show |
+| B28 | After running `app.add_elevation`, open a trail, one of its sections and a trail in Europe | The climb is beside the distance: there and back for a round trip, one way for the section. The trail in Europe shows none |
 
 ## C. Ranking
 

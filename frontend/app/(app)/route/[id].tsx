@@ -15,7 +15,7 @@ import { ApiError } from '../../../lib/api';
 import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import { hiddenScoresText } from '../../../lib/scores';
-import { byRating, Section, toMileText, trailDistance, TrailSections, TrailSummary } from '../../../lib/sections';
+import { byRating, Section, toMileText, trailClimb, trailDistance, TrailSections, TrailSummary } from '../../../lib/sections';
 import { Radius, Spacing } from '../../../constants/Layout';
 import { usePageTitle } from '../../../hooks/usePageTitle';
 import { HEADING_SCALE } from '../../../constants/Layout';
@@ -171,7 +171,7 @@ export default function RouteDetailScreen() {
           </Text>
           <Text style={styles.titleSub}>
             noun • {route.parent ? 'section' : 'trail'}
-            {route.length_m ? ` • ${trailDistance(route)}` : ''}
+            {[trailDistance(route), trailClimb(route)].filter(Boolean).map((fact) => ` • ${fact}`)}
           </Text>
           {route.parent && (
             <TouchableOpacity

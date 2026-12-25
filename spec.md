@@ -8,7 +8,7 @@ A social platform for hikers to connect, log hikes by hand, with the phone recor
 - **Backend:** FastAPI (Python) - chosen for its geospatial libraries (`Shapely`, `pyproj`).
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
 - **Data Ingestion:** Manual logs, the phone recorder, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
-- **Map Data:** OpenStreetMap (OSM) via Overpass API, checked against the USGS National Digital Trails data.
+- **Map Data:** OpenStreetMap (OSM) via Overpass API, checked against the USGS National Digital Trails data. Heights from the USGS 3D Elevation Program.
 - **Map Display:** MapLibre with OpenFreeMap tiles.
 
 ## 3. Core Modules & Logic
@@ -26,6 +26,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM, and the ordinary paths with a name, joined into one trail per name. OSM names only the last part of some hikes, such as Angels Landing above Scout Lookout. After an import, any trail that no road, parking or bus stop reaches is checked: if the way there adds at least a quarter of its length, an admin is asked where people set out, with up to six places to pick from, or keeps the trail as it is. Later imports keep the answer. `APPROACHES` in `osm.py` holds two answers known from the start, Angels Landing and Half Dome.
 - **Official Maps:** An import in the US also compares the trails with USGS data, which is in the public domain and includes the National Park Service's lines. An admin is asked about trails whose official line covers ground that ours doesn't, and about named trails we don't have. Agencies often name less of a trail, so ours being longer isn't asked about. Later imports keep the answers.
 - **Distances:** A one-way trail of up to 10 miles shows its distance there and back. Longer ones and sections show it one way, and trails that end where they start just show it. Stored lengths are always one way. Trail pages, search, the "I hiked this" sheet and the comparison cards say when a length is one way. A hiker's recorded distance shows as recorded.
+- **Climb:** Trail pages show the climb beside the distance, for the same hike: there and back for a round trip, and otherwise in the direction of the line, with the other way too if it differs a lot. It is all the climbing, so it can be more than the difference between start and summit that parks often publish. Heights come from the USGS's 3D Elevation Program, stored by a command and never fetched while a hiker waits. They are taken every 30 m and smoothed, and rises and falls of up to 2 m don't count. A section uses its trail's heights. A trail without heights for all of its current line shows none.
 - **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. A hike that covers a whole trail but also other paths is offered that trail if at least half of the hike is on it. The **User Match** is the final authority.
 - **Several trails:** A hiker can pick more than one of the trails a recording went along. Each gets its own rating, and the distance and moving time that were on it, both ways if it was walked both ways. Hiding or deleting the hike takes them all along.
 - **Named routes:** A hiker can name a GPX or recorded hike that isn't on a known trail. Only they and admins see it until an admin approves it, perhaps under a changed name. The first and last 200 m are left off. Strava hikes can't be named, since others may not be shown Strava data.
@@ -90,6 +91,7 @@ Unlike restaurants, hikes are lines, not points.
 | `trail_approaches` | Imported trails nobody can start on: `pending` with the ways to them, `joined` with the chosen one, or `kept` as they were |
 | `official_trails` | Lines from government maps: `pending` for an admin, `used` for our trail or a new one, or `skipped` |
 | `trail_notices` | Permits, closures and cautions, with an optional first and last day. `checked_on` is when someone last read the source, and `ended_at` when an admin took it down |
+| `trail_elevations` | Metres up and down along a trail's line, its lowest and highest point, and smoothed heights every 30 m. `line_key` tells whether they are for the line as it is now. Sections have none of their own |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |

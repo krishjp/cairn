@@ -116,6 +116,20 @@ There is no screen for managing them yet. Admins use the API, with a new `checke
 *   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
 *   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
 
+#### Climb
+Trail pages show how much a trail climbs once its heights are stored. After an import, or when an admin has changed a trail's line, run:
+
+```bash
+docker compose exec backend python -m app.add_elevation
+```
+
+It asks the USGS's [3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which needs no key, for the height every 30 metres of each trail that has none or whose line has changed. That takes a few seconds to a minute per trail. Each one is saved when it's done, so it can be stopped and run again. If the USGS doesn't answer for three trails in a row, it stops.
+
+*   Trails that the USGS doesn't have all of, such as most abroad, are left out. They are asked for again each time.
+*   A trail whose line has changed shows no climb until this has run.
+*   The numbers that turn heights into a climb are at the top of `services/elevation.py`. Raise `RECIPE` when changing them, so every trail is worked out again.
+*   The data is in the public domain. USGS asks for the credit that `MapCredit` shows.
+
 ### 5. Trail Sections
 A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
 

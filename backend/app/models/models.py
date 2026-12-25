@@ -511,6 +511,33 @@ class TrailNotice(SQLModel, table=True):
     ended_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
 
 
+class TrailElevation(SQLModel, table=True):
+    """
+    Heights along a trail, from the USGS. Only good while `line_key` fits the trail's
+    line: see services.elevation. Sections have no row, and use their trail's.
+    """
+
+    __tablename__ = "trail_elevations"
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    # Metres climbed and descended in the direction of the line
+    up_m: float = Field(sa_column=Column(Float, nullable=False))
+    down_m: float = Field(sa_column=Column(Float, nullable=False))
+    low_m: float = Field(sa_column=Column(Float, nullable=False))
+    high_m: float = Field(sa_column=Column(Float, nullable=False))
+    # Smoothed heights in metres at every services.elevation.STEP_M, and at the end
+    profile: list = Field(sa_column=Column(JSON, nullable=False))
+    line_key: str = Field(sa_column=Column(Text, nullable=False))
+    fetched_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+
+
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

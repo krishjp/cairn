@@ -22,6 +22,7 @@ import random
 import math
 from datetime import datetime
 from app.api.deps import get_current_user
+from app.services.elevation import elevation_of
 from app.services.hike_page import reviewed_hikes
 from app.services.ranking_service import (
     PUBLIC_LIST_MIN,
@@ -821,6 +822,7 @@ def get_route_detail(
         "parent": {"id": parent.id, "name": parent.name} if parent else None,
         "section_count": section_count,
         "notices": notices_for(route, session),
+        "elevation": elevation_of(route, parent, session),
         "personal_rating": round(personal.rating_score, 2)
         if personal and show_scores
         else None,
