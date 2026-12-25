@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 from app.core.config import settings
 from app.core.rate_limit import RateLimiter
 from app.models.models import CanonicalRoute, ClosureSuggestion, TrailPoint
+from app.services.trail_rules import without_via
 from app.services.trail_line import TrailLine
 
 MIN_SECTION_M = 400.0
@@ -112,7 +113,7 @@ def default_name(
     start, end = nearest(start_m), nearest(end_m)
     start_mile, end_mile = (f"{m / METERS_PER_MILE:.1f}" for m in (start_m, end_m))
     if start == end:  # Neither end has a name, or both have the same one
-        return f"{trail.name}, mile {start_mile} to {end_mile}"
+        return f"{without_via(trail.name)}, mile {start_mile} to {end_mile}"
     return f"{start or f'Mile {start_mile}'} to {end or f'mile {end_mile}'}"
 
 

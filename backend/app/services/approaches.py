@@ -31,6 +31,7 @@ from app.services.trail_line import (
     geodesic_length,
     in_metres,
 )
+from app.services.trail_rules import name_via
 from app.services.turning import made_up_names
 
 logger = logging.getLogger(__name__)
@@ -381,7 +382,8 @@ def keep_as_is(route_id: int, session: Session) -> None:
 def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
     """
     Makes the trail start at one of the suggested places, and returns its new length.
-    Its hikes and ratings stay, and later imports add the same way there.
+    Its name then says which way it goes. Its hikes and ratings stay, and later imports
+    add the same way there.
     """
     approach, route = _lock_pending(route_id, session)
     way = next((way for way in approach.ways if tuple(way["line"][0]) == at), None)
@@ -406,6 +408,7 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
         point.distance_m = new.length - old.length + along
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
+    route.name = name_via(route.name, way)
     session.flush()
     for section in ours:
         section.name = default_name(route, section.start_m, section.end_m, session)

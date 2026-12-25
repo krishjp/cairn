@@ -23,6 +23,7 @@ from app.models.models import (
 from app.services import osm
 from app.services.approaches import PathNetwork, join_way, keep_as_is, start_at
 from app.services.trail_line import TrailLine
+from app.services.trail_rules import have_same_name, name_via
 
 API = "/api/v1"
 # A trail 3.3 km north from a road, with a short one going on from its end. 0.01
@@ -116,12 +117,33 @@ def test_the_admin_picks_where_it_starts(client, session, load, which):
     top = session.exec(select(TrailPoint).where(TrailPoint.route_id == route.id)).one()
     assert top.distance_m == pytest.approx(start["way_m"] + 600, abs=1)
     assert waiting(client) == {"total": 0, "items": []}
+    name = f"Summit Trail via {start['via']}"
+    assert route.name == name
 
     # Importing again keeps the choice, and doesn't add the way twice
     length = route.length_m
     route = load()
     assert route.length_m == pytest.approx(length, abs=1)
+    assert route.name == name
     assert waiting(client)["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "way, name",
+    [
+        ({"via": "West Rim Trail", "start": "Grotto"}, "Top via West Rim Trail"),
+        ({"via": None, "start": "Main Road"}, "Top via Main Road"),
+        ({"via": None, "start": "Unnamed road"}, "Top"),
+        ({"via": "Top Trail", "start": None}, "Top"),
+    ],
+)
+def test_the_name_says_which_way(way, name):
+    assert name_via("Top", way) == name
+    assert have_same_name(name, "Top")
+
+
+def test_a_via_ferrata_keeps_its_name():
+    assert not have_same_name("Top via Ferrata", "Top")
 
 
 def test_suggested_parts_are_found_again_when_the_start_changes(client, session, load):
