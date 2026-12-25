@@ -123,13 +123,18 @@ def suggest_end(
         session.delete(known)
 
 
-def waiting_ends(limit: int, session: Session) -> dict:
+def waiting_ends(limit: int, session: Session, name: str = "") -> dict:
     """Trails that wait for an answer, longest first, and how many there are."""
-    waiting = TrailEnd.status == "pending"
+    waiting = [TrailEnd.status == "pending"]
+    if name:
+        named = select(CanonicalRoute.id).where(
+            CanonicalRoute.name.icontains(name, autoescape=True)
+        )
+        waiting.append(TrailEnd.route_id.in_(named))
     found = session.exec(
         select(TrailEnd, CanonicalRoute)
         .join(CanonicalRoute, CanonicalRoute.id == TrailEnd.route_id)
-        .where(waiting)
+        .where(*waiting)
         .order_by(CanonicalRoute.length_m.desc(), TrailEnd.route_id)
         .limit(limit)
     ).all()
@@ -150,7 +155,7 @@ def waiting_ends(limit: int, session: Session) -> dict:
                 "starts": starts,
             }
         )
-    total = session.exec(select(func.count(TrailEnd.route_id)).where(waiting)).one()
+    total = session.exec(select(func.count(TrailEnd.route_id)).where(*waiting)).one()
     return {"total": total, "items": items}
 
 

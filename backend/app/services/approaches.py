@@ -306,13 +306,18 @@ def suggest_approach(
         session.delete(known)
 
 
-def waiting_approaches(limit: int, session: Session) -> dict:
+def waiting_approaches(limit: int, session: Session, name: str = "") -> dict:
     """Trails that wait for an answer, most incomplete first, and how many there are."""
-    waiting = TrailApproach.status == "pending"
+    waiting = [TrailApproach.status == "pending"]
+    if name:
+        named = select(CanonicalRoute.id).where(
+            CanonicalRoute.name.icontains(name, autoescape=True)
+        )
+        waiting.append(TrailApproach.route_id.in_(named))
     found = session.exec(
         select(TrailApproach, CanonicalRoute)
         .join(CanonicalRoute, CanonicalRoute.id == TrailApproach.route_id)
-        .where(waiting)
+        .where(*waiting)
         .order_by(TrailApproach.missing_share.desc(), TrailApproach.route_id)
         .limit(limit)
     ).all()
@@ -344,7 +349,7 @@ def waiting_approaches(limit: int, session: Session) -> dict:
                 "starts": starts,
             }
         )
-    total = session.exec(select(func.count(TrailApproach.route_id)).where(waiting))
+    total = session.exec(select(func.count(TrailApproach.route_id)).where(*waiting))
     return {"total": total.one(), "items": items}
 
 

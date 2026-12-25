@@ -336,3 +336,22 @@ def test_only_admins_answer(client, session, load, action):
     app.dependency_overrides.pop(get_current_admin_user)
     assert client.get(f"{API}/admin/approaches").status_code in (401, 403)
     assert answer(client, route, action, at=[6, 50]).status_code in (401, 403)
+
+
+def test_waiting_trails_are_found_by_name(client, session):
+    session.add(User(display_name="Ana", username="ana", is_admin=True))
+    for osm_id, name in [(1, "Search_Me Falls"), (2, "Other Ridge")]:
+        line = from_shape(LineString(SUMMIT), srid=4326)
+        route = CanonicalRoute(name=name, osm_id=osm_id, geometry=line, length_m=667)
+        session.add(route)
+        session.flush()
+        session.add(TrailApproach(route_id=route.id, ways=[], missing_share=1))
+    session.flush()
+
+    def found(q):
+        results = client.get(f"{API}/admin/approaches", params={"q": q}).json()
+        return results["total"], [item["name"] for item in results["items"]]
+
+    assert found(" search_me ") == (1, ["Search_Me Falls"])
+    assert found("h_m") == (1, ["Search_Me Falls"])
+    assert found("%") == (0, [])

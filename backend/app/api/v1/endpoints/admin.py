@@ -65,11 +65,12 @@ class Declined(BaseModel):
 @router.get("/proposals")
 def get_proposals(
     limit: int = Query(20, ge=0, le=50),
+    q: str = Query("", max_length=100),
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Routes named by hikers that wait for approval, and how many there are."""
-    return waiting_proposals(limit, session)
+    return waiting_proposals(limit, session, q.strip())
 
 
 @router.post("/proposals/{activity_id}/approve")
@@ -117,11 +118,12 @@ class Starts(StartingPlace):
 @router.get("/approaches")
 def get_approaches(
     limit: int = Query(20, ge=0, le=50),
+    q: str = Query("", max_length=100),
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Imported trails that start partway along another, and how many there are."""
-    return waiting_approaches(limit, session)
+    return waiting_approaches(limit, session, q.strip())
 
 
 @router.post("/approaches/{route_id}/start")
@@ -155,11 +157,12 @@ def keep_trail(
 @router.get("/ends")
 def get_ends(
     limit: int = Query(20, ge=0, le=50),
+    q: str = Query("", max_length=100),
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Trails that go on past the place they are named after, and how many there are."""
-    return waiting_ends(limit, session)
+    return waiting_ends(limit, session, q.strip())
 
 
 @router.post("/ends/{route_id}/end")
@@ -193,11 +196,12 @@ def keep_end(
 @router.get("/official")
 def get_official(
     limit: int = Query(20, ge=0, le=50),
+    q: str = Query("", max_length=100),
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Official trails that differ from ours or that we don't have."""
-    return waiting_official(limit, session)
+    return waiting_official(limit, session, q.strip())
 
 
 @router.post("/official/{trail_id}/use")

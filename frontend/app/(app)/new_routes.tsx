@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EndReview, LongTrail } from '../../components/EndReview';
 import { LineMap } from '../../components/LineMap';
 import { LoadError } from '../../components/LoadError';
-import { PeopleHeader, peopleStyles } from '../../components/People';
+import { PeopleHeader, SearchField, peopleStyles } from '../../components/People';
 import { OfficialReview, OfficialTrail } from '../../components/OfficialReview';
 import { ReviewField } from '../../components/ReviewField';
 import { FlaggedTrail, StartReview } from '../../components/StartReview';
+import { Match, WaitingMatches } from '../../components/WaitingSearch';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { SheetButton, sheetStyles } from '../../components/Sheet';
 import { Colors } from '../../constants/Colors';
@@ -43,6 +44,10 @@ export default function NewRoutesScreen() {
   const [official, setOfficial] = useState<{ total: number; items: OfficialTrail[] }>({ total: 0, items: [] });
   const [hasError, setHasError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  // A search replaces the queue, until it is cleared
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Match | null>(null);
+  const search = query.trim();
 
   const load = useCallback(
     () =>
@@ -76,7 +81,16 @@ export default function NewRoutesScreen() {
   const trail = flagged.items[0];
   const longer = long.items[0];
   const other = official.items[0];
-  const scroller = useTopOnChange([route?.activity_id, trail?.route_id, longer?.route_id, other?.id].join());
+  // The same total as on the profile, which covers all four kinds
+  const inAll = total + flagged.total + long.total + official.total;
+  const kinds = [
+    [total, 'new name', 'new names'],
+    [flagged.total, 'trail start', 'trail starts'],
+    [long.total, 'trail end', 'trail ends'],
+    [official.total, 'official map', 'official maps'],
+  ] as const;
+  const breakdown = kinds.filter(([count]) => count > 0).map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+  const scroller = useTopOnChange([route?.activity_id, trail?.route_id, longer?.route_id, other?.id, picked?.item.name].join());
 
   if (!user?.isAdmin) return <Redirect href="/dashboard" />;
 
@@ -94,36 +108,55 @@ export default function NewRoutesScreen() {
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
       >
-        {hasError ? (
+        {(inAll > 1 || search !== '') && (
+          <SearchField placeholder="search waiting trails..." value={query} onChangeText={(text) => { setQuery(text); setPicked(null); }} />
+        )}
+        {!search && !hasError && routes && inAll > 1 && <Text style={sheetStyles.sub}>{inAll} waiting: {breakdown.join(', ')}.</Text>}
+        {picked ? (
+          <>
+            <SheetButton label="Back to the results" quiet onPress={() => setPicked(null)} />
+            <Picked match={picked} onDone={() => load().then(() => setPicked(null))} />
+          </>
+        ) : search ? (
+          <WaitingMatches query={search} onPick={setPicked} />
+        ) : hasError ? (
           <LoadError message="Couldn't load the new routes." onRetry={load} />
         ) : !routes ? (
           <LoadingBar style={styles.loading} />
         ) : !route && trail ? (
           <>
-            {flagged.total > 1 && <Text style={sheetStyles.sub}>{flagged.total} imported trails to check. This one is missing the most.</Text>}
+            {flagged.total > 1 && <Text style={sheetStyles.sub}>Trail starts come first. This one is missing the most.</Text>}
             <StartReview key={trail.route_id} trail={trail} onDone={load} />
           </>
         ) : !route && longer ? (
           <>
-            {long.total > 1 && <Text style={sheetStyles.sub}>{long.total} trails go on past the place they are named after.</Text>}
+            <Text style={sheetStyles.sub}>This trail goes on past the place it is named after.</Text>
             <EndReview key={longer.route_id} trail={longer} onDone={load} />
           </>
         ) : !route && other ? (
           <>
-            {official.total > 1 && <Text style={sheetStyles.sub}>{official.total} trails to compare with official maps.</Text>}
+            <Text style={sheetStyles.sub}>Compare this trail with the official map.</Text>
             <OfficialReview key={other.id} trail={other} onDone={load} />
           </>
         ) : !route ? (
           <Text style={peopleStyles.emptyText}>No routes are waiting.</Text>
         ) : (
           <>
-            {total > 1 && <Text style={sheetStyles.sub}>{total} routes are waiting. This one has waited longest.</Text>}
+            {total > 1 && <Text style={sheetStyles.sub}>New names come first. This one has waited longest.</Text>}
             <Review key={route.activity_id} route={route} onDone={load} />
           </>
         )}
       </ScrollView>
     </Screen>
   );
+}
+
+/** The review of one search result. */
+function Picked({ match: { kind, item }, onDone }: { match: Match; onDone: () => Promise<void> }) {
+  if (kind === 'proposals') return <Review route={item as NewRoute} onDone={onDone} />;
+  if (kind === 'approaches') return <StartReview trail={item as FlaggedTrail} onDone={onDone} />;
+  if (kind === 'ends') return <EndReview trail={item as LongTrail} onDone={onDone} />;
+  return <OfficialReview trail={item as OfficialTrail} onDone={onDone} />;
 }
 
 function Review({ route, onDone }: { route: NewRoute; onDone: () => Promise<void> }) {
