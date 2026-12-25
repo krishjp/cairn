@@ -20,6 +20,7 @@ from app.services.sections import (
     default_name,
     end_tolerance,
     find_section,
+    line_facts,
     trail_length,
     whole_tolerance,
 )
@@ -424,7 +425,12 @@ def describe_part(
     else:
         name = default_name(trail, start_m, end_m, session)
     return {
-        "trail": {"id": trail.id, "name": trail.name, "length_m": trail_length(trail)},
+        "trail": {
+            "id": trail.id,
+            "name": trail.name,
+            "length_m": trail_length(trail),
+            **line_facts(trail),
+        },
         "start_m": start_m,
         "end_m": end_m,
         "name": name,

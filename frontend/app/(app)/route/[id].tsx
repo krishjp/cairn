@@ -255,6 +255,7 @@ export default function RouteDetailScreen() {
           {sections && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Sections</Text>
+              {sections !== 'error' && <Text style={styles.sectionNote}>Lengths are one way.</Text>}
               {sections === 'error' ? (
                 <Text style={styles.descriptionText}>Couldn't load the sections of this trail.</Text>
               ) : (
@@ -447,6 +448,11 @@ const styles = StyleSheet.create({
   parentName: {
     color: Colors.primary,
     fontWeight: '600',
+  },
+  sectionNote: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    marginTop: -8,
   },
   sectionRow: {
     flexDirection: 'row',

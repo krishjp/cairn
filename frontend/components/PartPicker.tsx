@@ -5,7 +5,7 @@ import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { formatMile, formatMiles } from '../lib/format';
-import { byPopularity, parseMile, Part, pointAt, Range, searchPoints, toMileText, toRange, TrailPoint, TrailSections } from '../lib/sections';
+import { byPopularity, lineLength, parseMile, Part, pointAt, Range, searchPoints, toMileText, toRange, trailDistance, TrailPoint, TrailSections } from '../lib/sections';
 import { MapCredit } from './MapCredit';
 import { PartMap } from './PartMap';
 import { SheetButton, sheetStyles } from './Sheet';
@@ -63,7 +63,9 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
   const shown = showAll ? sections : sections.slice(0, FEW_SECTIONS);
   return (
     <View>
-      <Text style={sheetStyles.sub}>{data.trail.name}</Text>
+      <Text style={sheetStyles.sub}>
+        {data.trail.name}{shown.length > 0 ? '. Section lengths are one way.' : ''}
+      </Text>
       {shown.map((section) => (
         <Row
           key={section.id}
@@ -78,7 +80,7 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
       )}
       <Row
         title="The whole trail"
-        detail={formatMiles(data.trail.length_m)}
+        detail={trailDistance(data.trail) ?? undefined}
         onPress={() => onPick({ id: data.trail.id, name: data.trail.name, length_m: data.trail.length_m })}
         disabled={disabled}
       />
@@ -137,7 +139,7 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
   return (
     <View>
       <Text style={sheetStyles.sub}>
-        {data.trail.name}, {formatMiles(trailLength)}
+        {data.trail.name}, {lineLength(data.trail)}
       </Text>
 
       {data.line.length >= 2 && (
@@ -228,7 +230,7 @@ function RangePicker({ data, initial, onPick, disabled }: { data: TrailSections;
           {isSame && <Text style={sheetStyles.error}>The start and end are the same place.</Text>}
           {range && (
             <Text style={styles.length} aria-live="polite">
-              {formatMiles(range.end_m - range.start_m)}
+              {formatMiles(range.end_m - range.start_m)} one way
             </Text>
           )}
           <SheetButton

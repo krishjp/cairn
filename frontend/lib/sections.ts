@@ -79,7 +79,7 @@ export interface Range {
 }
 
 export interface Suggestion extends Range {
-  trail: { id: number; name: string; length_m: number };
+  trail: { id: number; name: string; length_m: number; is_one_way?: boolean };
   name: string;
   existing_section: { id: number; name: string } | null;
   /** The hike covered all of the trail, usually with other paths too. */
@@ -103,10 +103,14 @@ export interface HikedTrail extends Suggestion {
   share: number;
 }
 
-/** "all 1.3 mi" or "1.8 of 3.8 mi", for how much of a trail was hiked. */
-export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<HikedTrail, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
-  const miles = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
-  return is_whole ? `all ${miles(trail.length_m)} mi` : `${miles(end_m - start_m)} of ${miles(trail.length_m)} mi`;
+/** "3.8 mi one way", or "3.8 mi" for a loop: how long the trail itself is, whichever way people hike it. */
+export function lineLength({ length_m, is_one_way }: { length_m: number; is_one_way?: boolean }): string {
+  return `${(length_m / METERS_PER_MILE).toFixed(1)} mi${is_one_way ? ' one way' : ''}`;
+}
+
+/** "all 1.3 mi one way" or "1.8 of 3.8 mi one way", for how much of a trail was hiked. */
+export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
+  return is_whole ? `all ${lineLength(trail)}` : `${((end_m - start_m) / METERS_PER_MILE).toFixed(1)} of ${lineLength(trail)}`;
 }
 
 /** What a trail's length needs to be read. */

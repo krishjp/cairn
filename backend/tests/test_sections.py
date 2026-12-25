@@ -683,6 +683,7 @@ def test_trails_on_a_hike(client, three_trails):
         (boat.id, True),
     ]
     assert found[1]["share"] == pytest.approx(0.33, abs=0.03)
+    assert all(t["trail"]["is_one_way"] for t in found)  # Said beside the lengths
 
 
 def test_choosing_several_trails(client, session, three_trails):

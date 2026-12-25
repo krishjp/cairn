@@ -6,8 +6,7 @@ import { useMatchActivity } from '../hooks/useMatchActivity';
 import { useOneAtATime } from '../hooks/useOneAtATime';
 import { usePartRoute } from '../hooks/usePartRoute';
 import { useTrailSearch } from '../hooks/useTrailSearch';
-import { formatMiles } from '../lib/format';
-import { hasParts, onTrail, Part, RouteProposal, Suggestion, TrailSummary } from '../lib/sections';
+import { hasParts, hikedLength, lineLength, onTrail, Part, RouteProposal, Suggestion, TrailSummary } from '../lib/sections';
 import { HikedTrails } from './HikedTrails';
 import { LoadError } from './LoadError';
 import { NameRoute } from './NameRoute';
@@ -77,8 +76,8 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
         </Text>
         <Text style={sheetStyles.sub}>
           {suggestion.is_whole
-            ? `You hiked all ${formatMiles(suggestion.trail.length_m)} of it.`
-            : `${formatMiles(suggestion.end_m - suggestion.start_m)} of ${formatMiles(suggestion.trail.length_m)}`}
+            ? `You hiked all of it, ${lineLength(suggestion.trail)}.`
+            : hikedLength(suggestion)}
         </Text>
         {error && <Text style={sheetStyles.error}>{error}</Text>}
         <SheetButton label="Yes, rank it" onPress={() => submit(() => acceptSection(activity.id))} disabled={isBusy} />

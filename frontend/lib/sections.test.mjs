@@ -73,6 +73,10 @@ test('says how much of a trail was hiked', () => {
   const trail = { id: 1, name: 'Bommer Ridge', length_m: 6116 };
   assert.equal(hikedLength({ is_whole: false, start_m: 161, end_m: 3058, trail }), '1.8 of 3.8 mi');
   assert.equal(hikedLength({ is_whole: true, start_m: 0, end_m: 6116, trail }), 'all 3.8 mi');
+  // Said as one way unless the trail is a loop
+  const oneWay = { ...trail, is_one_way: true };
+  assert.equal(hikedLength({ is_whole: false, start_m: 161, end_m: 3058, trail: oneWay }), '1.8 of 3.8 mi one way');
+  assert.equal(hikedLength({ is_whole: true, start_m: 0, end_m: 6116, trail: oneWay }), 'all 3.8 mi one way');
 });
 
 test('one-way trails count the way back, unless people hike through', () => {
