@@ -99,6 +99,8 @@ Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ra
 
 Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, part of which the tests use. Anything that shows it to people needs that credit.
 
+An import also fetches the USGS's trails for the area, which are in the public domain, to [compare them](backend/app/services/official.py) with ours. USGS asks to be credited. Lines from it end up in the same table as OpenStreetMap's, so treat the whole table as under the ODbL when sharing it.
+
 ### 5. Trail Sections
 A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
 

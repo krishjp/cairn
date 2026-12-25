@@ -40,6 +40,8 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B19 | As an admin, open New routes after importing a park | Trails that start partway along another one, the most incomplete first |
 | B20 | Pick another place to start, and save | The map and lengths follow the pick; the trail's page shows the new length; importing again keeps it |
 | B21 | Keep a side trail as it is | Nothing changes, and it isn't asked about again |
+| B22 | As an admin, answer a trail that the official map shows differently | The map follows the pick. The official line keeps hikes, ratings and sections; importing again keeps the answer |
+| B23 | Add a trail that only the official map has, or leave it out | An added one can be searched and hiked under the name given; neither is asked about again |
 
 ## C. Ranking
 

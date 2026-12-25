@@ -20,6 +20,12 @@ from app.models.models import (
     TrailPoint,
 )
 from app.services.approaches import PathNetwork, join_way, suggest_approach
+from app.services.official import (
+    added_before,
+    compare_official,
+    fetch_official_trails,
+    used_line,
+)
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_sections
 from app.services.trail_line import TrailLine, geodesic_length
@@ -368,6 +374,12 @@ def import_trail(
         .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
+    if not route:
+        route = added_before(name, line, session)
+        if route:
+            route.osm_id = osm_id
+    line = used_line(route, session) or line
+    trail = TrailLine.of(line)
     approach = session.get(TrailApproach, route.id) if route else None
     new_way = None
     if not approach or approach.status == "pending":
@@ -415,18 +427,26 @@ def import_trails(
     context: Optional[List[Dict]],
     session: Session,
     network: Optional[PathNetwork] = None,
+    official: Optional[tuple[List[Dict], str]] = None,
 ) -> int:
-    """With a `network`, also asks an admin about trails nobody can start on."""
-    count = 0
+    """
+    With a `network`, also asks an admin about trails nobody can start on, and with
+    `official` trails and their bbox, about those that differ or are missing.
+    """
+    count, lines = 0, {}
     # Those that need another trail's line come after it
     for element in sorted(elements, key=lambda e: abs(e["id"]) in APPROACHES):
         route = import_trail(element, context, session)
         if route:
             count += 1
-            if network:
-                line = osm_element_to_line(element)
+            line = osm_element_to_line(element)
+            lines[route.id] = (route.name, line)
+            if network and not used_line(route, session):
                 suggest_approach(route, line, network, session)
         session.commit()
+    if official:
+        features, bbox = official
+        compare_official(features, lines, bbox, session)
     # Hikes that matched nothing get checked against the new trails
     session.exec(delete(SectionSuggestion))
     session.commit()
@@ -454,8 +474,12 @@ def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     if access is None:
         logger.warning("Couldn't check where the trails can be reached.")
     network = PathNetwork(routes + paths, access) if access is not None else None
+    features = fetch_official_trails(bbox)
+    if features is None:
+        logger.warning("Couldn't compare the trails with official ones.")
+    official = (features, bbox) if features else None
     with Session(engine) as session:
-        return import_trails(elements, context, session, network)
+        return import_trails(elements, context, session, network, official)
 
 
 def seed_sample_trails() -> int:

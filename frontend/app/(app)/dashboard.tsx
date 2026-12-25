@@ -115,9 +115,9 @@ export default function Dashboard() {
       setSentCount(friends.sent?.length || 0);
       if (user?.isAdmin) {
         const waiting = await Promise.all(
-          ['/admin/proposals', '/admin/approaches'].map((path) => api(path, { query: { limit: 0 } }))
+          ['/admin/proposals', '/admin/approaches', '/admin/official'].map((path) => api(path, { query: { limit: 0 } }))
         );
-        setNewRouteCount(waiting[0].total + waiting[1].total);
+        setNewRouteCount(waiting.reduce((sum, { total }) => sum + total, 0));
       }
     } catch (err) {
       console.error('Failed to fetch social stats:', err);

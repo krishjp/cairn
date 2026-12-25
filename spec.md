@@ -8,7 +8,7 @@ A social platform for hikers to connect, log hikes by hand, with the phone recor
 - **Backend:** FastAPI (Python) - chosen for its geospatial libraries (`Shapely`, `pyproj`).
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
 - **Data Ingestion:** Manual logs, the phone recorder, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
-- **Map Data:** OpenStreetMap (OSM) via Overpass API.
+- **Map Data:** OpenStreetMap (OSM) via Overpass API, checked against the USGS National Digital Trails data.
 - **Map Display:** MapLibre with OpenFreeMap tiles.
 
 ## 3. Core Modules & Logic
@@ -24,6 +24,7 @@ A recorded, uploaded or synced hike that covers a whole trail is matched to it. 
 Unlike restaurants, hikes are lines, not points.
 - **Database Schema:** `canonical_routes` table with `geometry` column (GEOMETRY type).
 - **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM, and the ordinary paths with a name, joined into one trail per name. OSM names only the last part of some hikes, such as Angels Landing above Scout Lookout. After an import, any trail that no road, parking or bus stop reaches is checked: if the way there adds at least a quarter of its length, an admin is asked where people set out, with up to six places to pick from, or keeps the trail as it is. Later imports keep the answer. `APPROACHES` in `osm.py` holds two answers known from the start, Angels Landing and Half Dome.
+- **Official Maps:** An import in the US also compares the trails with USGS data, which is in the public domain and includes the National Park Service's lines. An admin is asked about trails whose official line covers ground that ours doesn't, and about named trails we don't have. Agencies often name less of a trail, so ours being longer isn't asked about. Later imports keep the answers.
 - **Distances:** A one-way trail of up to 10 miles shows its distance there and back. Longer ones and sections show it one way, and trails that end where they start just show it. Stored lengths are always one way. Trail pages and search say when a length is one way.
 - **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. A hike that covers a whole trail but also other paths is offered that trail if at least half of the hike is on it. The **User Match** is the final authority.
 - **Several trails:** A hiker can pick more than one of the trails a recording went along. Each gets its own rating, and the distance and moving time that were on it, both ways if it was walked both ways. Hiding or deleting the hike takes them all along.
@@ -83,6 +84,7 @@ Unlike restaurants, hikes are lines, not points.
 | `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `part_of_id` links the extra trails of one recording to the first |
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
 | `trail_approaches` | Imported trails nobody can start on: `pending` with the ways to them, `joined` with the chosen one, or `kept` as they were |
+| `official_trails` | Lines from government maps: `pending` for an admin, `used` for our trail or a new one, or `skipped` |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |

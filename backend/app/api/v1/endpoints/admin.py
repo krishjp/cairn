@@ -13,6 +13,7 @@ from app.services.approaches import (
     start_at,
     waiting_approaches,
 )
+from app.services.official import skip_official, use_official, waiting_official
 from app.services.osm import seed_canonical_routes
 from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
@@ -125,6 +126,44 @@ def keep_trail(
     """Leave the trail as it is, and don't ask again."""
     try:
         keep_as_is(route_id, session)
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+@router.get("/official")
+def get_official(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Official trails that differ from ours or that we don't have."""
+    return waiting_official(limit, session)
+
+
+@router.post("/official/{trail_id}/use")
+def take_official(
+    trail_id: int,
+    new: Optional[RouteName] = None,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Use the official line for our trail, or add the trail, under a name if sent."""
+    try:
+        return {"route_id": use_official(trail_id, new and new.name, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/official/{trail_id}/skip")
+def leave_official(
+    trail_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Keep our line, or leave the trail out, and don't ask again."""
+    try:
+        skip_official(trail_id, session)
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}

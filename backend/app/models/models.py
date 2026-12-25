@@ -423,6 +423,45 @@ class TrailApproach(SQLModel, table=True):
     )
 
 
+class OfficialTrail(SQLModel, table=True):
+    """
+    A government agency's line of a trail, for an admin to answer. It either differs
+    from the line of `route_id`, or is a trail we don't have, until it is `used`.
+    """
+
+    __tablename__ = "official_trails"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'used', 'skipped')",
+            name="ck_official_trails_status",
+        ),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            unique=True,
+            nullable=True,
+        ),
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    source: str = Field(sa_column=Column(Text, nullable=False))  # The agency
+    # [longitude, latitude] points. Kept when skipped, to know the trail again
+    line: list = Field(sa_column=Column(JSON, nullable=False))
+    length_m: float = Field(sa_column=Column(Float, nullable=False))
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )
+
+
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

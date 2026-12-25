@@ -11,7 +11,7 @@ export function MapCredit() {
       onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}
       accessibilityRole="link"
     >
-      <Text style={styles.text}>Trail data © OpenStreetMap contributors</Text>
+      <Text style={styles.text}>Trail data © OpenStreetMap contributors, and USGS</Text>
     </TouchableOpacity>
   );
 }
