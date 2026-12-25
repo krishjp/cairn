@@ -282,6 +282,17 @@ def test_hike_on_several_trails(client, session, me, trails, upload):
     assert reviews(client, trails[1]) == ["East"]
 
 
+def test_measured_another_way_since_is_the_same_track(client, session, trails, upload):
+    """How distance is counted can change, which must not move anyone's hike."""
+    upload(north(0, 40))
+    (hike,) = hikes(session)
+    hike.distance, hike.canonical_route_id = hike.distance + 50, trails[1].id
+    session.commit()
+
+    assert upload(north(0, 40))["updated"] is False
+    assert hikes(session)[0].canonical_route_id == trails[1].id
+
+
 def test_named_route(client, session, trails, upload):
     away = [(6.0 + lon, lat) for lon, lat in north(0, 60)]
     hike_id = upload(away)["activity"]["id"]

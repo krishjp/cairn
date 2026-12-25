@@ -21,10 +21,9 @@ from app.services.proposals import recheck
 
 
 def is_same_track(activity: Activity, track: GpxTrack) -> bool:
+    """Not by its distance and time, since how those are measured can change."""
     return (
         activity.start_date == track.start
-        and activity.distance == track.distance_m
-        and activity.moving_time == track.moving_time_s
         and (activity.track_breaks or []) == track.breaks
         and has_same_line(activity, track)
     )

@@ -517,8 +517,9 @@ def test_mock_strava_has_a_partial_hike(session, me, jmt, monkeypatch):
     assert strava.get_activity(partial["id"], "t")["name"] == partial["name"]
     activity = Activity(
         user_id=me.id,
-        raw_polyline=strava.stream_to_wkt(
-            strava.get_activity_stream(partial["id"], "t")
+        raw_polyline=from_shape(
+            strava.read_stream(strava.get_activity_stream(partial["id"], "t")).line,
+            srid=4326,
         ),
     )
     session.add(activity)

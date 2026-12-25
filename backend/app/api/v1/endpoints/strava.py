@@ -10,7 +10,7 @@ from app.core.db import get_session
 from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
-from app.services.strava import get_activity_stream, stream_to_wkt
+from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
 from app.services.matching import match_activity_to_route
@@ -266,11 +266,11 @@ def sync_activities(
                 if e.response is None or e.response.status_code != 404:
                     raise
                 continue  # It has no track, as a hike typed into Strava
-            wkt = stream_to_wkt(stream_data)
+            track = read_stream(stream_data)
 
-            if wkt:
+            if track:
                 new_id = strava_service.add_activity(
-                    session, current_user.id, act, int(activity_id), wkt
+                    session, current_user.id, act, int(activity_id), track
                 )
                 if not new_id:
                     continue
@@ -591,10 +591,10 @@ def webhook_listener(event: WebhookEvent, session: Session = Depends(get_session
         access_token = strava_service.get_valid_access_token(strava_acc, session)
         act_data = strava_service.get_activity(event.object_id, access_token)
         stream_data = get_activity_stream(event.object_id, access_token)
-        wkt = stream_to_wkt(stream_data)
-        if wkt:
+        track = read_stream(stream_data)
+        if track:
             new_id = strava_service.add_activity(
-                session, user_id, act_data, event.object_id, wkt
+                session, user_id, act_data, event.object_id, track
             )
             sport = act_data.get("sport_type") or act_data.get("type")
             if new_id and sport in ["Hike", "Walk"]:
