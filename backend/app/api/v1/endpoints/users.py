@@ -1,8 +1,11 @@
 import json
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from sqlalchemy import case
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, select, update
 from typing import List, Optional
 import uuid
@@ -50,7 +53,7 @@ class OwnProfile(BaseModel):
 
 
 @router.get("/me", response_model=OwnProfile)
-async def get_my_profile(
+def get_my_profile(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
@@ -59,7 +62,7 @@ async def get_my_profile(
 
 
 @router.patch("/me", response_model=OwnProfile)
-async def update_my_profile(
+def update_my_profile(
     user_update: UserUpdate,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
@@ -67,6 +70,9 @@ async def update_my_profile(
     """Update current user's profile."""
     changes = user_update.model_dump(exclude_unset=True)
     changes = {key: value for key, value in changes.items() if value is not None}
+    # Another change may have been made since the account was read. Locked, so that
+    # nobody can follow it meanwhile as what it was before.
+    session.refresh(current_user, with_for_update=True)
     goes_private = changes.get("is_private") and not current_user.is_private
     for key, value in changes.items():
         setattr(current_user, key, value)
@@ -92,8 +98,6 @@ def _ask_again_about_followers(user: User, session: Session) -> None:
     Anyone could follow the account while it was public, so nobody approved these
     followers. They become requests, except the ones this person follows back.
     """
-    session.add(user)
-    session.flush()  # Locks the account, so nobody can follow it as public meanwhile
     followed = select(Follow.followed_id).where(
         Follow.follower_id == user.id, Follow.status == "accepted"
     )
@@ -145,7 +149,7 @@ def export_my_data(
 
 
 @router.get("/search", response_model=List[dict])
-async def search_users(
+def search_users(
     query: str = Query(..., min_length=1),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -182,7 +186,7 @@ async def search_users(
 
 
 @router.post("/follow/{user_id}")
-async def follow_user(
+def follow_user(
     user_id: uuid.UUID,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -201,27 +205,31 @@ async def follow_user(
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found.")
 
-    # Check if already following
-    existing_stmt = select(Follow).where(
-        Follow.follower_id == current_user.id, Follow.followed_id == user_id
-    )
-    existing = session.exec(existing_stmt).first()
-    if existing:
-        if existing.status == "pending" and not target_user.is_private:
-            existing.status = "accepted"
-            session.add(existing)
-            session.commit()
-        return {"status": existing.status}
-
     status = "accepted" if not target_user.is_private else "pending"
-    new_follow = Follow(follower_id=current_user.id, followed_id=user_id, status=status)
-    session.add(new_follow)
+    # In one step, since a double tap sends this twice at once. Following again is only
+    # news if the account went public since the request.
+    status = session.exec(
+        insert(Follow)
+        .values(
+            follower_id=current_user.id,
+            followed_id=user_id,
+            status=status,
+            created_at=datetime.utcnow(),
+        )
+        .on_conflict_do_update(
+            index_elements=["follower_id", "followed_id"],
+            set_={
+                "status": case((Follow.status == "accepted", "accepted"), else_=status)
+            },
+        )
+        .returning(Follow.status)
+    ).scalar_one()
     session.commit()
     return {"status": status}
 
 
 @router.post("/unfollow/{user_id}")
-async def unfollow_user(
+def unfollow_user(
     user_id: uuid.UUID,
     pending_only: bool = False,
     session: Session = Depends(get_session),
@@ -246,7 +254,7 @@ async def unfollow_user(
 
 
 @router.get("/requests", response_model=List[dict])
-async def get_follow_requests(
+def get_follow_requests(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -269,19 +277,32 @@ async def get_follow_requests(
     ]
 
 
+def _lock_follower(
+    follower_id: uuid.UUID, status: str, user: User, session: Session
+) -> Optional[Follow]:
+    """
+    Held until the commit, so that of several answers sent at once the first counts,
+    and the others find it gone.
+    """
+    return session.exec(
+        select(Follow)
+        .where(
+            Follow.follower_id == follower_id,
+            Follow.followed_id == user.id,
+            Follow.status == status,
+        )
+        .with_for_update()
+    ).first()
+
+
 @router.post("/requests/{follower_id}/approve")
-async def approve_request(
+def approve_request(
     follower_id: uuid.UUID,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """Approve a follow request."""
-    follow_stmt = select(Follow).where(
-        Follow.follower_id == follower_id,
-        Follow.followed_id == current_user.id,
-        Follow.status == "pending",
-    )
-    follow = session.exec(follow_stmt).first()
+    follow = _lock_follower(follower_id, "pending", current_user, session)
     if not follow:
         raise HTTPException(status_code=404, detail="Follow request not found.")
 
@@ -292,18 +313,13 @@ async def approve_request(
 
 
 @router.post("/requests/{follower_id}/reject")
-async def reject_request(
+def reject_request(
     follower_id: uuid.UUID,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """Reject a follow request."""
-    follow_stmt = select(Follow).where(
-        Follow.follower_id == follower_id,
-        Follow.followed_id == current_user.id,
-        Follow.status == "pending",
-    )
-    follow = session.exec(follow_stmt).first()
+    follow = _lock_follower(follower_id, "pending", current_user, session)
     if not follow:
         raise HTTPException(status_code=404, detail="Follow request not found.")
 
@@ -313,18 +329,13 @@ async def reject_request(
 
 
 @router.delete("/followers/{follower_id}")
-async def remove_follower(
+def remove_follower(
     follower_id: uuid.UUID,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """Remove a user from your followers."""
-    follow_stmt = select(Follow).where(
-        Follow.follower_id == follower_id,
-        Follow.followed_id == current_user.id,
-        Follow.status == "accepted",
-    )
-    follow = session.exec(follow_stmt).first()
+    follow = _lock_follower(follower_id, "accepted", current_user, session)
     if follow:
         session.delete(follow)
         session.commit()
@@ -332,7 +343,7 @@ async def remove_follower(
 
 
 @router.get("/friends", response_model=dict)
-async def get_friends(
+def get_friends(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):

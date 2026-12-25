@@ -12,7 +12,7 @@ from app.api.deps import (
 )
 from app.services.geometry import trim_linestring_by_meters, simplify_geometry
 from app.services.notices import closed_routes
-from app.services.ranking_service import can_see_scores, public_ratings
+from app.services.ranking_service import can_see_scores, lock_user, public_ratings
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -183,6 +183,7 @@ def toggle_bookmark(
     """Toggle a bookmark for a trail."""
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Trail not found")
+    lock_user(current_user, session)  # So that a double tap takes turns
     stmt = select(Bookmark).where(
         Bookmark.user_id == current_user.id, Bookmark.canonical_route_id == route_id
     )
