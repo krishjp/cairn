@@ -174,8 +174,19 @@ def _unhide(activity: Activity, session: Session) -> None:
 
 def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
     """Uploading a file again adds the times that weren't kept at first."""
-    if activity.track_times or not track.times or not has_same_line(activity, track):
+    if activity.track_times or not track.times:
         return
+    if not has_same_line(activity, track):
+        # GPS errors weren't left out at first, which never changes the ends
+        saved = to_shape(activity.raw_polyline).coords
+        same_ends = (saved[0], saved[-1]) == (
+            track.line.coords[0],
+            track.line.coords[-1],
+        )
+        if activity.source != SOURCE_GPX or not same_ends:
+            return
+        activity.raw_polyline = from_shape(track.line, srid=4326)
+        activity.track_breaks = track.breaks or None
     activity.track_times = track.times
     measure_again(activity, session)
     proposal = session.get(RouteProposal, activity.id)
