@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ResumeRecording } from '../components/ResumeRecording';
@@ -6,6 +7,9 @@ import { Colors } from '../constants/Colors';
 import { AuthProvider } from '../context/AuthContext';
 // The background location task has to be defined as soon as the app starts, whichever screen opens
 import '../lib/recorder/task';
+
+// The launch logo stays until the first screen is drawn, then fades into it
+SplashScreen.setOptions({ fade: true, duration: 300 });
 
 export default function RootLayout() {
   return (

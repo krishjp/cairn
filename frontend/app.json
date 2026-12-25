@@ -8,11 +8,6 @@
     "userInterfaceStyle": "dark",
     "scheme": "cairn-app",
     "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B0D0B"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.krishjp.cairn"
@@ -31,6 +26,15 @@
     },
     "plugins": [
       ["expo-router", { "sitemap": false }],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 196,
+          "resizeMode": "contain",
+          "backgroundColor": "#0B0D0B"
+        }
+      ],
       "expo-font",
       "expo-web-browser",
       "expo-secure-store",

@@ -14,8 +14,12 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../constants/Layout';
 
+/** How long the intro stays, signed in or not, unless it is tapped. */
+const SPLASH_MS = 2500;
+
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
+  const [isSplashShown, setIsSplashShown] = useState(false);
   const { user, isLoading } = useAuth();
   const insets = useSafeAreaInsets();
   const fadeAnim = useRef(new Animated.Value(1)).current;
@@ -29,10 +33,12 @@ export default function Home() {
     Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => setShowSplash(false));
   };
 
+  // Counted from when it is on screen, since a phone can take a while to get there
   useEffect(() => {
-    const timer = setTimeout(dismissSplash, 2500);
+    if (!isSplashShown) return;
+    const timer = setTimeout(dismissSplash, SPLASH_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [isSplashShown]);
 
   useEffect(() => {
     fetchTrending();
@@ -51,13 +57,9 @@ export default function Home() {
     }
   };
 
-  if (!isLoading && user) {
-    return <Redirect href="/dashboard" />;
-  }
-
   if (showSplash) {
     return (
-      <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]}>
+      <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]} onLayout={() => setIsSplashShown(true)}>
         <Pressable style={styles.splashContent} onPress={dismissSplash} accessibilityLabel="Skip intro">
           <CairnLogo size={120} color={Colors.primary} />
 
@@ -74,6 +76,10 @@ export default function Home() {
         </Pressable>
       </Animated.View>
     );
+  }
+
+  if (!isLoading && user) {
+    return <Redirect href="/dashboard" />;
   }
 
   return (
