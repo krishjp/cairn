@@ -1,0 +1,170 @@
+# User Flows
+
+What people do in Cairn, and what should happen in each state. Use it as a checklist when testing the web and the app.
+
+"Follow" is one-way: Ana sees Ben's hikes when Ana follows Ben, whether or not Ben follows back. A hiker's "circle" is themselves in the feed and everyone they follow. Scores stay hidden until someone has ranked 5 hikes.
+
+## A. Signing in
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| A1 | New hiker: email, code, name | Lands on an empty feed that says what to do next |
+| A2 | Returning hiker: email, code | Lands on the feed; no name question |
+| A3 | Wrong code, then the right one | Clear error, then signed in |
+| A4 | Reload, or close and reopen the app | Still signed in |
+| A5 | Sign out, then open a signed-in page | Back at the welcome or sign-in screen |
+| A6 | Saved session is no longer valid | Signed out cleanly, never stuck on a blank or loading screen |
+| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. After 8 seconds it goes on without the feed |
+| A8 | Tap the intro | It goes on as soon as the feed is there |
+| A9 | Open the app while Cairn can't be reached, or doesn't answer | Known within 2 seconds. The intro is not held up, an "Offline" label shows, and the feed offers "Try again". Still signed in |
+| A10 | Lose the connection while using the app, then get it back | What the feed or rankings had loaded stays, with the "Offline" label. Within about 15 seconds of the connection coming back, the label goes and the page loads again |
+
+## B. Logging a hike
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| B1 | Search a short trail, "I hiked this", today, 2 hr 30 min | Goes straight to ranking, and the time shows on its card in My Rankings. Without a time, the card shows none |
+| B2 | Same, for an earlier day | The chosen day is saved; future days can't be picked |
+| B3 | Long trail, pick an existing section | Section is logged, not the whole trail |
+| B4 | Long trail, choose start and end from the list | New section with a sensible name and length |
+| B5 | Long trail, choose start and end on the map | Same result as B4 |
+| B6 | Long trail, the whole trail | Whole trail is logged |
+| B7 | Upload a GPX file of a whole trail | Matched, goes to ranking |
+| B8 | Upload a GPX file of part of a trail | Section suggested; accept, change or decline |
+| B9 | Upload a file that isn't a GPX, or the same file twice | Clear error; no duplicate hike |
+| B10 | Search with no results | Says so |
+| B11 | Record a hike | App: recorder opens. Web: explains that it needs the app |
+| B12 | Connect Strava (mock) and sync | Hikes arrive; partial ones ask to be confirmed |
+| B13 | Hide a hike, then restore it from Settings | Leaves the staging area, then comes back |
+| B14 | Upload a hike that went along several trails, pick two | Each is ranked by itself, with its own distance and time; hiding the hike hides both |
+| B15 | Upload a hike on no known trail and name it | Shows "Being checked"; nobody else can find it |
+| B16 | As an admin, rename and approve it | Hiker can rank it under the new name; others can find it |
+| B17 | As an admin, decline it with a note | Hiker sees the note and can send it in again |
+| B18 | Search for Angels Landing and Half Dome | 4.1 mi and 16.4 mi round trip, from the trailhead. The John Muir Trail stays one way |
+| B19 | As an admin, open New routes after importing a park | Trails that start partway along another one, the most incomplete first |
+| B20 | Pick another place to start, and save | The map and lengths follow the pick; the trail's page shows the new length; importing again keeps it |
+| B21 | Keep a side trail as it is | Nothing changes, and it isn't asked about again |
+| B22 | As an admin, answer a trail that the official map shows differently | The map follows the pick. The official line keeps hikes, ratings and sections; importing again keeps the answer |
+| B23 | Add a trail that only the official map has, or leave it out | An added one can be searched and hiked under the name given; neither is asked about again |
+
+## C. Ranking
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| C1 | First ever hike | Bucket question, then "first ranked hike" |
+| C2 | Second hike | Bucket question, then a comparison |
+| C3 | Skip a comparison | Another pair, or finished; scores don't change |
+| C4 | Close halfway through | Bucket score is kept, or the hike still shows as needing a rank |
+| C5 | Rank hikes 1 to 4 | Scores hidden everywhere, for this hiker |
+| C6 | Rank the 5th hike | Scores appear in the feed, My Rankings and trail pages |
+| C7 | Winner and loser of a vote | Winner's score goes up, loser's goes down, both within 0 to 10 |
+| C8 | Double tap a bucket or a vote | Counts once |
+| C9 | Log the same trail a second time | Both hikes count; no second rating; can keep or redo the rating; the feed shows the trail once |
+| C10 | Hide a ranked hike, or move it to another trail | Its score and review stop showing on the old trail; restoring brings them back |
+| C11 | Rerank a hike, same bucket | Compared again, starting from the score it has; closing early keeps that score |
+| C12 | Keep the rating but change the comment | Only the comment changes |
+| C13 | Rank a hike | Asks who can see it. Starts on Everyone, or Friends only for a private account |
+| C14 | Rerank it, or keep the rating and change who can see it | Starts on the last choice; the score stays when kept |
+| C15 | Delete a ranking from the hike's page or the trail page | Asks first. Score and review go, the hike stays and needs ranking; other scores don't change |
+
+## D. Two hikers and the same trail
+
+Ana and Ben each rank the same trail. Both have ranked 5 hikes, for everyone to see, unless the row says otherwise.
+
+| ID | Relationship | Ana's feed | Trail page: circle | Trail page: global | Reviews |
+| --- | --- | --- | --- | --- | --- |
+| D1 | Neither follows the other | Only Ana's hike | Empty | Average of both | Ben under Global only |
+| D2 | Ana follows Ben | Both hikes | Ben's score | Unchanged | Ben under Circle and Global |
+| D3 | Ben's own view in D2 | Only Ben's hike | Empty | Same as Ana's | Ana under Global only |
+| D4 | Both follow each other | Both hikes, for both | The other's score | Unchanged | Both under both |
+| D5 | Ana unfollows Ben | Back to D1 | Empty | Unchanged | Back to D1 |
+| D6 | Ben is private and ranks for friends only, Ana's request is pending | Only Ana's hike | Empty | Doesn't reveal Ben's score | Ben's review hidden |
+| D7 | Ben approves | Both hikes | Ben's score | | Ben's review visible |
+| D8 | Ben rejects, or removes Ana | Only Ana's hike | Empty | | Ben's review hidden |
+| D9 | Ben turns his account private | Ana, whom he doesn't follow back, has to ask again. His friends-only rankings stay hidden from her | Empty until he approves | Unchanged | What he ranked for everyone stays public. New rankings start as friends only |
+| D10 | Ana has ranked fewer than 5 | Both hikes, no scores | Hidden | Hidden | Text without scores |
+| D11 | Ben changes his score by voting | Ben's new score shows | New score | Moves by half the change | |
+| D12 | Ana and Ben rank different sections of one trail | Sections appear as separate hikes | Separate | Separate; parent trail unchanged | |
+| D13 | Third hiker ranks the trail, followed by nobody | Not in the feed | Unchanged | Average of three | Global only |
+| D14 | Fewer than 3 ratings, one for friends only | | | Public ratings only, or no score | |
+| D15 | Ana opens Ben's review, or his hike in her feed | His hike's page | | | With his date, distance, time and map. Hikes from Strava show only the review, also in the feed |
+| D16 | Ben ranks for friends only; Ana follows his public account, he doesn't follow her | Only Ana's hike | Empty | Counts from 3 ratings | Ben's review and hike hidden |
+| D17 | Ben follows Ana back | Both hikes | Ben's score | Unchanged | Ben under Circle only, marked Friends only |
+| D18 | Ben's review of a recorded hike, and of one logged by hand | | | | Only the recorded one has a map icon, and only for those who may see it |
+
+A friends-only score counts in the global average only when the trail has 3 or more ratings.
+
+The global average also drives the leaderboard, the trending list on the welcome screen and the score in search results. They should agree with each other.
+
+## E. People
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| E1 | Find a hiker by name or handle and follow them (public) | Followed at once |
+| E2 | Follow a private hiker | Shows as requested, can be cancelled |
+| E3 | Request count on the feed; approve or reject | Count and lists update |
+| E4 | Remove a follower; unfollow someone | Gone from both hikers' lists |
+| E5 | Turn a private account on and off | Saved after a reload |
+
+## F. Recording on a phone
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| F1 | Start, lock the phone and walk | Keeps recording; the point count has grown |
+| F2 | Pause for a break, then resume | The break isn't counted as moving |
+| F3 | Close the app without finishing, then open it | Carries on by itself and says where nothing was saved |
+| F4 | Finish after driving home | Offers to trim the drive; "Keep all" leaves it |
+| F5 | Trim both ends by hand | The hike is shorter; the full track stays on the phone |
+| F6 | Record in airplane mode, then add it once online | Nothing is lost, and adding it twice makes one hike |
+| F7 | Delete a recording, or discard one, then bring it back | It waits under recently deleted for 30 days, with its track |
+| F8 | Delete it for good | Gone from the phone at once, with no copy of its track left |
+
+## G. When things go wrong
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| G1 | Server unreachable on each main screen | Says so and offers a retry; never blank |
+| G2 | Trail page that doesn't exist | Clear message and a way back |
+| G3 | Screen sizes 375, 768 and 1280 wide | Nothing cut off or overlapping |
+| G4 | Very long names and comments | Wrap or shorten cleanly |
+| G5 | Another hiker's private data through the API | Refused |
+
+## Results: December 23, 2026
+
+Tested at commit `4937b30` with made-up hikers on local servers: web at 375, 768 and 1280 wide, and an iPhone 17e simulator. Section D was also checked through the API.
+
+| Section | Passed | Failed |
+| --- | --- | --- |
+| A. Signing in | All | |
+| B. Logging a hike | All | |
+| C. Ranking | C1 to C8 | C9: the feed repeats the trail, and the new rating and comment are dropped |
+| D. Two hikers | All but D6 and D10 on screen, with exact averages | D6, D10: scores can be read from the leaderboard and other API answers |
+| E. People | All | |
+| G. When things go wrong | G2 to G5 | G1: hiker search and Settings say there is nothing instead of showing an error |
+
+Not every row was run on both web and iPhone. On iPhone, B7 to B9, B12, C9, D3, D4, D8, D9, D11 to D13, A6, G1 and G3 weren't tried on screen.
+
+Not tested: a real phone, Android, real Strava, landscape, large text and screen readers.
+
+## Retest after fixes: December 23, 2026
+
+The problems above were fixed on top of `4937b30` and retested in part.
+
+| Flows | How | Result |
+| --- | --- | --- |
+| C9, C10, D6, D10, D14 and the rest of the score rules | Backend tests (194 passed) and API calls | Passed |
+| C9, C10 parallel and repeated requests | 8 identical requests at once against a local server | One hike, one rating, one vote |
+| C9, D2, D10, E2, G1 | Web in the built-in browser, mostly at 375 wide | Passed |
+| Feed, empty feed and sign out confirmation | Web at 1280 wide | Passed |
+
+Not tested after the fixes: iPhone and Android on screen (both bundles build), including the search keyboard and the tall sheet fixes; web at 768 wide.
+
+## New flows: December 24, 2026
+
+| Flows | How | Result |
+| --- | --- | --- |
+| B14 to B16 | Web at phone width, and backend tests | Passed |
+| B17 | Backend tests | Passed |
+| C9, C11, C12 | Web at phone width, and backend tests. C12 was tried on screen only with the comment left as it was | Passed |
+
+Not tested: these flows on iPhone or Android on screen, and section F on a real phone.

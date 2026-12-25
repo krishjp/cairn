@@ -1,0 +1,242 @@
+import React, { useState } from 'react';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { Colors } from '../constants/Colors';
+import { useAuth } from '../context/AuthContext';
+import { useFocusBorder } from '../hooks/useFocusBorder';
+import { useOneAtATime } from '../hooks/useOneAtATime';
+import { usePartRoute } from '../hooks/usePartRoute';
+import { daysAgo, monthGrid } from '../lib/date';
+import { formatMiles, toSeconds } from '../lib/format';
+import { hasParts, Part, TrailSummary, withArticle } from '../lib/sections';
+import { PartPicker } from './PartPicker';
+import { Sheet, SheetButton, sheetStyles } from './Sheet';
+import { Radius } from '../constants/Layout';
+
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+interface Props {
+  /** The trail to log, or null while the sheet is closed. */
+  trail: TrailSummary | null;
+  onClose: () => void;
+}
+
+/** "I hiked this": say which part if the trail is a long one, pick a day and maybe a time, then go straight to ranking the hike. */
+export function LogHikeSheet({ trail, onClose }: Props) {
+  // Mounted per trail, so every opening starts from the first step
+  return trail && <LogHike key={trail.id} trail={trail} onClose={onClose} />;
+}
+
+function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void }) {
+  const { api } = useAuth();
+  const getPartRoute = usePartRoute();
+  const { isBusy, run } = useOneAtATime();
+  const asksPart = hasParts(trail);
+  const [step, setStep] = useState<'list' | 'range' | 'day'>(asksPart ? 'list' : 'day');
+  const [part, setPart] = useState<Part>(trail);
+  const [day, setDay] = useState(daysAgo(0));
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () =>
+    run(async () => {
+      setError(null);
+      try {
+        const routeId = await getPartRoute(trail.id, part);
+        await api('/activities/manual', {
+          method: 'POST',
+          body: { route_id: routeId, hiked_on: day, moving_time: toSeconds(hours, minutes) },
+        });
+        onClose();
+        router.push(`/ranking?fixed_id=${routeId}&logged=1`);
+      } catch (e: any) {
+        setError(e.message);
+      }
+    });
+
+  if (step !== 'day') {
+    return (
+      <Sheet visible title="Which part?" onClose={onClose} onBack={step === 'range' ? () => setStep('list') : undefined}>
+        <PartPicker
+          trail={trail}
+          view={step}
+          initial={'id' in part ? undefined : part}
+          onChooseRange={() => setStep('range')}
+          onPick={(picked) => {
+            setPart(picked);
+            setError(null);
+            setStep('day');
+          }}
+        />
+      </Sheet>
+    );
+  }
+
+  const choices = [
+    { label: 'Today', isSelected: !showCalendar && day === daysAgo(0), onPress: () => { setDay(daysAgo(0)); setShowCalendar(false); } },
+    { label: 'Yesterday', isSelected: !showCalendar && day === daysAgo(1), onPress: () => { setDay(daysAgo(1)); setShowCalendar(false); } },
+    { label: 'Earlier', isSelected: showCalendar, onPress: () => setShowCalendar(true) },
+  ];
+  const isWhole = 'id' in part && part.id === trail.id;
+  // A section opened from its own page belongs to its parent; one picked here belongs to this trail
+  const fullTrail = isWhole ? trail.parent?.name : trail.name;
+
+  return (
+    <Sheet visible title="I hiked this" onClose={onClose} onBack={asksPart ? () => setStep('id' in part ? 'list' : 'range') : undefined}>
+      <Text style={styles.trailName}>{part.name}</Text>
+      <Text style={sheetStyles.sub}>
+        {[part.length_m ? formatMiles(part.length_m) : null, fullTrail && `part of ${withArticle(fullTrail)}`].filter(Boolean).join(' • ')}
+      </Text>
+      <View style={styles.choices}>
+        {choices.map((choice) => (
+          <TouchableOpacity
+            key={choice.label}
+            style={[styles.choice, choice.isSelected && styles.choiceSelected]}
+            onPress={choice.onPress}
+            accessibilityRole="button"
+            aria-selected={choice.isSelected}
+          >
+            <Text style={[styles.choiceText, choice.isSelected && styles.choiceTextSelected]}>{choice.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {showCalendar && <Calendar value={day} onChange={setDay} />}
+      <Text style={styles.timeLabel}>Time hiking (optional)</Text>
+      <View style={styles.time}>
+        <TimeField unit="hr" label="Hours hiking" value={hours} onChange={setHours} />
+        <TimeField unit="min" label="Minutes hiking" value={minutes} onChange={setMinutes} />
+      </View>
+      {error && <Text style={sheetStyles.error}>{error}</Text>}
+      <SheetButton label="Log and rank" onPress={save} disabled={isBusy} />
+    </Sheet>
+  );
+}
+
+interface TimeFieldProps {
+  unit: string;
+  label: string;
+  value: string;
+  onChange: (digits: string) => void;
+}
+
+function TimeField({ unit, label, value, onChange }: TimeFieldProps) {
+  const { focusStyle, focusProps } = useFocusBorder();
+  return (
+    <View style={[styles.timeField, focusStyle]}>
+      <TextInput
+        style={[styles.timeInput, { outlineStyle: 'none' } as any]}
+        value={value}
+        onChangeText={(text) => onChange(text.replace(/\D/g, ''))}
+        {...focusProps}
+        placeholder="0"
+        placeholderTextColor={Colors.textSecondary}
+        keyboardType="number-pad"
+        maxLength={3}
+        selectTextOnFocus
+        selectionColor={Colors.primary}
+        accessibilityLabel={label}
+      />
+      <Text style={styles.timeUnit} aria-hidden>{unit}</Text>
+    </View>
+  );
+}
+
+function Calendar({ value, onChange }: { value: string; onChange: (day: string) => void }) {
+  const today = daysAgo(0);
+  const [year, monthNumber] = value.split('-').map(Number);
+  const [month, setMonth] = useState(new Date(year, monthNumber - 1, 1));
+  const move = (months: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + months, 1));
+  const now = new Date();
+  const isThisMonth = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
+
+  return (
+    <View style={styles.calendar}>
+      <View style={styles.monthRow}>
+        <MonthButton icon="play-back" label="Previous year" onPress={() => move(-12)} />
+        <MonthButton icon="chevron-back" label="Previous month" onPress={() => move(-1)} />
+        <Text style={styles.monthName}>
+          {month.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
+        </Text>
+        <MonthButton icon="chevron-forward" label="Next month" onPress={() => move(1)} disabled={isThisMonth} />
+      </View>
+      <View style={styles.week}>
+        {WEEKDAYS.map((weekday, i) => (
+          <Text key={i} style={styles.weekday} aria-hidden>{weekday}</Text>
+        ))}
+      </View>
+      {monthGrid(month.getFullYear(), month.getMonth()).map((week, row) => (
+        <View key={row} style={styles.week}>
+          {week.map((day, column) =>
+            day ? (
+              <TouchableOpacity
+                key={day}
+                style={[styles.day, day === value && styles.daySelected]}
+                onPress={() => onChange(day)}
+                disabled={day > today}
+                accessibilityRole="button"
+                accessibilityLabel={new Date(`${day}T00:00:00`).toLocaleDateString()}
+                aria-selected={day === value}
+              >
+                <Text style={[styles.dayText, day > today && styles.dayTextOff, day === value && styles.dayTextSelected]}>
+                  {Number(day.slice(8))}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View key={column} style={styles.day} />
+            )
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+interface MonthButtonProps {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}
+
+function MonthButton({ icon, label, onPress, disabled }: MonthButtonProps) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={disabled}
+      style={styles.monthButton}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Ionicons name={icon} size={18} color={disabled ? Colors.border : Colors.text} />
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  trailName: { fontSize: 18, color: Colors.text, marginBottom: 4 },
+  choices: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  choice: { flex: 1, minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  choiceSelected: { borderColor: Colors.primary },
+  choiceText: { fontSize: 14, color: Colors.textSecondary },
+  choiceTextSelected: { color: Colors.text, fontWeight: '700' },
+  timeLabel: { fontSize: 14, color: Colors.textSecondary, marginBottom: 8 },
+  time: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  timeField: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: Radius.control, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  timeInput: { flex: 1, minWidth: 0, minHeight: 46, color: Colors.text, fontSize: 16 },
+  timeUnit: { color: Colors.textSecondary, fontSize: 14 },
+  // Wider than the rest of the sheet, so seven days stay wide enough to tap
+  calendar: { marginBottom: 16, marginHorizontal: -8 },
+  monthRow: { flexDirection: 'row', alignItems: 'center' },
+  monthButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  monthName: { flex: 1, textAlign: 'center', color: Colors.text, fontSize: 15 },
+  week: { flexDirection: 'row' },
+  weekday: { flex: 1, textAlign: 'center', color: Colors.textSecondary, fontSize: 11, paddingVertical: 4 },
+  day: { flex: 1, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center' },
+  daySelected: { backgroundColor: Colors.primary },
+  dayText: { color: Colors.text, fontSize: 15 },
+  dayTextOff: { color: Colors.border },
+  dayTextSelected: { color: Colors.onPrimary, fontWeight: '700' },
+});

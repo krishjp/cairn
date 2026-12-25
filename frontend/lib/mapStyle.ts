@@ -1,0 +1,123 @@
+import type { ExpressionSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import { Colors } from '../constants/Colors';
+
+/** OpenFreeMap: free, no key. Needs the credit in MapCredit.tsx. */
+export const TILES_SOURCE = 'tiles';
+export const TILES_URL = 'https://tiles.openfreemap.org/planet';
+export const TRAIL_SOURCE = 'trail';
+/** The same data again. Phones hold back a whole source until its lettering has downloaded. */
+export const NAMES_SOURCE = 'trail-names';
+
+const FONT = ['Noto Sans Regular'];
+const NAME: ExpressionSpecification = ['coalesce', ['get', 'name:latin'], ['get', 'name']];
+const WATER = '#1B2B33';
+const HALO = { 'text-halo-color': Colors.background, 'text-halo-width': 1.5 };
+
+const tiles = { source: TILES_SOURCE } as const;
+
+/**
+ * Part of the app rather than downloaded, so the trail can be drawn without a connection.
+ * Only the tiles and the lettering come from the network.
+ */
+export const mapStyle: StyleSpecification = {
+  version: 8,
+  sources: { [TILES_SOURCE]: { type: 'vector', url: TILES_URL } },
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  layers: [
+    { id: 'background', type: 'background', paint: { 'background-color': Colors.surface } },
+    { id: 'wood', type: 'fill', ...tiles, 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wood'], paint: { 'fill-color': '#1C261C' } },
+    { id: 'ice', type: 'fill', ...tiles, 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'ice'], paint: { 'fill-color': '#2A3336' } },
+    { id: 'water', type: 'fill', ...tiles, 'source-layer': 'water', paint: { 'fill-color': WATER } },
+    { id: 'waterway', type: 'line', ...tiles, 'source-layer': 'waterway', minzoom: 9, paint: { 'line-color': WATER, 'line-width': 1.5 } },
+    {
+      id: 'road',
+      type: 'line',
+      ...tiles,
+      'source-layer': 'transportation',
+      filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track'], true, false],
+      paint: { 'line-color': '#3A443A', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 14, 3] },
+    },
+    {
+      id: 'path',
+      type: 'line',
+      ...tiles,
+      'source-layer': 'transportation',
+      minzoom: 11,
+      filter: ['==', ['get', 'class'], 'path'],
+      paint: { 'line-color': '#566256', 'line-width': 1, 'line-dasharray': [3, 2] },
+    },
+    {
+      id: 'water-name',
+      type: 'symbol',
+      ...tiles,
+      'source-layer': 'water_name',
+      minzoom: 10,
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: { 'text-field': NAME, 'text-font': FONT, 'text-size': 11, 'text-max-width': 7 },
+      paint: { 'text-color': '#6F8F9E', ...HALO },
+    },
+    {
+      id: 'peak',
+      type: 'symbol',
+      ...tiles,
+      'source-layer': 'mountain_peak',
+      minzoom: 10,
+      layout: { 'text-field': NAME, 'text-font': FONT, 'text-size': 11, 'text-max-width': 7 },
+      paint: { 'text-color': '#8D9A8D', ...HALO },
+    },
+    {
+      id: 'town',
+      type: 'symbol',
+      ...tiles,
+      'source-layer': 'place',
+      filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+      layout: { 'text-field': NAME, 'text-font': FONT, 'text-size': 12 },
+      paint: { 'text-color': '#8D9A8D', ...HALO },
+    },
+  ],
+};
+
+const hasRole = (role: string): ExpressionSpecification => ['==', ['get', 'role'], role];
+const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
+const trail = { source: TRAIL_SOURCE } as const;
+
+/** The trail and what's chosen on it, bottom to top. See trailFeatures. */
+export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] = [
+  { id: 'trail-line', type: 'line', ...trail, filter: hasRole('trail'), layout: round, paint: { 'line-color': Colors.textSecondary, 'line-width': 2.5 } },
+  { id: 'trail-part', type: 'line', ...trail, filter: hasRole('part'), layout: round, paint: { 'line-color': Colors.primary, 'line-width': 6 } },
+  {
+    id: 'trail-places',
+    type: 'circle',
+    ...trail,
+    filter: hasRole('place'),
+    paint: {
+      'circle-color': Colors.background,
+      'circle-stroke-color': Colors.accent,
+      // Small while they crowd each other
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 1, 12, 4],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 0.75, 12, 2],
+    },
+  },
+  { id: 'trail-start', type: 'circle', ...trail, filter: hasRole('start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': Colors.primary, 'circle-stroke-width': 4 } },
+  { id: 'trail-end', type: 'circle', ...trail, filter: hasRole('end'), paint: { 'circle-color': Colors.primary, 'circle-radius': 8, 'circle-stroke-color': Colors.text, 'circle-stroke-width': 2.5 } },
+];
+
+/** Missing without a connection, which must not hide the rest. */
+export const nameLayer: SymbolLayerSpecification = {
+  id: 'trail-place-names',
+  type: 'symbol',
+  source: NAMES_SOURCE,
+  filter: hasRole('place'),
+  layout: {
+    'text-field': ['get', 'name'],
+    'text-font': FONT,
+    'text-size': 12,
+    'text-max-width': 8,
+    // Beside the trail rather than on it, where there is room
+    'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+    'text-radial-offset': 0.8,
+    'text-justify': 'auto',
+    'symbol-sort-key': ['get', 'rank'],
+  },
+  paint: { 'text-color': Colors.text, ...HALO },
+};

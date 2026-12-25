@@ -4,6 +4,7 @@ from jose import jwt
 from pydantic import ValidationError
 from sqlmodel import Session
 import uuid
+from typing import Optional
 
 from app.core.config import settings
 from app.core.db import get_session
@@ -12,6 +13,13 @@ from app.models.models import User
 reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
 )
+
+
+def _session_over() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+    )
 
 
 def get_current_user(
@@ -27,6 +35,8 @@ def get_current_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Could not validate credentials",
             )
+    except jwt.ExpiredSignatureError:
+        raise _session_over()
     except (jwt.JWTError, ValidationError):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -34,9 +44,28 @@ def get_current_user(
         )
 
     user = session.get(User, uuid.UUID(token_data_sub))
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    # Gone, or signed out everywhere since the token was issued
+    if not user or payload.get("ver", 0) != user.token_version:
+        raise _session_over()
     return user
+
+
+optional_oauth2 = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.API_V1_STR}/login/access-token", auto_error=False
+)
+
+
+def get_optional_user(
+    session: Session = Depends(get_session),
+    token: Optional[str] = Depends(optional_oauth2),
+) -> Optional[User]:
+    """The signed-in user on a public endpoint, or None. A bad token is ignored."""
+    if not token:
+        return None
+    try:
+        return get_current_user(session, token)
+    except HTTPException:
+        return None
 
 
 def get_current_admin_user(

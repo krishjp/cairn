@@ -1,0 +1,394 @@
+"""
+Compares our trails with the government's, from the USGS National Digital Trails data,
+which is in the public domain and includes the National Park Service's own lines.
+
+Neither is always right, so an admin decides which line to use where they differ, and
+whether to add trails that we don't have.
+"""
+
+import logging
+import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+import requests
+import shapely
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString
+from sqlmodel import Session, delete, func, or_, select
+
+from app.core.config import settings
+from app.models.models import (
+    CanonicalRoute,
+    OfficialTrail,
+    SectionSuggestion,
+    TrailApproach,
+    TrailPoint,
+)
+from app.services.approaches import (
+    MAX_LINE_POINTS,
+    MAX_SECTION_MOVE_M,
+    ApproachError,
+    join_way,
+)
+from app.services.osm_lines import join_ways, main_ways, named_trails
+from app.services.sections import move_sections
+from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
+
+logger = logging.getLogger(__name__)
+
+# The trails layer of The National Map
+TRAILS_URL = (
+    "https://carto.nationalmap.gov/arcgis/rest/services/transportation/MapServer/37"
+    "/query"
+)
+PAGE_SIZE = 1000
+MAX_PAGES = 50
+# Two maps of one path are usually this close
+SAME_PATH_M = 40.0
+# Trails with the same name this far apart are different ones
+SAME_TRAIL_M = 200.0
+# Differences smaller than either of these aren't worth asking about
+MIN_DIFFERENCE_M = 300.0
+MIN_DIFFERENCE_SHARE = 0.1
+# A trail is new if we have less than this much of it, under any name
+MAX_KNOWN_SHARE = 0.5
+# How far past an area trails are fetched too, so those at its edge are complete
+EDGE_DEGREES = 0.03
+# Names that say what a path is, not which one, and town paths
+PLAIN_NAME = re.compile(
+    r".*(sidewalk|pathways?|footpath|boardwalk|paved path)|"
+    r"((unnamed|bike|foot|paved|access|stock|the|trails?|paths?|pathways?|footpath|"
+    r"sidewalk|bridge|boardwalk|road|connector|spur)\W*)+"
+)
+
+
+def fetch_official_trails(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """The government's trails that have a name in a bounding box. None if that failed."""
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    query = {
+        "f": "geojson",
+        "where": "name IS NOT NULL AND trailtype = 'Terra Trail'",
+        "geometry": f"{west - EDGE_DEGREES},{south - EDGE_DEGREES},"
+        f"{east + EDGE_DEGREES},{north + EDGE_DEGREES}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": 4326,
+        "outSR": 4326,
+        "outFields": "name,sourceoriginator,hikerpedestrian",
+        "orderByFields": "objectid",
+        "resultRecordCount": PAGE_SIZE,
+    }
+    found = []
+    for _ in range(MAX_PAGES):
+        try:
+            response = requests.get(
+                TRAILS_URL,
+                params={**query, "resultOffset": len(found)},
+                headers={"User-Agent": "Cairn-Project/1.0"},
+                timeout=60,
+            )
+            response.raise_for_status()
+            page = response.json()["features"]  # Errors come without any
+        except Exception as e:
+            logger.error(f"Error fetching from The National Map: {e}")
+            return None
+        found += page
+        if len(page) < PAGE_SIZE:
+            return found
+    logger.error("The National Map has too many trails here. Import a smaller area.")
+    return None
+
+
+def same_name(name: str) -> str:
+    """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
+    words = re.sub(r"['’.]", "", name.casefold())
+    words = re.sub(r"\W+", " ", words).strip()
+    return re.sub(r"^the | (trail|path|route)$", "", words)
+
+
+def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The official trails, each put together from its pieces."""
+    pieces, source_of = [], {}
+    for feature in features:
+        about, shape = feature["properties"], feature["geometry"]
+        name = (about.get("name") or "").strip()
+        if (
+            not shape
+            or not name
+            or PLAIN_NAME.fullmatch(name.casefold())
+            or (about.get("hikerpedestrian") or "Yes")[0] != "Y"
+        ):
+            continue
+        lines = shape["coordinates"]
+        for line in [lines] if shape["type"] == "LineString" else lines:
+            id = len(pieces) + 1
+            source_of[id] = about.get("sourceoriginator") or "USGS"
+            points = [{"lon": round(p[0], 6), "lat": round(p[1], 6)} for p in line]
+            pieces.append({"id": id, "tags": {"name": name}, "geometry": points})
+    return [
+        {
+            "name": trail["tags"]["name"],
+            "source": source_of[-trail["id"]],
+            "line": LineString(join_ways(main_ways(trail))),
+        }
+        for trail in named_trails(pieces, [])
+    ]
+
+
+def _flat(line: LineString, latitude: float) -> LineString:
+    """In metres, near this latitude."""
+    scale = [METERS_PER_DEGREE * np.cos(np.radians(latitude)), METERS_PER_DEGREE]
+    return LineString(np.asarray(line.coords)[:, :2] * scale)
+
+
+def misses_part(ours: LineString, official: LineString) -> bool:
+    """
+    Whether the official line goes where ours doesn't, or measures the same ground
+    differently. Agencies often name less of a trail, so ours being longer is fine.
+    """
+    latitude = official.coords[0][1]
+    a, b = _flat(ours, latitude), _flat(official, latitude)
+    lengths = TrailLine.of(ours).length, TrailLine.of(official).length
+    enough = max(MIN_DIFFERENCE_M, MIN_DIFFERENCE_SHARE * max(lengths))
+    if b.difference(a.buffer(SAME_PATH_M)).length >= enough:
+        return True
+    is_same_ground = a.difference(b.buffer(SAME_PATH_M)).length < enough
+    return is_same_ground and abs(lengths[0] - lengths[1]) >= enough
+
+
+def _is_near(a: LineString, b: LineString) -> bool:
+    latitude = b.coords[0][1]
+    return _flat(a, latitude).dwithin(_flat(b, latitude), SAME_TRAIL_M)
+
+
+def _is_known(line: LineString, session: Session) -> bool:
+    """Whether most of a line is on trails we have, whatever they are called."""
+    reach = SAME_PATH_M / METERS_PER_DEGREE * 2
+    routes = session.exec(
+        select(CanonicalRoute).where(
+            CanonicalRoute.parent_id.is_(None),
+            func.ST_DWithin(CanonicalRoute.geometry, from_shape(line, 4326), reach),
+        )
+    ).all()
+    latitude = line.coords[0][1]
+    left = flat = _flat(line, latitude)
+    for route in routes:
+        ours = _flat(to_shape(route.geometry), latitude)
+        left = left.difference(ours.buffer(SAME_PATH_M))
+    return left.length <= (1 - MAX_KNOWN_SHARE) * flat.length
+
+
+def compare_official(
+    features: List[Dict[str, Any]],
+    ours: Dict[int, tuple[str, LineString]],
+    bbox: str,
+    session: Session,
+) -> None:
+    """
+    Asks an admin about official trails that differ from ours or are missing, unless one
+    has decided already. `ours` has the name and OSM line of each trail just imported.
+    """
+    south, west, north, east = (float(value) for value in bbox.split(","))
+    area = shapely.box(west, south, east, north)
+    whole_area = area.buffer(EDGE_DEGREES)
+    rows = [(r, LineString(r.line)) for r in session.exec(select(OfficialTrail)).all()]
+    done = {row.route_id for row, _ in rows if row.status != "pending"}
+    trails = [t for t in join_official(features) if t["line"].intersects(area)]
+    for trail in sorted(trails, key=lambda t: -t["line"].length):
+        name, line = same_name(trail["name"]), trail["line"]
+        same = {
+            id: our_line
+            for id, (our_name, our_line) in ours.items()
+            if same_name(our_name) == name and _is_near(our_line, line)
+        }
+        if same:
+            route_id = max(same, key=lambda id: same[id].length)
+            if route_id in done:  # Answered, or another part of it is asked about
+                continue
+            # Past the edge of the import, either could be incomplete
+            is_wanted = whole_area.contains(
+                shapely.union(same[route_id], line)
+            ) and all(misses_part(our_line, line) for our_line in same.values())
+        else:
+            route_id = None
+            is_wanted = not _is_known(line, session)
+        row = next(
+            (
+                row
+                for row, its_line in rows
+                if (route_id and row.route_id == route_id)
+                or (same_name(row.name) == name and _is_near(its_line, line))
+            ),
+            None,
+        )
+        if row and row.status != "pending":
+            continue
+        if is_wanted:
+            row = row or OfficialTrail()
+            row.route_id, row.name = route_id, trail["name"]
+            row.source, row.length_m = trail["source"], TrailLine.of(line).length
+            row.line = [list(point) for point in line.coords]
+            session.add(row)
+            done.add(route_id)
+        elif row:  # The maps agree now
+            session.delete(row)
+            rows = [(other, its) for other, its in rows if other is not row]
+    session.commit()
+
+
+def used_line(route: Optional[CanonicalRoute], session: Session):
+    """The official line an admin chose for a trail, if any."""
+    row = (
+        route
+        and session.exec(
+            select(OfficialTrail).where(
+                OfficialTrail.route_id == route.id, OfficialTrail.status == "used"
+            )
+        ).first()
+    )
+    return LineString(row.line) if row else None
+
+
+def added_before(
+    name: str, line: LineString, session: Session
+) -> Optional[CanonicalRoute]:
+    """A trail added from an official map that OpenStreetMap has now as well."""
+    rows = session.exec(
+        select(OfficialTrail, CanonicalRoute)
+        .join(CanonicalRoute, CanonicalRoute.id == OfficialTrail.route_id)
+        .where(OfficialTrail.status == "used", CanonicalRoute.osm_id.is_(None))
+    ).all()
+    for row, route in rows:
+        names = {same_name(row.name), same_name(route.name)}
+        if same_name(name) in names and _is_near(LineString(row.line), line):
+            return route
+    return None
+
+
+def _with_way(route: CanonicalRoute, line: LineString, session: Session):
+    """An official line in our trail's direction, with the way to its start if added."""
+    approach = session.get(TrailApproach, route.id)
+    if approach and approach.status == "joined":
+        return join_way(approach.ways[0]["line"], line)
+    start = to_shape(route.geometry).coords[0]
+    ends = [geodesic_length([start, line.coords[i]]) for i in (0, -1)]
+    return line if ends[0] <= ends[1] else line.reverse()
+
+
+def _waiting(columns):
+    """Where a trail starts is asked first, since that changes its line."""
+    asks_start = select(TrailApproach.route_id).where(TrailApproach.status == "pending")
+    return select(*columns).where(
+        OfficialTrail.status == "pending",
+        or_(
+            OfficialTrail.route_id.is_(None), OfficialTrail.route_id.not_in(asks_start)
+        ),
+    )
+
+
+def _drawn(line: LineString) -> dict:
+    trail = TrailLine.of(line)
+    return {"length_m": trail.length, "line": trail.simplified(MAX_LINE_POINTS)}
+
+
+def waiting_official(limit: int, session: Session) -> dict:
+    """Trails that differ from ours, then missing ones, and how many there are."""
+    rows = session.exec(
+        _waiting((OfficialTrail,))
+        .order_by(OfficialTrail.route_id.is_(None), OfficialTrail.length_m.desc())
+        .limit(limit)
+    ).all()
+    items = []
+    for row in rows:
+        line, ours = LineString(row.line), None
+        if row.route_id:
+            route = session.get(CanonicalRoute, row.route_id)
+            line = _with_way(route, line, session) or line
+            ours = {"name": route.name, **_drawn(to_shape(route.geometry))}
+        items.append(
+            {
+                "id": row.id,
+                "name": row.name,
+                "source": row.source,
+                "ours": ours,
+                **_drawn(line),
+            }
+        )
+    total = session.exec(_waiting((func.count(OfficialTrail.id),))).one()
+    return {"total": total, "items": items}
+
+
+def _lock_pending(id: int, session: Session) -> OfficialTrail:
+    row = session.exec(
+        select(OfficialTrail)
+        .where(OfficialTrail.id == id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not row:
+        raise ApproachError("This trail isn't waiting for an answer.", 404)
+    if row.status != "pending":
+        raise ApproachError("This trail was already answered.")
+    return row
+
+
+def _decide(row: OfficialTrail, status: str, session: Session) -> None:
+    row.status, row.decided_at = status, datetime.utcnow()
+    session.commit()
+
+
+def skip_official(id: int, session: Session) -> None:
+    """Keeps ours, or leaves the trail out. Later imports don't ask again."""
+    _decide(_lock_pending(id, session), "skipped", session)
+
+
+def use_official(id: int, name: Optional[str], session: Session) -> int:
+    """
+    Gives our trail the official line, or adds the trail under this name. Returns the
+    trail's id. Its hikes and ratings stay, and later imports keep the line.
+    """
+    row = _lock_pending(id, session)
+    line = LineString(row.line)
+    if row.route_id is None:
+        route = CanonicalRoute(
+            name=name or row.name,
+            geometry=from_shape(line, srid=4326),
+            length_m=row.length_m,
+            rating_mu=5.0,
+            rating_sigma=settings.RANKING_INITIAL_SIGMA,
+            rating_score=5.0,
+        )
+        session.add(route)
+        session.flush()
+        row.route_id = route.id
+    else:
+        route = session.exec(
+            select(CanonicalRoute)
+            .where(CanonicalRoute.id == row.route_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one()
+        old = TrailLine.of(route.geometry)
+        whole = _with_way(route, line, session)
+        if whole is None:
+            raise ApproachError("The official line doesn't reach this trail's start.")
+        new = TrailLine.of(whole)
+        if not move_sections(route, new, MAX_SECTION_MOVE_M, session):
+            raise ApproachError(
+                "This trail has sections that the official line doesn't pass."
+            )
+        points = select(TrailPoint).where(TrailPoint.route_id == route.id)
+        for point in session.exec(points).all():
+            point.distance_m, away = new.locate(*old.point_at(point.distance_m))
+            if away > MAX_SECTION_MOVE_M:  # Only on the old line
+                session.delete(point)
+        route.geometry = from_shape(whole, srid=4326)
+        route.length_m = new.length
+        if whole.coords[-1] != line.coords[-1]:
+            row.line = row.line[::-1]
+    route_id = route.id
+    # Hikes that matched nothing get checked against it
+    session.exec(delete(SectionSuggestion))
+    _decide(row, "used", session)
+    return route_id

@@ -1,0 +1,222 @@
+"""Reads recorded tracks from GPX files. Uploads are untrusted input."""
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from statistics import median
+from typing import Optional
+from xml.etree.ElementTree import ParseError
+
+import pyproj
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import fromstring
+from shapely.geometry import LineString
+
+from app.services.geometry import simplify_geometry
+
+GEOD = pyproj.Geod(ellps="WGS84")
+# Slower than this between two points counts as standing still.
+MIN_MOVING_SPEED_MPS = 1 / 3.6  # 1 km/h
+# Web Mercator, used for matching, ends here.
+MAX_LATITUDE = 85.0
+# No hike comes near these. Lines that do are costly to measure and match.
+MAX_POINTS = 100_000
+MAX_STEP_M = 50_000.0
+# Further than this between two segments, a shuttle ride included, isn't one hike
+MAX_GAP_M = 200_000.0
+# Closer than this, the two sides of a pause are one stretch of path
+MIN_BREAK_M = 50.0
+MAX_TOTAL_M = 1_000_000.0
+# Some apps, Strava included, write one segment whatever happened. A wait this long,
+# and this many times the usual one, means the recording stopped.
+MIN_STOP_S = 60.0
+STOP_TIMES_USUAL = 10
+# Positions further apart than this, faster than any car, are GPS finding itself again
+MIN_LEAP_M = 100.0
+LEAP_SPEED_MPS = 40.0
+
+
+class GpxError(ValueError):
+    """The file can't be used; the message is shown to the user."""
+
+
+@dataclass
+class GpxTrack:
+    name: Optional[str]
+    line: LineString
+    distance_m: float
+    moving_time_s: Optional[int]  # None when the file has no usable timestamps
+    start: Optional[datetime]  # Naive UTC, like the rest of the database
+    # Vertices of `line` reached by a gap, not by the hiker: see _join
+    breaks: list[int]
+    # Seconds of moving time up to each vertex of `line`. None without timestamps
+    times: Optional[list[int]] = None
+
+
+def _local_name(element) -> str:
+    """Tag without its namespace, which differs between GPX 1.0 and 1.1."""
+    return element.tag.rsplit("}", 1)[-1] if isinstance(element.tag, str) else ""
+
+
+def _child_text(element, name: str) -> Optional[str]:
+    for child in element:
+        if _local_name(child) == name:
+            return (child.text or "").strip() or None
+    return None
+
+
+def _parse_time(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            return parsed
+        return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _parse_point(element) -> tuple[float, float, Optional[datetime]]:
+    try:
+        lat, lon = float(element.get("lat", "")), float(element.get("lon", ""))
+    except ValueError:
+        raise GpxError("This GPX file has a point without a valid position.")
+    # Written so that NaN fails too
+    if not (-MAX_LATITUDE <= lat <= MAX_LATITUDE and -180 <= lon <= 180):
+        raise GpxError("This GPX file has a point without a valid position.")
+    return lon, lat, _parse_time(_child_text(element, "time"))
+
+
+def _steps(points: list) -> list[float]:
+    """Metres from each point to the next."""
+    if len(points) < 2:
+        return []
+    lons = [p[0] for p in points]
+    lats = [p[1] for p in points]
+    return GEOD.inv(lons[:-1], lats[:-1], lons[1:], lats[1:])[2]
+
+
+def _check_size(segments: list, points: list) -> None:
+    """
+    A jump within a segment is refused, and so is a far bigger one between two. The
+    total includes the gaps, so that many of them can't add up to anything.
+    """
+    jumped = any(step > MAX_STEP_M for s in segments for step in _steps(s))
+    gaps = (_steps([a[-1], b[0]])[0] for a, b in zip(segments, segments[1:]))
+    if jumped or any(gap > MAX_GAP_M for gap in gaps):
+        limit = MAX_STEP_M if jumped else MAX_GAP_M
+        raise GpxError(
+            f"This GPX file jumps more than {limit / 1000:.0f} km between two "
+            "points, so it can't be a single hike."
+        )
+    if sum(_steps(points)) > MAX_TOTAL_M:
+        raise GpxError(
+            f"This GPX track is longer than {MAX_TOTAL_M / 1000:,.0f} km, "
+            "so it can't be a single hike."
+        )
+
+
+def _split_at_gaps(points: list) -> list[list]:
+    """A segment, divided where the recording stopped and went on somewhere else."""
+    waits = [
+        (b[2] - a[2]).total_seconds() if a[2] and b[2] else 0.0
+        for a, b in zip(points, points[1:])
+    ]
+    timed = [wait for wait in waits if wait > 0]
+    if not timed:
+        return [points]
+    # Some trackers only save a point every few minutes, so compare with the usual wait
+    stop = max(MIN_STOP_S, STOP_TIMES_USUAL * median(timed))
+    parts, first = [], 0
+    for i, (step, wait) in enumerate(zip(_steps(points), waits), start=1):
+        stopped = wait > stop and step > MIN_BREAK_M
+        leapt = wait > 0 and step > MIN_LEAP_M and step / wait > LEAP_SPEED_MPS
+        if stopped or leapt:
+            parts.append(points[first:i])
+            first = i
+    return [*parts, points[first:]]
+
+
+def _join(segments: list) -> tuple[LineString, list[int], list[int]]:
+    """
+    One line for the database, where it crosses ground that wasn't recorded, and
+    which point each of its vertices was. Segments are simplified one at a time, so
+    the ends of each gap are kept.
+    """
+    coords, breaks, count = [], [], 0
+    for segment in segments:
+        # The point's number goes along as the height, which simplifying ignores
+        part = [(lon, lat, count + i) for i, (lon, lat, _) in enumerate(segment)]
+        count += len(segment)
+        if len(part) > 1:
+            part = list(simplify_geometry(LineString(part)).coords)
+        if coords and _steps([coords[-1], part[0]])[0] > MIN_BREAK_M:
+            breaks.append(len(coords))
+        coords.extend(part)
+    line = LineString([(lon, lat) for lon, lat, _ in coords])
+    return line, breaks, [int(number) for _, _, number in coords]
+
+
+def parse_gpx(data: bytes) -> GpxTrack:
+    try:
+        root = fromstring(data, forbid_dtd=True)
+    except (ParseError, DefusedXmlException, ValueError, LookupError):
+        raise GpxError("This file isn't a readable GPX file.")
+    if _local_name(root) != "gpx":
+        raise GpxError("This file isn't a readable GPX file.")
+
+    name = None
+    segments = []
+    count = 0
+    for track in root:
+        if _local_name(track) != "trk":
+            continue
+        name = name or _child_text(track, "name")
+        for segment in track:
+            if _local_name(segment) == "trkseg":
+                elements = [p for p in segment if _local_name(p) == "trkpt"]
+                count += len(elements)
+                if count > MAX_POINTS:
+                    raise GpxError(
+                        f"This GPX file has more than {MAX_POINTS:,} points. "
+                        "Simplify it or split it into several hikes."
+                    )
+                points = [_parse_point(p) for p in elements]
+                if points:
+                    segments.append(points)
+
+    points = [point for segment in segments for point in segment]
+    _check_size(segments, points)
+    segments = [part for segment in segments for part in _split_at_gaps(segment)]
+
+    distance = moving = elapsed = 0.0
+    moved = []  # Moving time up to each point
+    # The recorder was off between segments, so those gaps don't count.
+    for segment in segments:
+        moved.append(moving)
+        for (lon1, lat1, t1), (lon2, lat2, t2) in zip(segment, segment[1:]):
+            step = GEOD.inv(lon1, lat1, lon2, lat2)[2]
+            distance += step
+            seconds = (t2 - t1).total_seconds() if t1 and t2 else 0
+            if seconds > 0:
+                elapsed += seconds
+                if step / seconds >= MIN_MOVING_SPEED_MPS:
+                    moving += seconds
+            moved.append(moving)
+
+    if distance <= 0:
+        raise GpxError(
+            "This GPX file has no recorded track. "
+            "Planned routes and waypoints can't be logged as hikes."
+        )
+
+    line, breaks, numbers = _join(segments)
+    return GpxTrack(
+        name=name[:200] if name else None,
+        line=line,
+        breaks=breaks,
+        times=[round(moved[i]) for i in numbers] if moving else None,
+        distance_m=round(distance, 1),
+        moving_time_s=round(moving or elapsed) or None,
+        start=next((time for _, _, time in points if time), None),
+    )

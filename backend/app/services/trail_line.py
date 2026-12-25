@@ -1,0 +1,153 @@
+"""Positions along a trail, in real metres."""
+
+from functools import cached_property
+
+import numpy as np
+import pyproj
+from geoalchemy2.shape import to_shape
+from shapely import wkt
+from shapely.geometry import LineString
+
+GEOD = pyproj.Geod(ellps="WGS84")
+METERS_PER_DEGREE = 111_320.0
+# Longer segments are split, so that treating each one as straight stays accurate.
+MAX_SEGMENT_M = 1000.0
+# Stops a line of huge jumps, saved before uploads were checked, from filling memory
+MAX_ADDED_POINTS = 100_000
+# How far a simplified line may stray, unless that leaves too many points
+SIMPLIFY_M = 5.0
+# A trail whose ends are this close comes back to where it starts
+LOOP_ENDS_M = 200.0
+
+
+def geodesic_length(coords) -> float:
+    """Length in metres of a line of (lon, lat) points."""
+    if len(coords) < 2:
+        return 0.0
+    lons, lats = np.asarray(coords, dtype=float)[:, :2].T
+    return float(GEOD.line_length(lons, lats))
+
+
+class TrailLine:
+    """A line that can be measured, cut and searched by distance from its start."""
+
+    def __init__(self, coords, breaks=None):
+        """`breaks` are vertices reached by a gap in a recording, which has no length."""
+        points = np.asarray(coords, dtype=float)[:, :2]
+        steps = GEOD.inv(points[:-1, 0], points[:-1, 1], points[1:, 0], points[1:, 1])[
+            2
+        ]
+        if breaks:
+            steps = np.array(steps)
+            steps[np.asarray(breaks) - 1] = 0.0
+        # Where the vertices given are, before any are added below
+        self.vertices_at = np.concatenate([[0.0], np.cumsum(steps)])
+        longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
+        parts = np.maximum(np.ceil(steps / longest), 1).astype(int)
+        if parts.max(initial=1) > 1:
+            pieces = [
+                np.linspace(a, b, n, endpoint=False)
+                for a, b, n in zip(points[:-1], points[1:], parts)
+            ]
+            points = np.vstack([*pieces, points[-1:]])
+            steps = np.repeat(steps / parts, parts)
+        self.points = points
+        self.steps = steps
+        self.at = np.concatenate([[0.0], np.cumsum(steps)])
+
+    @classmethod
+    def of(cls, geometry, breaks=None) -> "TrailLine":
+        """
+        From a shapely line or a geometry column's value, which is still the text it
+        was set to until the row is loaded from the database.
+        """
+        if isinstance(geometry, str):
+            geometry = wkt.loads(geometry)
+        elif not isinstance(geometry, LineString):
+            geometry = to_shape(geometry)
+        return cls(geometry.coords, breaks)
+
+    @property
+    def length(self) -> float:
+        return float(self.at[-1])
+
+    @cached_property
+    def is_loop(self) -> bool:
+        return bool(np.array_equal(self.points[0], self.points[-1])) and self.length > 0
+
+    @cached_property
+    def is_one_way(self) -> bool:
+        """Whether it ends somewhere else than it starts, so its length is one way."""
+        ends = [*self.points[0], *self.points[-1]]
+        return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
+
+    def point_at(self, distance_m: float) -> tuple[float, float]:
+        return (
+            float(np.interp(distance_m, self.at, self.points[:, 0])),
+            float(np.interp(distance_m, self.at, self.points[:, 1])),
+        )
+
+    def slice(self, start_m: float, end_m: float) -> LineString:
+        inside = (self.at > start_m) & (self.at < end_m)
+        return LineString(
+            [
+                self.point_at(start_m),
+                *map(tuple, self.points[inside]),
+                self.point_at(end_m),
+            ]
+        )
+
+    def simplified(self, max_points: int) -> list[tuple[float, float, float]]:
+        """
+        Fewer (lon, lat, distance from the start) points with nearly the same shape.
+        Distances are the full line's, since the simplified one is shorter.
+        """
+        scale = np.array(
+            [
+                METERS_PER_DEGREE * np.cos(np.radians(self.points[:, 1].mean())),
+                METERS_PER_DEGREE,
+            ]
+        )
+        # The distance goes along as the height, which simplifying keeps but ignores
+        line = LineString(np.column_stack([self.points * scale, self.at]))
+        tolerance = SIMPLIFY_M
+        simple = line.simplify(tolerance, preserve_topology=False)
+        while len(simple.coords) > max_points:
+            tolerance *= 1.25
+            simple = line.simplify(tolerance, preserve_topology=False)
+        return [
+            (round(x / scale[0], 5), round(y / scale[1], 5), round(at, 1))
+            for x, y, at in simple.coords
+        ]
+
+    def _nearest_on_segments(self, lon: float, lat: float):
+        """For every segment: distance in metres to the point, and the position there."""
+        scale = np.array(
+            [METERS_PER_DEGREE * np.cos(np.radians(lat)), METERS_PER_DEGREE]
+        )
+        local = (self.points - [lon, lat]) * scale
+        start, along = local[:-1], np.diff(local, axis=0)
+        squared = np.maximum((along**2).sum(axis=1), 1e-12)
+        fraction = np.clip(-(start * along).sum(axis=1) / squared, 0, 1)
+        away = np.hypot(*(start + along * fraction[:, None]).T)
+        return away, self.at[:-1] + fraction * self.steps
+
+    def locate(self, lon: float, lat: float) -> tuple[float, float]:
+        """The nearest place on the line: (position, distance from the line)."""
+        away, position = self._nearest_on_segments(lon, lat)
+        nearest = int(away.argmin())
+        return float(position[nearest]), float(away[nearest])
+
+    def locate_all(self, lon: float, lat: float, max_away_m: float) -> list[float]:
+        """
+        Every pass of the line by the point, for lines that loop or double back.
+        Empty if the line never comes within `max_away_m`.
+        """
+        away, position = self._nearest_on_segments(lon, lat)
+        limit = away.min() + 10
+        if away.min() > max_away_m:
+            return []
+        near = np.flatnonzero(away <= limit)
+        # Consecutive segments are one pass
+        passes = np.split(near, np.flatnonzero(np.diff(near) > 1) + 1)
+        return [float(position[p[away[p].argmin()]]) for p in passes]

@@ -2,7 +2,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
 
+PLACEHOLDER_SECRETS = {
+    "your-secret-key-for-development-change-in-prod",
+    "your_secret_key_for_development_change_in_prod",
+}
+
+
 class Settings(BaseSettings):
+    # "development" allows the shortcuts listed in unsafe_settings. Anything else is
+    # treated as production, so forgetting to set it is safe.
+    ENVIRONMENT: str = "production"
+
     PROJECT_NAME: str = "Cairn"
     API_V1_STR: str = "/api/v1"
 
@@ -16,15 +26,45 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 1 week
 
+    # Fakes Strava for local development. Anyone can log in as the mock hiker, so
+    # never turn this on in production.
+    STRAVA_MOCK: bool = False
     STRAVA_CLIENT_ID: Optional[str] = None
     STRAVA_CLIENT_SECRET: Optional[str] = None
     STRAVA_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
+    # When set, webhook events for any other subscription are refused
+    STRAVA_WEBHOOK_SUBSCRIPTION_ID: Optional[int] = None
     STRAVA_REDIRECT_URI: str = "http://localhost:8000/api/v1/strava/callback"
+
+    # Comma-separated places the OAuth flow may send a login token to. An entry
+    # with only a scheme (custom app schemes) allows any host/path; http(s) entries
+    # must name a host and match scheme, host and port exactly.
+    # exp:// is for Expo Go and should be removed in production.
+    ALLOWED_REDIRECT_ORIGINS: str = (
+        "cairn-app://,http://localhost:8081,http://localhost:19006,exp://"
+    )
+
+    # Email sign-in. PUBLIC_API_URL is this server as a phone or browser reaches it.
+    PUBLIC_API_URL: str = "http://localhost:8000"
+    # Without SMTP_HOST, sign-in emails are written to the log in development, and
+    # email sign-in is unavailable in production.
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587  # STARTTLS, or implicit TLS on 465
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    EMAIL_FROM: str = "Cairn <no-reply@localhost>"
+
+    # Header in which a trusted proxy puts the visitor's address, such as
+    # CF-Connecting-IP behind Cloudflare. Leave unset without a proxy: visitors could
+    # fake the header to get around the sign-in limits.
+    CLIENT_IP_HEADER: Optional[str] = None
+
+    # GPX uploads
+    GPX_MAX_BYTES: int = 10 * 1024 * 1024
 
     # Matching Constants
     MATCH_OVERLAP_THRESHOLD: float = 0.8
-    MATCH_BUFFER_METERS: float = 20.0
-    MATCH_SEARCH_RADIUS_METERS: float = 500.0
+    MATCH_BUFFER_METERS: float = 20.0  # On the ground
 
     # Ranking Constants (TrueSkill)
     RANKING_BETA: float = 1.0  # Distinguishability (performance noise)
@@ -34,14 +74,30 @@ class Settings(BaseSettings):
     RANKING_CALIBRATION_THRESHOLD: int = 5
 
     # Dynamic Bucket Percentiles (Must sum to 1.0)
-    RANKING_PERCENTILE_PEAK: float = 0.25  # Top 25%
-    RANKING_PERCENTILE_HIKE: float = 0.50  # Next 50%
     NGROK_AUTHTOKEN: Optional[str] = None
     NGROK_URL: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env", case_sensitive=True, extra="ignore"
     )
+
+    @property
+    def is_development(self) -> bool:
+        return self.ENVIRONMENT == "development"
+
+    def unsafe_settings(self) -> list[str]:
+        """Settings that would let someone sign in as another person in production."""
+        problems = []
+        if self.SECRET_KEY in PLACEHOLDER_SECRETS or len(self.SECRET_KEY) < 32:
+            problems.append(
+                "SECRET_KEY must be a random value of 32 or more characters"
+            )
+        if self.STRAVA_MOCK:
+            problems.append("STRAVA_MOCK must be off")
+        entries = [e.strip() for e in self.ALLOWED_REDIRECT_ORIGINS.split(",")]
+        if any(e.startswith("exp:") for e in entries):
+            problems.append("ALLOWED_REDIRECT_ORIGINS must not include exp://")
+        return problems
 
 
 settings = Settings()

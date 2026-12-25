@@ -1,0 +1,153 @@
+/** Hiking part of a trail: a section is a trail of its own, linked to the full one. */
+
+import type { LinePoint } from './trailMap';
+
+export const METERS_PER_MILE = 1609.34;
+/** Trails longer than this ask "Which part?", even before anyone has added a section. */
+const LONG_TRAIL_M = 15_000;
+/** People come back the same way on one-way trails up to this long, and hike longer ones through: 10 miles. */
+const MAX_RETURN_M = 10 * METERS_PER_MILE;
+/** How far from a named point a position can be and still go by its name. */
+const NEAR_POINT_M = 300;
+/** The longest section name the server takes. */
+const MAX_NAME_LENGTH = 100;
+/** Lengths are shown rounded, so typing the length shown must not count as past the end. */
+const ROUNDING_M = 0.05 * METERS_PER_MILE + 1;
+
+export interface TrailSummary {
+  id: number;
+  name: string;
+  length_m?: number | null;
+  /** It doesn't come back to where it starts. */
+  is_one_way?: boolean;
+  /** The full trail, when this is a section of one. */
+  parent?: { id: number; name: string } | null;
+  section_count?: number;
+}
+
+export interface Section {
+  id: number;
+  name: string;
+  start_m: number;
+  end_m: number;
+  length_m: number;
+  rating: number | null;
+  rating_count: number;
+}
+
+export interface TrailPoint {
+  id: number;
+  name: string;
+  kind: string;
+  distance_m: number;
+}
+
+export interface TrailSections {
+  trail: { id: number; name: string; length_m: number };
+  sections: Section[];
+  points: TrailPoint[];
+  line: LinePoint[];
+}
+
+export interface Range {
+  start_m: number;
+  end_m: number;
+  /** The places someone picked. Several can share a spot, so the distance alone doesn't say which. */
+  start_name?: string;
+  end_name?: string;
+}
+
+export interface Suggestion extends Range {
+  trail: { id: number; name: string; length_m: number };
+  name: string;
+  existing_section: { id: number; name: string } | null;
+  /** The hike covered all of the trail, usually with other paths too. */
+  is_whole?: boolean;
+}
+
+/** What was hiked: a trail or section that exists, or a stretch that may still need creating. */
+export type Part = { name: string; length_m?: number | null } & ({ id: number } | Range);
+
+/** The name a hiker gave the route of an unmatched hike, and what an admin said to it. */
+export interface RouteProposal {
+  name: string;
+  status: 'pending' | 'approved' | 'declined';
+  note: string | null;
+}
+
+/** A trail, or part of one, that a recorded hike went along. */
+export interface HikedTrail extends Suggestion {
+  is_whole: boolean;
+  /** How much of the hike was on it, from 0 to 1. */
+  share: number;
+}
+
+/** "all 1.3 mi" or "1.8 of 3.8 mi", for how much of a trail was hiked. */
+export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<HikedTrail, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
+  const miles = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
+  return is_whole ? `all ${miles(trail.length_m)} mi` : `${miles(end_m - start_m)} of ${miles(trail.length_m)} mi`;
+}
+
+/** "4.1 mi round trip", as other sites count it, or "12.5 mi one way" for sections and long trails. */
+export function trailDistance({ length_m, is_one_way, parent }: Pick<TrailSummary, 'length_m' | 'is_one_way' | 'parent'>): string | null {
+  if (!length_m) return null;
+  const miles = (meters: number) => `${(meters / METERS_PER_MILE).toFixed(1)} mi`;
+  if (!is_one_way) return miles(length_m);
+  return parent || length_m > MAX_RETURN_M ? `${miles(length_m)} one way` : `${miles(2 * length_m)} round trip`;
+}
+
+/** Whether to ask which part of the trail was hiked. */
+export function hasParts(trail: TrailSummary): boolean {
+  if (trail.parent) return false;
+  return (trail.section_count ?? 0) > 0 || (trail.length_m ?? 0) > LONG_TRAIL_M;
+}
+
+/** People hike trails both ways; a section always runs in the trail's own direction. */
+export function toRange(a: number, b: number): Range {
+  return { start_m: Math.min(a, b), end_m: Math.max(a, b) };
+}
+
+/** Reads a typed mile marker as metres along the trail. Null if it isn't a place on the trail. */
+export function parseMile(text: string, trailLength: number): number | null {
+  const value = text.trim().replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(value)) return null;
+  const meters = Number(value) * METERS_PER_MILE;
+  return meters <= trailLength + ROUNDING_M ? Math.min(meters, trailLength) : null;
+}
+
+export const toMileText = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
+
+/** The closest named point, if there is one close enough to describe this position. */
+export function pointAt(points: TrailPoint[], meters: number): TrailPoint | null {
+  const distance = (point: TrailPoint) => Math.abs(point.distance_m - meters);
+  const closest = points.reduce<TrailPoint | null>((best, p) => (!best || distance(p) < distance(best) ? p : best), null);
+  return closest && distance(closest) <= NEAR_POINT_M ? closest : null;
+}
+
+export function searchPoints(points: TrailPoint[], query: string): TrailPoint[] {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  return points.filter((point) => words.every((word) => point.name.toLowerCase().includes(word)));
+}
+
+/** Most ranked first. */
+export const byPopularity = (a: Section, b: Section) => b.rating_count - a.rating_count || a.start_m - b.start_m;
+
+/** Best first, with sections nobody has ranked at the end. */
+export const byRating = (a: Section, b: Section) => (b.rating ?? -1) - (a.rating ?? -1) || a.start_m - b.start_m;
+
+/** "the John Muir Trail", but "Half Dome". */
+export function withArticle(name: string): string {
+  return /^the\b/i.test(name) || !/\b(trail|path|route|loop|way|track)$/i.test(name) ? name : `the ${name}`;
+}
+
+/** " on the John Muir Trail", or nothing when the suggested name already starts with the trail's. */
+export function onTrail({ name, trail }: Pick<Suggestion, 'name' | 'trail'>): string {
+  return name.startsWith(trail.name) ? '' : ` on ${withArticle(trail.name)}`;
+}
+
+/** A new section's name when both ends were picked by name. Otherwise the server names it. */
+export function pickedName({ start_name, end_name }: Pick<Range, 'start_name' | 'end_name'>): string | undefined {
+  if (!start_name || !end_name || start_name === end_name) return undefined;
+  const name = `${start_name} to ${end_name}`;
+  return name.length <= MAX_NAME_LENGTH ? name : undefined;
+}

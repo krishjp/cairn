@@ -14,4 +14,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Not root, so a flaw in the server does not hand over the whole container
+RUN useradd --create-home --uid 1000 cairn
+USER cairn
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

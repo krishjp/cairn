@@ -1,3 +1,4 @@
+import pytest
 from app.services.ranking_service import (
     update_rating,
     calculate_match_quality,
@@ -79,35 +80,18 @@ def test_clipping():
     assert nl_mu >= 0.0
 
 
-def test_bucket_distribution():
-    """Testing the percentile-based bucket assignment."""
-    # With 12 hikes:
-    # Peak (25%) = 3
-    # Hike (50%) = 6
-    # Hill (25%) = 3
-    total = 12
-
-    # Check indices 0, 1, 2 (Peaks)
-    assert assign_bucket_label(0, total) == "Peak"
-    assert assign_bucket_label(2, total) == "Peak"
-
-    # Check index 3 (Hike)
-    assert assign_bucket_label(3, total) == "Another Hike"
-    assert assign_bucket_label(8, total) == "Another Hike"
-
-    # Check index 9 (Hill)
-    assert assign_bucket_label(9, total) == "A Hill"
-    assert assign_bucket_label(11, total) == "A Hill"
-
-    print("Bucket Distribution for 12 items: 3 Peak, 6 Hike, 3 Hill -> PASSED")
-
-
-def test_small_distribution():
-    """Testing distribution with very few items."""
-    # With 3 hikes, int(3*0.25) = 0. No peaks yet.
-    assert assign_bucket_label(0, 3) == "Another Hike"
-
-    # With 4 hikes, int(4*0.25) = 1. Top 1 is Peak.
-    assert assign_bucket_label(0, 4) == "Peak"
-    assert assign_bucket_label(1, 4) == "Another Hike"
-    print("Small Distribution (3 vs 4 items) -> PASSED")
+@pytest.mark.parametrize(
+    "score, label",
+    [
+        (10, "Peak"),
+        (8.5, "Peak"),
+        (7, "Peak"),
+        (6.999, "Peak"),  # Shown as 7.00
+        (6.95, "Another Hike"),
+        (4, "Another Hike"),
+        (3.95, "A Hill"),
+        (0, "A Hill"),
+    ],
+)
+def test_bucket_follows_the_score(score, label):
+    assert assign_bucket_label(score) == label

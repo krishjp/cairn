@@ -1,0 +1,226 @@
+"""Routes that hikers name themselves, which an admin approves before anyone sees them."""
+
+import logging
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString
+from sqlmodel import Session, delete, func, select
+
+from app.core.config import settings
+from app.core.rate_limit import RateLimiter
+from app.models.models import (
+    SOURCE_GPX,
+    Activity,
+    CanonicalRoute,
+    RouteProposal,
+    SectionSuggestion,
+    User,
+    as_utc,
+)
+from app.services.geometry import simplify_geometry
+from app.services.matching import trails_on_hike
+from app.services.sections import MIN_SECTION_M
+from app.services.trail_line import TrailLine
+
+logger = logging.getLogger(__name__)
+
+# Left off both ends, since a recording can start at someone's home or car
+HIDDEN_ENDS_M = 200.0  # Shown to hikers as a tenth of a mile
+# A pause leaves a small jump. Across a bigger one, nobody knows where the path goes.
+MAX_GAP_M = 100.0
+# For drawing the route to an admin
+MAX_LINE_POINTS = 500
+
+new_proposals = RateLimiter(limit=20, seconds=60 * 60)
+
+
+class ProposalError(ValueError):
+    """The message is shown to the user."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _line_of(activity: Activity) -> LineString:
+    """The route a recording would become. Raises ProposalError if it can't be one."""
+    if activity.source != SOURCE_GPX:
+        # Strava's terms don't let others see what came from it
+        raise ProposalError("Only a hike from a GPX file or a recording can be named.")
+    points = to_shape(activity.raw_polyline).coords
+    whole = TrailLine(points)
+    gaps = (points[i - 1 : i + 1] for i in activity.track_breaks or [])
+    if any(TrailLine(gap).length > MAX_GAP_M for gap in gaps):
+        raise ProposalError("This recording has gaps, so it can't become a route.")
+    if whole.length - 2 * HIDDEN_ENDS_M < MIN_SECTION_M:
+        raise ProposalError("This hike is too short to become a route.")
+    return simplify_geometry(
+        whole.slice(HIDDEN_ENDS_M, whole.length - HIDDEN_ENDS_M), 0.00002
+    )
+
+
+def _lock_activity(activity_id: uuid.UUID, session: Session) -> Optional[Activity]:
+    """Held so that a hiker and an admin can't change a proposal at the same time."""
+    return session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+
+
+def _own_activity(activity_id: uuid.UUID, user: User, session: Session) -> Activity:
+    activity = _lock_activity(activity_id, session)
+    if not activity or activity.user_id != user.id:
+        raise ProposalError("Activity not found", 404)
+    return activity
+
+
+def proposal_fields(proposal: Optional[RouteProposal]) -> Optional[dict]:
+    """A proposal as its hiker sees it."""
+    return proposal and proposal.model_dump(include={"name", "status", "note"})
+
+
+def propose(activity_id: uuid.UUID, name: str, user: User, session: Session) -> dict:
+    """Send a route in for approval, or change the name of one that isn't approved."""
+    activity = _own_activity(activity_id, user, session)
+    if activity.canonical_route_id is not None:
+        raise ProposalError("This hike is already on a trail.", 409)
+    _line_of(activity)
+    if not new_proposals.allow(user.id):
+        raise ProposalError(
+            "You've sent in a lot of routes. Please try again in an hour.", 429
+        )
+    proposal = session.get(RouteProposal, activity.id, populate_existing=True)
+    if not proposal:
+        proposal = RouteProposal(activity_id=activity.id, name=name)
+    elif proposal.status == "declined":  # Back to the end of the line
+        proposal.created_at = datetime.utcnow()
+    proposal.name, proposal.status, proposal.note = name, "pending", None
+    session.add(proposal)
+    fields = proposal_fields(proposal)
+    session.commit()
+    return fields
+
+
+def withdraw(activity_id: uuid.UUID, user: User, session: Session) -> None:
+    """Take back a route that isn't approved. Fine if there is none."""
+    _own_activity(activity_id, user, session)
+    session.exec(
+        delete(RouteProposal).where(
+            RouteProposal.activity_id == activity_id, RouteProposal.status != "approved"
+        )
+    )
+    session.commit()
+
+
+def _waiting(columns):
+    """Leaves out hikes that were hidden or put on a trail since."""
+    return (
+        select(*columns)
+        .select_from(RouteProposal)
+        .join(Activity, Activity.id == RouteProposal.activity_id)
+        .join(User, User.id == Activity.user_id)
+        .where(
+            RouteProposal.status == "pending",
+            Activity.canonical_route_id.is_(None),
+            Activity.is_ignored.is_(False),
+        )
+    )
+
+
+def waiting_proposals(limit: int, session: Session) -> dict:
+    """How many routes wait for an admin, and the ones that have waited longest."""
+    rows = session.exec(
+        _waiting((RouteProposal, Activity, User))
+        .order_by(RouteProposal.created_at, RouteProposal.activity_id)
+        .limit(limit)
+    ).all()
+    return {
+        "total": session.exec(_waiting((func.count(),))).one(),
+        "items": [_describe(*row, session) for row in rows],
+    }
+
+
+def _describe(
+    proposal: RouteProposal, activity: Activity, hiker: User, session: Session
+) -> dict:
+    line = TrailLine.of(_line_of(activity))
+    return {
+        "activity_id": activity.id,
+        "name": proposal.name,
+        "username": hiker.username,
+        "sent_at": as_utc(proposal.created_at),
+        "length_m": line.length,
+        "line": line.simplified(MAX_LINE_POINTS),
+        # Known trails it goes along, which show when it is one of them already
+        "trails": [
+            {
+                "name": trail.name,
+                "share": round(fit.on_trail, 2),
+                "covered": round(
+                    min(fit.covered_m / TrailLine.of(trail.geometry).length, 1), 2
+                ),
+            }
+            for trail, fit in trails_on_hike(activity, session)
+        ],
+    }
+
+
+def _open_proposal(
+    activity_id: uuid.UUID, done: str, session: Session
+) -> tuple[Activity, RouteProposal]:
+    activity = _lock_activity(activity_id, session)
+    proposal = activity and session.get(
+        RouteProposal, activity_id, populate_existing=True
+    )
+    if not proposal:
+        raise ProposalError("This route was withdrawn.", 404)
+    if proposal.status == done:  # Sent twice
+        return activity, proposal
+    if proposal.status != "pending":
+        raise ProposalError(f"This route was already {proposal.status}.", 409)
+    if activity.canonical_route_id is not None or activity.is_ignored:
+        raise ProposalError("The hiker hid this hike or put it on a trail.", 409)
+    return activity, proposal
+
+
+def approve(activity_id: uuid.UUID, name: str, admin: User, session: Session) -> int:
+    """Make the route public under the given name, with the hike on it."""
+    activity, proposal = _open_proposal(activity_id, "approved", session)
+    if proposal.status == "approved":
+        return activity.canonical_route_id
+    line = _line_of(activity)
+    route = CanonicalRoute(
+        name=name,
+        geometry=from_shape(line, srid=4326),
+        length_m=TrailLine.of(line).length,
+        rating_mu=5.0,
+        rating_sigma=settings.RANKING_INITIAL_SIGMA,
+        rating_score=5.0,
+    )
+    session.add(route)
+    session.flush()
+    route_id = route.id
+    activity.canonical_route_id = route_id
+    activity.match_confidence = 1.0  # It is the route
+    proposal.status = "approved"
+    # Other hikes that matched nothing get checked against the new route
+    session.exec(delete(SectionSuggestion).where(SectionSuggestion.route_id.is_(None)))
+    session.commit()
+    logger.info(f"Route {route_id} approved by admin {admin.id}")
+    return route_id
+
+
+def decline(
+    activity_id: uuid.UUID, note: Optional[str], admin: User, session: Session
+) -> None:
+    _, proposal = _open_proposal(activity_id, "declined", session)
+    if proposal.status == "declined":
+        return
+    proposal.status, proposal.note = "declined", note
+    session.commit()
+    logger.info(f"Route for hike {activity_id} declined by admin {admin.id}")

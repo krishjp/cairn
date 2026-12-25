@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, text
 from app.core.config import settings
+from app.core.destructive import confirm_from_command_line
 from app.models.models import SQLModel
 
 
@@ -19,4 +20,5 @@ def wipe_db():
 
 
 if __name__ == "__main__":
+    confirm_from_command_line("delete every table")
     wipe_db()

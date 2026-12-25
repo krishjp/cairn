@@ -1,9 +1,25 @@
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
-from sqlalchemy import BigInteger, Float, DateTime, Text, JSON
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    JSON,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+
+# Where an activity came from. Only a manual log may have no track.
+SOURCE_MANUAL = "manual"
+SOURCE_GPX = "gpx"
+SOURCE_STRAVA = "strava"
 
 
 class UserRouteRating(SQLModel, table=True):
@@ -20,6 +36,10 @@ class UserRouteRating(SQLModel, table=True):
     public_comment: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    # Only friends can see the score, the review and the hike. See visible_to.
+    is_private: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
 
     user: "User" = Relationship(back_populates="route_ratings")
     canonical_route: "CanonicalRoute" = Relationship(back_populates="user_ratings")
@@ -31,9 +51,13 @@ class User(SQLModel, table=True):
     display_name: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
-    username: str = Field(sa_column=Column(Text, unique=True, index=True, nullable=False))
+    username: str = Field(
+        sa_column=Column(Text, unique=True, index=True, nullable=False)
+    )
     is_private: bool = Field(default=False)
     is_admin: bool = Field(default=False)
+    # Sign-in tokens carry this, so raising it signs out every device
+    token_version: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
     # Relationships
     strava_account: Optional["StravaAccount"] = Relationship(
@@ -77,6 +101,40 @@ class StravaAccount(SQLModel, table=True):
     user: User = Relationship(back_populates="strava_account")
 
 
+class AuthIdentity(SQLModel, table=True):
+    """A way to sign in to an account. `subject` is the provider's id for the person."""
+
+    __tablename__ = "auth_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_auth_identities_subject"),
+    )
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    provider: str = Field(sa_column=Column(Text, nullable=False))  # "email" for now
+    # For "email", the normalized address. Private: never include it in API output
+    # about anyone but the signed-in user.
+    subject: str = Field(sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class EmailLogin(SQLModel, table=True):
+    """A sign-in email: one link and one code, either of which works once."""
+
+    __tablename__ = "email_logins"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(sa_column=Column(Text, index=True, nullable=False))
+    token_hash: str = Field(sa_column=Column(Text, unique=True, nullable=False))
+    code_hash: str = Field(sa_column=Column(Text, nullable=False))
+    code_attempts: int = Field(default=0)  # Wrong guesses
+    # Keyed hash of the network address that asked, for rate limits
+    ip_hash: Optional[str] = Field(
+        default=None, sa_column=Column(Text, index=True, nullable=True)
+    )
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    expires_at: datetime
+    used_at: Optional[datetime] = None
+
+
 class Follow(SQLModel, table=True):
     __tablename__ = "follows"
     follower_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
@@ -87,7 +145,17 @@ class Follow(SQLModel, table=True):
 
 class CanonicalRoute(SQLModel, table=True):
     __tablename__ = "canonical_routes"
+    __table_args__ = (
+        CheckConstraint(
+            "(parent_id IS NULL AND start_m IS NULL AND end_m IS NULL)"
+            " OR (parent_id IS NOT NULL AND parent_id <> id"
+            " AND start_m >= 0 AND end_m > start_m)",
+            name="ck_canonical_routes_section",
+        ),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
+    # An OSM relation or way. Negative for a trail put together from ways with the same
+    # name: minus the lowest way's id.
     osm_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, unique=True, nullable=True)
     )
@@ -105,6 +173,20 @@ class CanonicalRoute(SQLModel, table=True):
         default=None, sa_column=Column(Text, nullable=True)
     )
     images: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # Other names people search for, like "JMT", one per line
+    aliases: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    length_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    # A section is a route with a parent and its place along it, in metres from the
+    # parent's start. Sections have no sections of their own.
+    parent_id: Optional[int] = Field(
+        default=None, foreign_key="canonical_routes.id", index=True
+    )
+    start_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    end_m: Optional[float] = Field(default=None, sa_column=Column(Float, nullable=True))
 
     activities: List["Activity"] = Relationship(back_populates="canonical_route")
     user_ratings: List["UserRouteRating"] = Relationship(
@@ -112,15 +194,60 @@ class CanonicalRoute(SQLModel, table=True):
     )
 
 
+class TrailPoint(SQLModel, table=True):
+    """A named place along a trail. Replaced whenever the trail is imported again."""
+
+    __tablename__ = "trail_points"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            index=True,
+            nullable=False,
+        )
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    # trailhead, pass, peak, waterfall, viewpoint, guidepost or junction
+    kind: str = Field(sa_column=Column(Text, nullable=False))
+    distance_m: float = Field(sa_column=Column(Float, nullable=False))
+
+
 class Activity(SQLModel, table=True):
     __tablename__ = "activities"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('manual', 'gpx', 'strava')", name="ck_activities_source"
+        ),
+        CheckConstraint(
+            "source = 'manual' OR raw_polyline IS NOT NULL",
+            name="ck_activities_track",
+        ),
+        UniqueConstraint(
+            "user_id", "strava_activity_id", name="uq_activities_user_strava"
+        ),
+    )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id")
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     strava_activity_id: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
     )
-    raw_polyline: str = Field(
-        sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=False)
+    source: str = Field(
+        default=SOURCE_STRAVA,
+        sa_column=Column(Text, nullable=False, server_default=SOURCE_STRAVA),
+    )
+    # Missing for hikes logged by hand
+    raw_polyline: Optional[str] = Field(
+        default=None,
+        sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=True),
+    )
+    # Vertices of raw_polyline reached by a gap in the recording, not on foot
+    track_breaks: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
+    # Seconds of moving time up to each vertex of raw_polyline, if the file had times
+    track_times: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
     )
     name: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     sport_type: Optional[str] = Field(
@@ -145,6 +272,23 @@ class Activity(SQLModel, table=True):
     match_confidence: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
     )
+    # One recording can cover several trails. It is on the first itself, and has an
+    # activity like this, without a track, for each of the others.
+    part_of_id: Optional[uuid.UUID] = Field(
+        default=None,
+        sa_column=Column(
+            ForeignKey("activities.id", ondelete="CASCADE"), index=True, nullable=True
+        ),
+    )
+
+    # How much of a longer recording was on its trail, when the hiker picked that trail
+    # out of it. `distance` and `moving_time` stay those of the whole recording.
+    on_trail_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    on_trail_s: Optional[int] = Field(
+        default=None, sa_column=Column(BigInteger, nullable=True)
+    )
 
     user: User = Relationship(back_populates="activities")
     canonical_route: Optional[CanonicalRoute] = Relationship(
@@ -152,10 +296,176 @@ class Activity(SQLModel, table=True):
     )
 
 
+# Fields of a route that must not be sent as they are: scores go through
+# services.ranking_service, which decides who may see them
+ROUTE_UNSENT = {"geometry", "rating_score", "rating_mu", "rating_sigma"}
+
+
+def as_utc(moment: Optional[datetime]) -> Optional[datetime]:
+    """Times are stored in UTC without a zone. Without one, clients read them as local."""
+    return moment.replace(tzinfo=timezone.utc) if moment else None
+
+
+def start_of(activity: "Activity") -> Optional[datetime]:
+    """When a hike started. A hand-logged one is a calendar day, so it gets no zone."""
+    if activity.source == SOURCE_MANUAL and not activity.part_of_id:
+        return activity.start_date
+    return as_utc(activity.start_date)
+
+
+def hiked_on_trail(activity: "Activity") -> dict:
+    """Distance and time to show beside a hike's trail."""
+    if activity.on_trail_m is not None:
+        return {
+            "distance": activity.on_trail_m,
+            "moving_time": activity.on_trail_s,
+        }
+    return {"distance": activity.distance, "moving_time": activity.moving_time}
+
+
+def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
+    """An activity as the API sends it."""
+    activity.id  # Reloads it after a commit, or model_dump would leave fields out
+    fields = activity.model_dump(
+        exclude={"raw_polyline", "track_breaks", "track_times", *exclude}
+    )
+    fields["start_date"] = start_of(activity)
+    return fields
+
+
+class SectionSuggestion(SQLModel, table=True):
+    """
+    The part of a trail that an unmatched hike covers. A row without a trail means
+    the hike was checked and has no suggestion; no row means it needs checking.
+    """
+
+    __tablename__ = "section_suggestions"
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    route_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+    )
+    start_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    end_m: Optional[float] = Field(default=None, sa_column=Column(Float, nullable=True))
+
+
+class RouteProposal(SQLModel, table=True):
+    """
+    A name a hiker gave the route of their recording, for an admin to approve. Only
+    those two see it until then. Goes when the hike does.
+    """
+
+    __tablename__ = "route_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'declined')",
+            name="ck_route_proposals_status",
+        ),
+    )
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    # Why it was declined, for the hiker
+    note: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+
+
+class TrailApproach(SQLModel, table=True):
+    """
+    A trail nobody can start on, with the ways to it, for an admin to answer. `joined`
+    trails start where one of those does, and `kept` ones are fine as they were.
+    """
+
+    __tablename__ = "trail_approaches"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'joined', 'kept')",
+            name="ck_trail_approaches_status",
+        ),
+    )
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    # Places to start, each with its line to the trail. Only the chosen one once joined
+    ways: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # The shortest way there compared with the trail, to ask about the worst ones first
+    missing_share: float = Field(sa_column=Column(Float, nullable=False))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )
+
+
+class OfficialTrail(SQLModel, table=True):
+    """
+    A government agency's line of a trail, for an admin to answer. It either differs
+    from the line of `route_id`, or is a trail we don't have, until it is `used`.
+    """
+
+    __tablename__ = "official_trails"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'used', 'skipped')",
+            name="ck_official_trails_status",
+        ),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            unique=True,
+            nullable=True,
+        ),
+    )
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    source: str = Field(sa_column=Column(Text, nullable=False))  # The agency
+    # [longitude, latitude] points. Kept when skipped, to know the trail again
+    line: list = Field(sa_column=Column(JSON, nullable=False))
+    length_m: float = Field(sa_column=Column(Float, nullable=False))
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )
+
+
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id")
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     winner_route_id: int = Field(foreign_key="canonical_routes.id")
     loser_route_id: int = Field(foreign_key="canonical_routes.id")
     timestamp: datetime = Field(
