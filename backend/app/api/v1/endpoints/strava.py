@@ -14,7 +14,7 @@ from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
 from app.services.matching import leave_out_drive, match_activity_to_route
-from app.services.ranking_service import hikes_until_scores, visible_to
+from app.services.ranking_service import hikes_until_scores, lock_user, visible_to
 from app.models.models import (
     User,
     Activity,
@@ -457,8 +457,15 @@ def promote_activity_to_route(
     current_user: User = Depends(get_current_user),
 ):
     """Manually match an activity to a canonical route."""
-    activity = session.get(Activity, activity_id)
-    if not activity or activity.user_id != current_user.id:
+    # In the same order as an upload, which can be changing this hike's track and trail
+    lock_user(current_user, session)
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
 
     route = session.get(CanonicalRoute, route_id)

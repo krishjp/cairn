@@ -13,6 +13,7 @@ from sqlmodel import Session, delete, select
 from app.api.deps import get_current_user
 from app.api.v1.endpoints import activities as uploads
 from app.api.v1.endpoints.ranking import initialize_with_bucket
+from app.api.v1.endpoints.strava import promote_activity_to_route
 from app.core.db import engine
 from app.main import app
 from app.models.models import (
@@ -620,3 +621,23 @@ def test_ranking_during_an_upload(real):
             for model in (Activity, UserRouteRating, Comparison):
                 session.exec(delete(model).where(model.user_id == user_id))
             session.commit()
+
+
+def test_moving_a_hike_while_its_recording_is_sent_again(real):
+    """Moved by a request that had read the hike before it was trimmed off its trail."""
+    user_id, route_ids, together = real
+    (first,) = together(sending(north(0, 40)))
+    hike_id = first["activity"]["id"]
+    with Session(engine) as session:
+        session.add(UserRouteRating(user_id=user_id, canonical_route_id=route_ids[0]))
+        session.commit()
+
+    with Session(engine) as late:
+        as_read = late.get(Activity, hike_id)
+        together(sending(WHOLE[40:], 40))
+        assert as_read.is_off_trail is False
+        promote_activity_to_route(hike_id, route_ids[1], late, late.get(User, user_id))
+
+    with Session(engine) as session:
+        hike = session.get(Activity, hike_id)
+        assert (hike.canonical_route_id, hike.is_off_trail) == (route_ids[1], False)
