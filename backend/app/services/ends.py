@@ -228,7 +228,9 @@ def end_at_place(route_id: int, at: tuple[float, float], session: Session) -> fl
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
     end.status, end.starts, end.decided_at = "ended", [start], datetime.utcnow()
-    # Suggested parts can be past the end. Hikes on them get checked again.
+    session.commit()
+    # Suggested parts can be past the end. Hikes on them get checked again. After the
+    # commit, since an upload that holds one can be waiting for the trail.
     session.exec(delete(SectionSuggestion))
     session.commit()
     return new.length

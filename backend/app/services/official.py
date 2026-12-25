@@ -562,7 +562,9 @@ def use_official(id: int, name: Optional[str], session: Session) -> int:
         if whole.coords[-1] != line.coords[-1]:
             row.line = row.line[::-1]
     route_id = route.id
-    # Hikes that matched nothing get checked against it
-    session.exec(delete(SectionSuggestion))
     _decide(row, "used", session)
+    # Hikes that matched nothing get checked against it. After the commit, since an
+    # upload that holds one can be waiting for the trail.
+    session.exec(delete(SectionSuggestion))
+    session.commit()
     return route_id
