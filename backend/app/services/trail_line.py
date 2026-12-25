@@ -56,7 +56,10 @@ class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 
     def __init__(self, coords, breaks=None):
-        """`breaks` are vertices reached by a gap in a recording, which has no length."""
+        """
+        `breaks` are vertices that weren't reached on foot, as after a gap in a
+        recording. The way there has no length.
+        """
         points = np.asarray(coords, dtype=float)[:, :2]
         steps = GEOD.inv(points[:-1, 0], points[:-1, 1], points[1:, 0], points[1:, 1])[
             2
@@ -67,6 +70,7 @@ class TrailLine:
         # The vertices given and where they are, before any are added below
         self.vertices = points
         self.gaps = list(breaks or [])
+        self.has_drive = False
         self.vertices_at = np.concatenate([[0.0], np.cumsum(steps)])
         longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
         parts = np.maximum(np.ceil(steps / longest), 1).astype(int)

@@ -68,6 +68,8 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B41 | As an admin, open trail notices when one was checked 30 days ago, and press "I checked the page today" | It moves from "Not checked for a while" to "Showing now", with today as its day |
 | B42 | Import Yosemite, then answer for Clouds Rest Trail as an admin in New routes | The map follows the pick. Ending it at Clouds Rest keeps its hikes, ratings and sections, and importing again keeps the answer |
 | B43 | Upload a file from a tracker that saves a point every few minutes, on a trail with switchbacks | Matched like any other |
+| B44 | Upload a hike with a drive home at the end | "Found a trail", without the drive. Once ranked, its distance and time are those on the trail |## C. Ranking
+
 ## C. Ranking
 
 | ID | Flow | Expected |

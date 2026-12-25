@@ -13,7 +13,7 @@ from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
-from app.services.matching import match_activity_to_route
+from app.services.matching import leave_out_drive, match_activity_to_route
 from app.services.ranking_service import hikes_until_scores, visible_to
 from app.models.models import (
     User,
@@ -481,6 +481,7 @@ def promote_activity_to_route(
 
     activity.canonical_route_id = route_id
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
+    leave_out_drive(activity, route)
     session.add(activity)
     session.commit()
     return {"status": "success"}

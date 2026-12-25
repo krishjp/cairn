@@ -29,6 +29,7 @@ from app.services.matching import (
     describe_suggestion,
     get_suggestion,
     is_whole_trail,
+    leave_out_drive,
     match_activity_to_route,
     measure_on_trail,
     describe_part,
@@ -376,6 +377,7 @@ def accept_section(
             if activity.canonical_route_id is None:
                 activity.canonical_route_id = trail.id
                 activity.match_confidence = 1.0  # Its owner said so
+                leave_out_drive(activity, trail)
                 session.add(activity)
                 session.commit()
                 session.refresh(activity)
@@ -411,6 +413,7 @@ def accept_section(
         raise HTTPException(status_code=e.status, detail=str(e))
     activity.canonical_route_id = section.id
     activity.match_confidence = 1.0  # Its owner said so
+    leave_out_drive(activity, section)
     session.add(activity)
     session.commit()
     session.refresh(activity)

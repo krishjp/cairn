@@ -42,6 +42,11 @@ MOST_OF_HIKE = 0.5
 # the hiker followed the trail, unless that is so many times further than straight on.
 MIN_APART_M = 50.0
 MAX_DETOUR = 4.0
+# Faster than 25 km/h for two minutes is a drive, with its slower parts at over 60% of
+# that. Between two drives, a slow stretch shorter than this is traffic.
+DRIVE_MPS = 25 / 3.6
+DRIVE_S = 120
+MAX_TRAFFIC_M = 1000.0
 
 
 @dataclass
@@ -143,8 +148,12 @@ def measure_on_trail(
     if not activity.track_times:
         return metres, None
 
+    spent = np.diff(activity.track_times)
+    spent[np.diff(line.vertices_at) == 0] = 0  # A drive, or nothing recorded
+    times = np.concatenate([[0], np.cumsum(spent)])
+
     def time_at(at):
-        return np.interp(at, line.vertices_at, activity.track_times)
+        return np.interp(at, line.vertices_at, times)
 
     position, half = position[on], weight[on] / 2
     seconds = (time_at(position + half) - time_at(position - half)).sum()
@@ -448,8 +457,40 @@ def trails_on_hike(
 
 
 def hike_line(activity: Activity) -> TrailLine:
-    """The recorded track, without the straight lines across its gaps."""
-    return TrailLine.of(activity.raw_polyline, activity.track_breaks)
+    """The recorded track, without the straight lines across its gaps, or drives."""
+    line = TrailLine.of(activity.raw_polyline, activity.track_breaks)
+    driven = _driven(line, activity.track_times)
+    if len(driven):
+        breaks = np.union1d(activity.track_breaks or [], driven).astype(int)
+        walked = TrailLine(line.vertices, breaks.tolist())
+        # Of a recording that is all fast, a bike ride say, no part is the hike
+        if walked.length >= MIN_SECTION_M:
+            walked.gaps = line.gaps
+            walked.has_drive = True
+            return walked
+    return line
+
+
+def _driven(line: TrailLine, times: Optional[list]) -> np.ndarray:
+    """The vertices of a recording that were reached by car."""
+    if not times or len(times) != len(line.vertices):
+        return np.array([], dtype=int)
+    at, times = line.vertices_at, np.asarray(times, dtype=float)
+    # The speed from each vertex to the first one two minutes later
+    later = np.searchsorted(times, times + DRIVE_S)
+    first = np.flatnonzero(later < len(times))
+    later = later[first]
+    speed = (at[later] - at[first]) / (times[later] - times[first])
+    in_window = np.zeros(len(times), dtype=int)
+    np.add.at(in_window, first[speed > DRIVE_MPS], 1)
+    np.add.at(in_window, later[speed > DRIVE_MPS], -1)
+    # That can reach into the walking on either side
+    fast = np.diff(at) > 0.6 * DRIVE_MPS * np.diff(times)
+    driven = np.flatnonzero((np.cumsum(in_window)[:-1] > 0) & fast & (np.diff(at) > 0))
+    for a, b in zip(driven, driven[1:]):
+        if b > a + 1 and at[b] - at[a + 1] < MAX_TRAFFIC_M:
+            driven = np.union1d(driven, np.arange(a + 1, b))
+    return driven + 1
 
 
 def match_activity_to_route(
@@ -478,7 +519,10 @@ def _match_activity_to_route_with_session(
     if activity.raw_polyline is None:
         return None  # Logged by hand: there is no track to match
 
-    match, partial = find_match(hike_line(activity), session)
+    hike = hike_line(activity)
+    match, partial = find_match(hike, session)
+    if match and hike.has_drive:  # The hiker should see that before it is ranked
+        match, partial = None, _as_offer(match, session)
     if match:
         route, score = match
         activity.canonical_route_id = route.id
@@ -496,6 +540,27 @@ def _match_activity_to_route_with_session(
         + (f"; it covers part of route {partial[0].id}" if partial else "")
     )
     return None
+
+
+def _as_offer(
+    match: tuple[CanonicalRoute, float], session: Session
+) -> tuple[CanonicalRoute, Fit]:
+    """A trail or section that matched, as one for the hiker to confirm."""
+    route, score = match
+    length_m = trail_length(route)
+    if not route.parent_id:
+        return route, Fit(score, 0.0, length_m, length_m)
+    trail = session.get(CanonicalRoute, route.parent_id)
+    return trail, Fit(score, route.start_m, route.end_m, length_m)
+
+
+def leave_out_drive(activity: Activity, route: CanonicalRoute) -> None:
+    """Shows only what was on its trail for a hike whose recording has a drive in it."""
+    if activity.raw_polyline is None or not hike_line(activity).has_drive:
+        return
+    metres, seconds = measure_on_trail(activity, route)
+    if metres:
+        activity.on_trail_m, activity.on_trail_s = metres, seconds
 
 
 def _save_suggestion(
@@ -531,14 +596,7 @@ def get_suggestion(activity: Activity, session: Session) -> Optional[SectionSugg
         # its owner here, because this runs when they only look at their list.
         match, partial = find_match(hike_line(activity), session)
         if match:  # The trail or section exists already, so offer it
-            route, score = match
-            length_m = trail_length(route)
-            if route.parent_id:
-                trail = session.get(CanonicalRoute, route.parent_id)
-                fit = Fit(score, route.start_m, route.end_m, length_m)
-            else:
-                trail, fit = route, Fit(score, 0.0, length_m, length_m)
-            partial = (trail, fit)
+            partial = _as_offer(match, session)
         saved = _save_suggestion(activity, partial, session)
     return saved if saved.route_id else None
 

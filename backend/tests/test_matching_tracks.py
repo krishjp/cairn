@@ -4,11 +4,13 @@ from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
+from geoalchemy2.shape import to_shape
 from sqlmodel import select
 
 from app.models.models import Activity, CanonicalRoute, User
 from app.services import strava
 from app.services.gpx import parse_gpx
+from app.services.matching import match_activity_to_route
 from app.services.trail_line import geodesic_length
 
 API = "/api/v1"
@@ -171,6 +173,42 @@ def test_a_track_without_times_stays_as_it_is():
     assert parse_gpx(data).distance_m == pytest.approx(499, rel=0.01)
 
 
+def test_drive_home_is_offered_the_trail(client, session, add, upload):
+    """The drive isn't hiked, but is left in the recording for the hiker to see."""
+    trail = add("Valley", [(0, 0), (0, 3000)])
+    walk = timed(line((0, 0), (0, 3000), (0, 0)))
+    drive = timed(line((0, 0), (9000, 0), step=60), speed=15, start=walk[-1][2])
+
+    answer = upload([*walk, *drive[1:]])
+
+    assert answer["route_id"] is None
+    assert answer["activity"]["distance"] == pytest.approx(15_000, rel=0.01)
+    suggestion = answer["suggestion"]
+    assert suggestion["trail"]["id"] == trail.id and suggestion["is_whole"]
+    hike_id = answer["activity"]["id"]
+    assert client.post(f"{API}/activities/{hike_id}/section").status_code == 200
+    board = client.get(f"{API}/ranking/personal-leaderboard").json()["routes"]
+    assert board[0]["distance_meters"] == pytest.approx(6000, rel=0.01)
+    assert board[0]["moving_time"] == pytest.approx(6000 / WALK, rel=0.02)
+
+
+def test_traffic_is_part_of_the_drive(add, upload):
+    trail = add("Valley", [(0, 0), (0, 3000)])
+    points = timed(line((0, 0), (0, 3000)))
+    for start, end, speed in ((0, 5000, 15), (5000, 5400, 2), (5400, 12_000, 15)):
+        points += timed(
+            line((start, 3000), (end, 3000), step=50), speed, points[-1][2]
+        )[1:]
+
+    assert upload(points)["suggestion"]["trail"]["id"] == trail.id
+
+
+def test_a_ride_is_not_all_a_drive(add, upload):
+    """With nothing slower in it, there is no hike to tell apart."""
+    trail = add("Rail Trail", [(0, 0), (0, 9000)])
+    assert upload(timed(line((0, 0), (0, 9000)), speed=8))["route_id"] == trail.id
+
+
 def test_gap_in_the_middle_does_not_hide_the_whole_trail(add, upload):
     """An eighth wasn't recorded, more than a hike may leave a trail for."""
     trail = add("Valley", [(0, 0), (0, 6000)])
@@ -191,13 +229,25 @@ def test_too_long_a_gap_offers_the_part_before_it(add, upload):
     assert answer["suggestion"]["end_m"] == pytest.approx(900, abs=40)
 
 
-def test_strava_times_are_kept(session, me):
-    points = timed([(0, 0), (0, 300), (300, 300)])
-    latlng = [[lat, lon] for lon, lat in degrees(p[:2] for p in points)]
+def test_strava_times_show_gaps_and_drives(session, me, add):
+    add("Valley", [(0, 0), (0, 3000)])
+    walk = timed(line((0, 0), (0, 3000)))
+    drive = timed(line((0, 3000), (9000, 3000), step=60), 15, walk[-1][2])
+    points = [*walk, *drive[1:]]
     stream = {
-        "latlng": {"data": latlng},
+        "latlng": {"data": [[lat, lon] for lon, lat in degrees(p[:2] for p in points)]},
         "time": {"data": [round(p[2]) for p in points]},
     }
-    strava.add_activity(session, me.id, {}, 7, strava.read_stream(stream))
+    new_id = strava.add_activity(session, me.id, {}, 7, strava.read_stream(stream))
+
+    assert match_activity_to_route(new_id, session=session) is None
     hike = session.exec(select(Activity)).one()
-    assert hike.track_times == [0, 250, 500]
+    assert len(hike.track_times) == len(to_shape(hike.raw_polyline).coords)
+
+    # Without times it is the line and nothing else, as it was before
+    del stream["time"]
+    track = strava.read_stream(stream)
+    assert (track.times, track.breaks) == (None, [])
+    assert strava.read_stream({"latlng": {"data": [[5, 5]]}}) is None
+    assert strava.read_stream({"latlng": {"data": [[5, 5], [5, 5]]}}) is None
+    assert strava.read_stream({}) is None
