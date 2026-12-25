@@ -66,6 +66,7 @@ Unlike restaurants, hikes are lines, not points.
 
 ## 4. Security & Identity
 - **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search, the public leaderboard and trending list, and Strava's callback and webhook work without one.
+- **Caching**: API answers are sent with `Cache-Control: no-store`, so browsers and proxies keep none of them.
 - **Sign-in**: By an emailed link or six-digit code, or with Strava. Codes last 5 minutes and work only where they were asked for.
 - **Hike Pages**: Each ranked hike has its own page, opened from a review or the feed. Whoever may see the ranking sees the review, date, distance, time and a map. The map shows just the part on the trail and side trips up to 100 m from it, so the way there and back stays private. A review shows a small map icon when its hike has a map the viewer may see. Hikes from Strava show only their review to others, as Strava's terms require.
 - **Privacy Controls**: Strava notes and unranked activities are private. The hiker chooses who can see each ranking, with its review and hike: everyone, or friends only. Friends are followers of a private account, and for a public account, which anyone can follow, the followers its owner follows back. The choice starts as the account is set, and can be changed later. When an account goes private, followers its owner doesn't follow back become requests, since nobody approved them. Lists give others no more about a hike than its page does.

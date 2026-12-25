@@ -86,6 +86,23 @@ def test_big_bodies_are_refused(client):
     assert "too large" in chunked.json()["detail"]
 
 
+def test_api_answers_are_not_kept(client, session):
+    """Browsers and proxies mustn't store what may be personal."""
+    person(session)
+    answers = [
+        client.get(f"{API}/users/me"),
+        client.get(f"{API}/users/me/export"),
+        client.get(f"{API}/routes/search", params={"q": "limit"}),
+        client.get(f"{API}/activities/not-an-id"),  # A refusal
+        client.post(f"{API}/auth/email/verify", content=b"x" * 70_000),  # An early one
+        client.get(
+            f"{API}/strava/callback",
+            params={"code": "x", "state": "https://elsewhere.test"},
+        ),
+    ]
+    assert [a.headers.get("cache-control") for a in answers] == ["no-store"] * 6
+
+
 def test_small_chunked_bodies_still_arrive(client, session):
     person(session)
     body = iter([b'{"display_name": ', b'"Chunked"}'])

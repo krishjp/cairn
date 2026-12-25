@@ -8,7 +8,7 @@ from sqlmodel import Session
 from app.api.v1.endpoints import activities, strava, admin, ranking, users, routes, auth
 from app.core.config import settings
 from app.core.db import get_session
-from app.core.request_guard import RequestGuard
+from app.core.request_guard import NoStore, RequestGuard
 import logging
 
 if not settings.is_development and settings.unsafe_settings():
@@ -39,6 +39,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last, so that it also covers the refusals of the two above
+app.add_middleware(NoStore)
 
 
 @app.exception_handler(RequestValidationError)
