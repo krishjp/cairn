@@ -23,6 +23,8 @@ export interface TrailSummary {
   /** The full trail, when this is a section of one. */
   parent?: { id: number; name: string } | null;
   section_count?: number;
+  /** A closure notice is in force. */
+  is_closed?: boolean;
 }
 
 export interface Section {

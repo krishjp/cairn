@@ -38,6 +38,7 @@ from app.services.ranking_service import (
     visible_to,
 )
 from app.services.matching import describe_suggestion
+from app.services.notices import closed_routes, notices_for
 from app.services.proposals import proposal_fields
 from app.services.sections import is_one_way, trail_length
 
@@ -418,14 +419,16 @@ def get_next_pair(
     # Sort by match quality (descending) and pick the best one
     candidates.sort(key=lambda x: x[0], reverse=True)
     best_match_quality, best_b = candidates[0]
+    closed = closed_routes([route_a, best_b], session)
 
     return {
         "status": "COMPARE",
         "route_a": {
             **_card(route_a, session),
+            "is_closed": route_a.id in closed,
             "strava_notes": latest_act.notes if latest_act else None,
         },
-        "route_b": _card(best_b, session),
+        "route_b": {**_card(best_b, session), "is_closed": best_b.id in closed},
         "match_quality": round(best_match_quality, 3),
     }
 
@@ -817,6 +820,7 @@ def get_route_detail(
         "is_one_way": is_one_way(route),
         "parent": {"id": parent.id, "name": parent.name} if parent else None,
         "section_count": section_count,
+        "notices": notices_for(route, session),
         "personal_rating": round(personal.rating_score, 2)
         if personal and show_scores
         else None,

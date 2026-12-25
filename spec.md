@@ -29,6 +29,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. A hike that covers a whole trail but also other paths is offered that trail if at least half of the hike is on it. The **User Match** is the final authority.
 - **Several trails:** A hiker can pick more than one of the trails a recording went along. Each gets its own rating, and the distance and moving time that were on it, both ways if it was walked both ways. Hiding or deleting the hike takes them all along.
 - **Named routes:** A hiker can name a GPX or recorded hike that isn't on a known trail. Only they and admins see it until an admin approves it, perhaps under a changed name. The first and last 200 m are left off. Strava hikes can't be named, since others may not be shown Strava data.
+- **Notices:** A trail can have notices: a permit it needs, a closure, or a caution, each with a short text, the official page it was read on and the day that was checked. An admin adds them. They show on the trail's page while they are in force, also for its sections, and stay when the trail is imported again. A last day counts until it is over at the trail. Search and comparison cards only say when a trail is closed, so a closure is for a whole trail, and a caution for part of one.
 - **Sections:** Part of a trail, stored as a canonical route with a parent and a start and end in metres along it, so it is ranked like any trail. One level deep. A hike on part of a trail gets a suggested section, named from the trailheads, passes, peaks, viewpoints and junctions there.
 
 ### C. The Ranking Engine (The "Beli" Logic)
@@ -87,6 +88,7 @@ Unlike restaurants, hikes are lines, not points.
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
 | `trail_approaches` | Imported trails nobody can start on: `pending` with the ways to them, `joined` with the chosen one, or `kept` as they were |
 | `official_trails` | Lines from government maps: `pending` for an admin, `used` for our trail or a new one, or `skipped` |
+| `trail_notices` | Permits, closures and cautions, with an optional first and last day. `checked_on` is when someone last read the source, and `ended_at` when an admin took it down |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |

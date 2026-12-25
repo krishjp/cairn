@@ -1,0 +1,151 @@
+"""Permits, closures and cautions that hikers should know about before they go."""
+
+from datetime import date, datetime, timedelta
+from typing import Annotated, Iterable, Literal, Optional
+
+from pydantic import BaseModel, HttpUrl, StringConstraints, model_validator
+from sqlmodel import Session, or_, select
+
+from app.models.models import CanonicalRoute, TrailNotice
+
+MAX_TEXT_LENGTH = 300
+
+
+class NoticeError(ValueError):
+    """The message is shown to the admin."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
+class NoticeFields(BaseModel):
+    """What an admin writes. Without dates, a notice holds until it is ended."""
+
+    kind: Literal["permit", "closure", "caution"]
+    text: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=MAX_TEXT_LENGTH
+        ),
+    ]
+    source_url: HttpUrl  # Only http and https
+    start_on: Optional[date] = None
+    end_on: Optional[date] = None
+    # Always asked for, so that fixing a typo doesn't pass for checking the source
+    checked_on: date
+
+    @model_validator(mode="after")
+    def check_dates(self):
+        if self.start_on and self.end_on and self.end_on < self.start_on:
+            raise ValueError("The end date is before the start date.")
+        if self.checked_on > (_now() + timedelta(hours=14)).date():
+            raise ValueError("The date it was checked is in the future.")
+        return self
+
+    def values(self) -> dict:
+        return {**self.model_dump(), "source_url": str(self.source_url)}
+
+
+def _now() -> datetime:
+    return datetime.utcnow()
+
+
+def _in_force():
+    """
+    Dates are days where the trail is, so a last day counts until it is over in every
+    time zone. A closure must not go away the evening before it ends.
+    """
+    now = _now()
+    return (
+        TrailNotice.ended_at.is_(None),
+        or_(TrailNotice.start_on.is_(None), TrailNotice.start_on <= now.date()),
+        or_(
+            TrailNotice.end_on.is_(None),
+            TrailNotice.end_on >= (now - timedelta(hours=12)).date(),
+        ),
+    )
+
+
+def notice_fields(notice: TrailNotice) -> dict:
+    return notice.model_dump(exclude={"route_id", "ended_at"})
+
+
+def notices_for(route: CanonicalRoute, session: Session) -> list[dict]:
+    """
+    The notices in force on a trail, closures first. A section has its trail's too:
+    which part they are about is only in their text.
+    """
+    order = ["closure", "permit", "caution"]
+    notices = session.exec(
+        select(TrailNotice).where(
+            TrailNotice.route_id.in_([route.id, route.parent_id]), *_in_force()
+        )
+    ).all()
+    notices = sorted(notices, key=lambda n: (order.index(n.kind), n.id))
+    return [notice_fields(n) for n in notices]
+
+
+def closed_routes(routes: Iterable[CanonicalRoute], session: Session) -> set[int]:
+    """The ids of those that are closed today, or are a section of a closed trail."""
+    routes = list(routes)
+    ids = {id for r in routes for id in (r.id, r.parent_id) if id}
+    closed = set(
+        session.exec(
+            select(TrailNotice.route_id).where(
+                TrailNotice.route_id.in_(ids),
+                TrailNotice.kind == "closure",
+                *_in_force(),
+            )
+        ).all()
+    )
+    return {r.id for r in routes if closed & {r.id, r.parent_id}}
+
+
+def open_notices(session: Session) -> list[dict]:
+    """Every notice that wasn't ended, also outside its dates, longest unchecked first."""
+    rows = session.exec(
+        select(TrailNotice, CanonicalRoute.name)
+        .join(CanonicalRoute, CanonicalRoute.id == TrailNotice.route_id)
+        .where(TrailNotice.ended_at.is_(None))
+        .order_by(TrailNotice.checked_on, TrailNotice.id)
+    ).all()
+    return [
+        {**notice_fields(notice), "trail": {"id": notice.route_id, "name": name}}
+        for notice, name in rows
+    ]
+
+
+def add_notice(route_id: int, fields: NoticeFields, session: Session) -> dict:
+    if not session.get(CanonicalRoute, route_id):
+        raise NoticeError("Trail not found", 404)
+    notice = TrailNotice(route_id=route_id, **fields.values())
+    session.add(notice)
+    session.commit()
+    session.refresh(notice)
+    return notice_fields(notice)
+
+
+def _notice(notice_id: int, session: Session) -> TrailNotice:
+    notice = session.get(TrailNotice, notice_id)
+    if not notice:
+        raise NoticeError("Notice not found", 404)
+    return notice
+
+
+def edit_notice(notice_id: int, fields: NoticeFields, session: Session) -> dict:
+    notice = _notice(notice_id, session)
+    if notice.ended_at:
+        raise NoticeError("This notice was ended. Add a new one instead.", 409)
+    for name, value in fields.values().items():
+        setattr(notice, name, value)
+    session.commit()
+    session.refresh(notice)
+    return notice_fields(notice)
+
+
+def end_notice(notice_id: int, session: Session) -> None:
+    """Stop showing it from now on. Fine if it was ended already."""
+    notice = _notice(notice_id, session)
+    notice.ended_at = notice.ended_at or _now()
+    session.commit()

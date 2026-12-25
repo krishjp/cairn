@@ -47,6 +47,9 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B22 | As an admin, answer a trail that the official map shows differently | The map follows the pick. The official line keeps hikes, ratings and sections; importing again keeps the answer |
 | B23 | Add a trail that only the official map has, or leave it out | An added one can be searched and hiked under the name given; neither is asked about again |
 | B24 | Import a park whose trails are already there under another id or name | Each stays one trail with its hikes and ratings, and search finds it by its other name |
+| B25 | Open a trail that needs a permit or is closed, and one of its sections | A notice near the top says so, with the day it was checked and a link to the official page. A screen reader reads all of it |
+| B26 | Search for a closed trail, and compare it with another | Both say "Closed now" |
+| B27 | As an admin, add, edit and end a notice through the API | The trail's page follows. Outside its dates, or once ended, it doesn't show |
 
 ## C. Ranking
 

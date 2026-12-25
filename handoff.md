@@ -11,8 +11,10 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **People**: following, private accounts, a feed, and circle and global scores that don't give private hikers away.
 - **Accounts**: sign-in by emailed link or code, data export, account deletion, and signing out every device.
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
+- **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page.
 
 ## Not Done Yet
+- **Notices are kept by hand**: nothing checks the official pages, and admins add notices through the API, without a screen.
 - **Hosting**: it has only run on a developer's machine. The [production setup](DEVELOPMENT.md#production) has been rehearsed there, except for the Cloudflare Tunnel and a real mail server.
 - **Email**: no provider is set up, so sign-in codes go to the backend log.
 - **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine. Restoring has been tested.

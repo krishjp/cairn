@@ -1,0 +1,77 @@
+[
+  {
+    "trail": "Angels Landing",
+    "osm_id": 14326868,
+    "notice": {
+      "kind": "permit",
+      "text": "You need a permit to go past Scout Lookout onto the chains to Angels Landing, at any time of year. You don't need one to hike as far as Scout Lookout.",
+      "source_url": "https://www.nps.gov/zion/planyourvisit/angels-landing-hiking-permits.htm",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Half Dome",
+    "osm_id": 16315186,
+    "notice": {
+      "kind": "permit",
+      "text": "You need a permit to go to the top of Half Dome when the cables are up. They are normally up from the Friday before Memorial Day to the day after the second Monday in October, but the dates can change.",
+      "source_url": "https://www.nps.gov/yose/planyourvisit/hdpermits.htm",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Castle Canyon",
+    "osm_id": -49830954,
+    "notice": {
+      "kind": "closure",
+      "text": "The U.S. Forest Service has closed this trail to protect people and let the land recover from the Eaton Fire, according to LA County Parks.",
+      "source_url": "https://trails.lacounty.gov/Alert/4270/eaton-fire-and-palisades-fire-closures",
+      "end_on": "2027-12-31",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Upper Sam Merrill",
+    "osm_id": -165929035,
+    "notice": {
+      "kind": "closure",
+      "text": "The U.S. Forest Service has closed this trail to protect people and let the land recover from the Eaton Fire, according to LA County Parks.",
+      "source_url": "https://trails.lacounty.gov/Alert/4270/eaton-fire-and-palisades-fire-closures",
+      "end_on": "2027-12-31",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Middle Sam Merrill",
+    "osm_id": -178426128,
+    "notice": {
+      "kind": "closure",
+      "text": "The U.S. Forest Service has closed this trail to protect people and let the land recover from the Eaton Fire, according to LA County Parks.",
+      "source_url": "https://trails.lacounty.gov/Alert/4270/eaton-fire-and-palisades-fire-closures",
+      "end_on": "2027-12-31",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Idlehour",
+    "osm_id": -243013449,
+    "notice": {
+      "kind": "closure",
+      "text": "The U.S. Forest Service has closed this trail to protect people and let the land recover from the Eaton Fire, according to LA County Parks.",
+      "source_url": "https://trails.lacounty.gov/Alert/4270/eaton-fire-and-palisades-fire-closures",
+      "end_on": "2027-12-31",
+      "checked_on": "2026-12-25"
+    }
+  },
+  {
+    "trail": "Mount Lowe West",
+    "osm_id": -243013452,
+    "notice": {
+      "kind": "closure",
+      "text": "The U.S. Forest Service has closed this trail to protect people and let the land recover from the Eaton Fire, according to LA County Parks.",
+      "source_url": "https://trails.lacounty.gov/Alert/4270/eaton-fire-and-palisades-fire-closures",
+      "end_on": "2027-12-31",
+      "checked_on": "2026-12-25"
+    }
+  }
+]

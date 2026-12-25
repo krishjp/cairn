@@ -1,11 +1,12 @@
 from typing import Optional, List
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -460,6 +461,40 @@ class OfficialTrail(SQLModel, table=True):
     decided_at: Optional[datetime] = Field(
         default=None, sa_column=Column(DateTime, nullable=True)
     )
+
+
+class TrailNotice(SQLModel, table=True):
+    """
+    Something to know before hiking a trail, with the official page it was read on. An
+    import doesn't touch these, and a trail keeps its id, so it keeps its notices.
+    """
+
+    __tablename__ = "trail_notices"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('permit', 'closure', 'caution')", name="ck_trail_notices_kind"
+        ),
+        CheckConstraint("end_on >= start_on", name="ck_trail_notices_dates"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            index=True,
+            nullable=False,
+        )
+    )
+    # A closure is for all of the trail. One of a part of it is a caution.
+    kind: str = Field(sa_column=Column(Text, nullable=False))
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    source_url: str = Field(sa_column=Column(Text, nullable=False))
+    # First and last day, where the trail is
+    start_on: Optional[date] = Field(default=None, sa_column=Column(Date))
+    end_on: Optional[date] = Field(default=None, sa_column=Column(Date))
+    checked_on: date = Field(sa_column=Column(Date, nullable=False))
+    # When an admin took it down
+    ended_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
 
 
 class Comparison(SQLModel, table=True):

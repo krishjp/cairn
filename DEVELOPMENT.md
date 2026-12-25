@@ -101,6 +101,21 @@ Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openst
 
 An import also fetches the USGS's trails for the area, which are in the public domain, to [compare them](backend/app/services/official.py) with ours. USGS asks to be credited. Lines from it end up in the same table as OpenStreetMap's, so treat the whole table as under the ODbL when sharing it.
 
+#### Trail notices
+Permits, closures and cautions show on a trail's page. To add the few in `backend/app/sample_data/trail_notices.json`, after importing their trails:
+
+```bash
+docker compose exec backend python -m app.load_notices
+```
+
+Each was read on the official page it links to, on its `checked_on` day. It finds trails by `osm_id`, with either sign, and part of the name. Running it again is safe: a trail that ever had a notice of that kind is left as it is, also if an admin ended it.
+
+There is no screen for managing them yet. Admins use the API, with a new `checked_on` only after reading the page again:
+
+*   `GET /api/v1/admin/notices` lists them, those checked longest ago first.
+*   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
+*   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
+
 ### 5. Trail Sections
 A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.
 

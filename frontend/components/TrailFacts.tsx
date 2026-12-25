@@ -7,6 +7,7 @@ import { trailDistance, type TrailSummary } from '../lib/sections';
 export function TrailFacts({ trail }: { trail: TrailSummary }) {
   const count = trail.section_count ?? 0;
   const facts = [
+    trail.is_closed ? 'Closed now' : null,
     trailDistance(trail),
     trail.parent ? `part of ${trail.parent.name}` : null,
     count > 0 ? `${count} ${count === 1 ? 'section' : 'sections'}` : null,

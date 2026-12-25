@@ -10,6 +10,7 @@ import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
+import { TrailNotices } from '../../../components/TrailNotices';
 import { ApiError } from '../../../lib/api';
 import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
@@ -198,6 +199,7 @@ export default function RouteDetailScreen() {
         )}
 
         <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.screen }]}>
+          <TrailNotices notices={route.notices ?? []} />
           <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
             <Ionicons name="checkmark" size={20} color={Colors.onPrimary} />
             <Text style={styles.logButtonText}>{route.times_hiked > 0 ? 'I hiked this again' : 'I hiked this'}</Text>

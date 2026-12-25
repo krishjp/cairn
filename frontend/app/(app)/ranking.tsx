@@ -485,10 +485,11 @@ function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`I preferred ${route.name}`}
+      accessibilityLabel={`I preferred ${route.name}${route.is_closed ? ', closed now' : ''}`}
     >
       <View style={styles.cardContent}>
         <Text style={styles.trailName} numberOfLines={7}>{route.name}</Text>
+        {route.is_closed && <Text style={styles.metricText}>Closed now</Text>}
         {distance ? (
           <View style={styles.metric}>
             <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />

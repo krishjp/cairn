@@ -11,6 +11,7 @@ from app.api.deps import (
     get_optional_user,
 )
 from app.services.geometry import trim_linestring_by_meters, simplify_geometry
+from app.services.notices import closed_routes
 from app.services.ranking_service import can_see_scores, public_ratings
 from app.services.sections import (
     MAX_NAME_LENGTH,
@@ -79,11 +80,13 @@ def search_routes(
     ratings = {}
     if current_user and can_see_scores(current_user, session):
         ratings = public_ratings([r.id for r, _, _ in rows], session)
+    closed = closed_routes([r for r, _, _ in rows], session)
     return [
         {
             "id": r.id,
             "name": r.name,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
+            "is_closed": r.id in closed,
             "length_m": r.length_m,
             "is_one_way": is_one_way(r),
             "parent": {"id": r.parent_id, "name": parent_name} if r.parent_id else None,
