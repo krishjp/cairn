@@ -38,7 +38,7 @@ export function ClosureReview({ closure, onDone }: { closure: ClosureSuggestion;
       <View style={reviewCard.card}>
         <Text style={reviewCard.name} accessibilityRole="header">{trail.name}</Text>
         <Text style={reviewCard.about}>{closure.source} no longer lists this closure. Look at the park&apos;s page, then end its notice or keep it.</Text>
-        {notice && <TrailNotices notices={[notice]} />}
+        {notice && <TrailNotices isOpen notices={[notice]} />}
         {alert}
         <SheetButton label="End the notice" onPress={() => send('end')} disabled={isBusy} />
         <SheetButton quiet label="Keep it" onPress={() => send('dismiss')} disabled={isBusy} />
@@ -56,13 +56,13 @@ export function ClosureReview({ closure, onDone }: { closure: ClosureSuggestion;
       {notice && (
         <>
           <Text style={styles.label}>What hikers read now</Text>
-          <TrailNotices notices={[notice]} />
+          <TrailNotices isOpen notices={[notice]} />
         </>
       )}
       {others.length > 0 && (
         <>
           <Text style={styles.label}>Other notices on this trail</Text>
-          <TrailNotices notices={others} />
+          <TrailNotices isOpen notices={others} />
         </>
       )}
       <NoticeForm
