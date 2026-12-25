@@ -53,6 +53,7 @@ from app.services.trail_rules import (
     MIN_CLOSED_M,
     closed_part,
     have_same_name,
+    name_via,
     why_left_out,
 )
 from app.services.turning import turn_round
@@ -502,7 +503,11 @@ def _is_known(element: Dict[str, Any], name: str):
     # From named_trails, whose lowest way can change
     ways = [member["ref"] for member in element["members"]]
     return CanonicalRoute.osm_id.in_([-way for way in ways]) | (
-        CanonicalRoute.osm_id.in_(ways) & (CanonicalRoute.name == name)
+        CanonicalRoute.osm_id.in_(ways)
+        & (
+            (CanonicalRoute.name == name)
+            | CanonicalRoute.name.startswith(f"{name} via ", autoescape=True)
+        )
     )
 
 
@@ -662,7 +667,9 @@ def import_trail(
 
     route = route or CanonicalRoute(osm_id=osm_id, name=name, geometry=None)
     aliases = _aliases(tags, name)
-    route.name = name
+    # Where an admin picked the start, the name says which way it goes
+    picked = approach and approach.status == "joined" and approach.decided_at
+    route.name = name_via(name, way) if picked else name
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
