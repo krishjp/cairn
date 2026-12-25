@@ -16,6 +16,8 @@ export interface TrailSummary {
   id: number;
   name: string;
   length_m?: number | null;
+  /** It doesn't come back to where it starts. */
+  is_one_way?: boolean;
   /** The full trail, when this is a section of one. */
   parent?: { id: number; name: string } | null;
   section_count?: number;

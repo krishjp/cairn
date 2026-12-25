@@ -52,6 +52,16 @@ def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
     return start_m <= tolerance and end_m >= length_m - tolerance
 
 
+def is_one_way(route: CanonicalRoute) -> bool:
+    """
+    Whether its length is only one way. Not said of a trail called a loop, which other
+    trails can close.
+    """
+    if "loop" in route.name.casefold().split():
+        return False
+    return TrailLine.of(route.geometry).is_one_way
+
+
 def trail_length(route: CanonicalRoute) -> float:
     if route.length_m is None:
         route.length_m = TrailLine.of(route.geometry).length

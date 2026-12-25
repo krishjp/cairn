@@ -17,6 +17,7 @@ from app.services.sections import (
     SectionError,
     get_or_create_section,
     section_summary,
+    is_one_way,
     trail_length,
 )
 from app.services.trail_line import TrailLine
@@ -84,6 +85,7 @@ def search_routes(
             "name": r.name,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "length_m": r.length_m,
+            "is_one_way": is_one_way(r),
             "parent": {"id": r.parent_id, "name": parent_name} if r.parent_id else None,
             "section_count": sections,
         }

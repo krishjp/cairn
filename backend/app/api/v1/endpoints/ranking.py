@@ -39,7 +39,7 @@ from app.services.ranking_service import (
 )
 from app.services.matching import describe_suggestion
 from app.services.proposals import proposal_fields
-from app.services.sections import trail_length
+from app.services.sections import is_one_way, trail_length
 
 router = APIRouter()
 
@@ -803,6 +803,7 @@ def get_route_detail(
     return {
         **route.model_dump(exclude=ROUTE_UNSENT),
         "length_m": trail_length(route),
+        "is_one_way": is_one_way(route),
         "parent": {"id": parent.id, "name": parent.name} if parent else None,
         "section_count": section_count,
         "personal_rating": round(personal.rating_score, 2)

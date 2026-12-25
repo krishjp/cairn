@@ -16,6 +16,8 @@ MAX_SEGMENT_M = 1000.0
 MAX_ADDED_POINTS = 100_000
 # How far a simplified line may stray, unless that leaves too many points
 SIMPLIFY_M = 5.0
+# A trail whose ends are this close comes back to where it starts
+LOOP_ENDS_M = 200.0
 
 
 def geodesic_length(coords) -> float:
@@ -72,6 +74,12 @@ class TrailLine:
     @cached_property
     def is_loop(self) -> bool:
         return bool(np.array_equal(self.points[0], self.points[-1])) and self.length > 0
+
+    @cached_property
+    def is_one_way(self) -> bool:
+        """Whether it ends somewhere else than it starts, so its length is one way."""
+        ends = [*self.points[0], *self.points[-1]]
+        return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
 
     def point_at(self, distance_m: float) -> tuple[float, float]:
         return (

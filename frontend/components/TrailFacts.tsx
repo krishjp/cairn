@@ -8,7 +8,7 @@ import type { TrailSummary } from '../lib/sections';
 export function TrailFacts({ trail }: { trail: TrailSummary }) {
   const count = trail.section_count ?? 0;
   const facts = [
-    trail.length_m ? formatMiles(trail.length_m) : null,
+    trail.length_m ? `${formatMiles(trail.length_m)}${trail.is_one_way ? ' one way' : ''}` : null,
     trail.parent ? `part of ${trail.parent.name}` : null,
     count > 0 ? `${count} ${count === 1 ? 'section' : 'sections'}` : null,
   ].filter(Boolean);

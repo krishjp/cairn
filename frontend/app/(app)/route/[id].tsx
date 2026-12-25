@@ -169,7 +169,7 @@ export default function RouteDetailScreen() {
           </Text>
           <Text style={styles.titleSub}>
             noun • {route.parent ? 'section' : 'trail'}
-            {route.length_m ? ` • ${formatMiles(route.length_m)}` : ''}
+            {route.length_m ? ` • ${formatMiles(route.length_m)}${route.is_one_way ? ' one way' : ''}` : ''}
           </Text>
           {route.parent && (
             <TouchableOpacity
