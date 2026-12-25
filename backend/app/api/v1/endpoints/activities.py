@@ -23,7 +23,13 @@ from app.models.models import (
     User,
     activity_fields,
 )
-from app.services.gpx import GpxError, GpxTrack, parse_gpx
+from app.services.gpx import (
+    MIN_STEP_M,
+    RECORDED_STEP_M,
+    GpxError,
+    GpxTrack,
+    parse_gpx,
+)
 from app.services.hike_page import describe_hike
 from app.services.hikes import set_hidden
 from app.services.matching import (
@@ -174,7 +180,14 @@ def _unhide(activity: Activity, session: Session) -> None:
 
 def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
     """Uploading a file again adds the times that weren't kept at first."""
-    if activity.track_times or not track.times:
+    if not track.times or (activity.track_times and activity.elapsed_time):
+        return
+    if activity.track_times:
+        # Only the total is missing, and only the same track can give it
+        if activity.source == SOURCE_GPX and has_same_line(activity, track):
+            activity.elapsed_time = track.elapsed_time_s
+            session.commit()
+            session.refresh(activity)
         return
     if not has_same_line(activity, track):
         # GPS errors weren't left out at first, which never changes the ends
@@ -188,6 +201,8 @@ def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
         activity.raw_polyline = from_shape(track.line, srid=4326)
         activity.track_breaks = track.breaks or None
     activity.track_times = track.times
+    if activity.source == SOURCE_GPX:
+        activity.elapsed_time = track.elapsed_time_s
     measure_again(activity, session)
     proposal = session.get(RouteProposal, activity.id)
     if proposal:  # The times can show a drive in it
@@ -320,7 +335,9 @@ def upload_gpx(
     new track doesn't follow them.
     """
     try:
-        track = parse_gpx(upload.data)
+        track = parse_gpx(
+            upload.data, RECORDED_STEP_M if upload.recording_id else MIN_STEP_M
+        )
     except GpxError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -352,6 +369,7 @@ def upload_gpx(
         sport_type="Hike",
         distance=track.distance_m,
         moving_time=track.moving_time_s,
+        elapsed_time=track.elapsed_time_s,
         start_date=track.start,
     )
     session.add(activity)

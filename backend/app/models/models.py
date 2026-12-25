@@ -275,6 +275,11 @@ class Activity(SQLModel, table=True):
     start_date: Optional[datetime] = Field(
         default=None, sa_column=Column(DateTime, nullable=True)
     )
+    # Seconds from the first point of the recording to the last, rests included.
+    # None without timestamps.
+    elapsed_time: Optional[int] = Field(
+        default=None, sa_column=Column(BigInteger, nullable=True)
+    )
     is_ignored: bool = Field(default=False)
     notes: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     reactions_count: int = Field(default=0)
@@ -339,8 +344,14 @@ def hiked_on_trail(activity: "Activity") -> dict:
         return {
             "distance": activity.on_trail_m,
             "moving_time": activity.on_trail_s,
+            # How long the trail took within a longer recording isn't measured
+            "elapsed_time": None,
         }
-    return {"distance": activity.distance, "moving_time": activity.moving_time}
+    return {
+        "distance": activity.distance,
+        "moving_time": activity.moving_time,
+        "elapsed_time": activity.elapsed_time,
+    }
 
 
 def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:

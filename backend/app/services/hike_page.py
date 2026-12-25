@@ -31,6 +31,8 @@ JOINS_WITHIN_M = 50.0
 # Between those, side trips are shown up to this far from the trail
 STRAYS_WITHIN_M = 100.0
 MAX_POINTS = 1500
+# Finer than a trail's line, to keep what a recording shows close up
+KEEP_WITHIN_M = 1.0
 
 
 def _visible_hikes(viewer_id: uuid.UUID):
@@ -82,6 +84,7 @@ SHOWN_TO_OTHERS = (
     "start_date",
     "distance",
     "moving_time",
+    "elapsed_time",
 )
 
 
@@ -103,7 +106,12 @@ def hikes_for(viewer: User, activities: list[Activity], session: Session) -> lis
         fields = {**activity_fields(activity), **hiked_on_trail(activity)}
         if activity.user_id != viewer.id:
             if activity.source == SOURCE_STRAVA or activity.part_of_id in from_strava:
-                fields.update(start_date=None, distance=None, moving_time=None)
+                fields.update(
+                    start_date=None,
+                    distance=None,
+                    moving_time=None,
+                    elapsed_time=None,
+                )
             fields = {k: fields[k] for k in SHOWN_TO_OTHERS}
         result.append(fields)
     return result
@@ -142,7 +150,8 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         return None
     activity, hiker, rating, recording, has_details = found
     trail = session.get(CanonicalRoute, activity.canonical_route_id)
-    details = {"start_date": None, "distance": None, "moving_time": None, "line": []}
+    details = dict.fromkeys(("start_date", "distance", "moving_time", "elapsed_time"))
+    details["line"] = []
     if has_details:
         details = {**hiked_on_trail(activity), "start_date": start_of(activity)}
         details["line"] = (
@@ -193,7 +202,9 @@ def _on_trail(recording: Activity, trail: TrailLine) -> list:
     for piece in pieces:
         line += [
             (lon, lat, round(hiked + at, 1))
-            for lon, lat, at in piece.simplified(max(MAX_POINTS // len(pieces), 20))
+            for lon, lat, at in piece.simplified(
+                max(MAX_POINTS // len(pieces), 20), KEEP_WITHIN_M
+            )
         ]
         hiked = line[-1][2]
     return line

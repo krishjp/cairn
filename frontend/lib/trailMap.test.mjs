@@ -103,3 +103,12 @@ test('routes shown together colour only each way there, and all fit on screen', 
   assert.equal(features.filter((f) => f.properties.role === 'part').length, 0);
   close(boundsOf(line, 0, 3000, routes)[3] * DEGREE, 500);
 });
+
+test("a recording's corners are rounded off, and its ends stay put", () => {
+  const line = [[0, 0, 0], [0.001, 0, 111], [0.001, 0.001, 222]];
+  const drawnLine = (smooth) => trailFeatures({ line, places: [], start: null, end: null, smooth }).features[0].geometry.coordinates;
+  const smoothed = drawnLine(true);
+  assert.deepEqual([smoothed[0], smoothed.at(-1)], [[0, 0], [0.001, 0.001]]);
+  assert.ok(!smoothed.some(([lon, lat]) => lon === 0.001 && lat === 0));
+  assert.equal(drawnLine(undefined).length, 3);
+});

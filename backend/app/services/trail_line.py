@@ -140,7 +140,9 @@ class TrailLine:
             ]
         )
 
-    def simplified(self, max_points: int) -> list[tuple[float, float, float]]:
+    def simplified(
+        self, max_points: int, tolerance_m: float = SIMPLIFY_M
+    ) -> list[tuple[float, float, float]]:
         """
         Fewer (lon, lat, distance from the start) points with nearly the same shape.
         Distances are the full line's, since the simplified one is shorter.
@@ -153,7 +155,7 @@ class TrailLine:
         )
         # The distance goes along as the height, which simplifying keeps but ignores
         line = LineString(np.column_stack([self.points * scale, self.at]))
-        tolerance = SIMPLIFY_M
+        tolerance = tolerance_m
         simple = line.simplify(tolerance, preserve_topology=False)
         while len(simple.coords) > max_points:
             tolerance *= 1.25

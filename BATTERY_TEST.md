@@ -11,7 +11,7 @@ This protocol compares the recorder's presets with each other and with AllTrails
 | Accuracy asked for on iOS | best | 10 m | 100 m |
 | Accuracy asked for on Android | high | high | high |
 | Time between fixes (Android only) | 1 s | 5 s | 30 s |
-| Distance between points | 5 m | 10 m | 25 m |
+| Distance between points | 2 m | 10 m | 25 m |
 | Delivered to the app | at once | every minute | every 5 minutes |
 | iOS may pause when you stop | no | no | yes |
 | Android foreground service | yes | yes | yes |

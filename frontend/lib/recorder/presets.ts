@@ -28,11 +28,11 @@ export const PRESETS: Record<PresetId, Preset> = {
   detailed: {
     id: 'detailed',
     name: 'Detailed',
-    summary: 'Follows every turn, with a point every 5 m.',
+    summary: 'Follows every turn, with a point every 2 m.',
     options: () => ({
       accuracy: ACCURACY_BEST,
       timeInterval: 1000,
-      distanceInterval: 5,
+      distanceInterval: 2,
       pausesUpdatesAutomatically: false,
     }),
   },
