@@ -339,6 +339,21 @@ def test_changing_only_the_comment(session: Session, client):
     assert res.status_code == 404
 
 
+def test_changing_who_sees_it_keeps_the_comment(session: Session, client):
+    user, (a,) = _hiker(session, "audience", [7.0])
+    rating = session.get(UserRouteRating, (user.id, a.id))
+    rating.public_comment = "Windy at the top"
+    session.flush()
+    url = f"{BASE}/comment/{a.id}"
+
+    for sent in ({"is_private": True}, {"public_comment": None, "is_private": True}):
+        assert client.put(url, json=sent).status_code == 200
+        assert (rating.public_comment, rating.is_private) == ("Windy at the top", True)
+
+    client.put(url, json={"public_comment": ""})
+    assert (rating.public_comment, rating.is_private) == (None, True)
+
+
 def test_route_detail_counts_every_hike(session: Session, client):
     user, (route,) = _hiker(session, "repeat", [8.5])
     for day in (3, 9):

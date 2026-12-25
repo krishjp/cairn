@@ -507,15 +507,19 @@ def change_comment(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Change the comment on a ranked trail or who sees it, and keep its rating."""
+    """
+    Change the comment on a ranked trail or who sees it, and keep its rating. What
+    isn't sent stays as it is, and an empty comment removes the one there.
+    """
     lock_user(current_user, session)
     rating = session.get(UserRouteRating, (current_user.id, route_id))
     if not rating:
         raise HTTPException(status_code=404, detail="Rank this hike first.")
-    comment = (review.public_comment or "").strip() or None
-    if comment != rating.public_comment:
-        rating.public_comment = comment
-        rating.last_ranked_at = datetime.utcnow()
+    if review.public_comment is not None:
+        comment = review.public_comment.strip() or None
+        if comment != rating.public_comment:
+            rating.public_comment = comment
+            rating.last_ranked_at = datetime.utcnow()
     if review.is_private is not None:
         rating.is_private = review.is_private
     session.commit()

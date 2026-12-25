@@ -42,7 +42,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
 - **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
 - **Public averages**: A friends-only rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average would give it away, so the average and count use public ratings only, and with none there is no score. Circle scores include the ratings of followed hikers that the viewer may see.
-- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment or who can see it. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
+- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment or who can see it, and whichever they don't change stays. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
 - **Deleting a rating**: From the trail page or the hike's page. The score, the review and the choices about that trail go. The hikes stay, as not ranked yet, and other scores don't change.
 - **Workflow:**
     - The hiker logs a hike, or matches one to a trail, and picks a bucket.
