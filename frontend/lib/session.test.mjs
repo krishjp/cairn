@@ -97,3 +97,77 @@ test('a failing server leaves the saved session in place', async () => {
   assert.deepEqual(app.user, ann);
   assert.equal(app.kept.size, 1);
 });
+
+const ben = { name: 'Ben', token: 'ben' };
+/** Lets an answer that was asked for before arrive after what the test does meanwhile. */
+const slow = (app) => {
+  server.pageMs = 300;
+  return app;
+};
+
+test('a late 401 for an earlier sign-in does not sign out whoever signed in since', async () => {
+  const app = slow(await start());
+  app.session.signIn(ann);
+  server.statuses.ann = 401;
+  const old = assert.rejects(app.session.request('ann', '/strava/feed'), { status: 401 });
+  app.session.signOutOf('ann');
+  app.session.signIn(ben);
+  await old;
+  assert.deepEqual(app.user, ben);
+  assert.equal(app.kept.size, 1);
+});
+
+test('a 401 for the session in use signs it out', async () => {
+  const app = await start();
+  app.session.signIn(ann);
+  server.statuses.ann = 401;
+  await assert.rejects(app.session.request('ann', '/strava/feed'), { status: 401 });
+  assert.equal(app.user, null);
+  assert.equal(app.kept.size, 0);
+});
+
+test('a changed profile that arrives after signing out does not sign in again', async () => {
+  const app = await start();
+  app.session.signIn(ann);
+  app.session.signOutOf('ann');
+  app.session.update('ann', { name: 'Ann, now private' });
+  assert.equal(app.user, null);
+  assert.equal(app.kept.size, 0);
+  app.session.signIn(ben);
+  app.session.update('ann', { name: 'Ann, now private' });
+  assert.deepEqual(app.user, ben);
+  app.session.update('ben', { name: 'Benjamin' });
+  assert.equal(app.user.name, 'Benjamin');
+});
+
+test('signing out while the saved session is still being checked stays signed out', async () => {
+  const app = slow(await start(ann));
+  await app.session.restore(); // shown from storage, the profile is still on its way
+  app.session.signOutOf('ann');
+  await wait(250);
+  assert.equal(app.user, null);
+  assert.equal(app.kept.size, 0);
+});
+
+for (const status of [200, 401, 500]) {
+  test(`signing in while the saved session is checked wins over a late ${status} for it`, async () => {
+    const app = slow(await start(ann));
+    server.statuses.ann = status;
+    const restoring = app.session.restore();
+    await wait(30); // the profile has been asked for
+    app.session.signIn(ben);
+    await restoring;
+    await wait(300);
+    assert.deepEqual(app.user, ben);
+    assert.equal(JSON.parse(app.kept.get('cairn.session')).token, 'ben');
+  });
+}
+
+test('signing in before the saved session is read wins too', async () => {
+  const app = await start(ann);
+  server.healthMs = 50;
+  const restoring = app.session.restore();
+  app.session.signIn(ben);
+  await restoring;
+  assert.deepEqual(app.user, ben);
+});

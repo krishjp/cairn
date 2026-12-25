@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Stack } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { Redirect } from 'expo-router';
@@ -18,6 +19,8 @@ export default function AppLayout() {
       screenOptions={{
         headerShown: false,
       }}
+      // Another hiker gets new screens, so nothing loaded or still on its way for the last one shows
+      screenLayout={({ children }) => <Fragment key={user.id}>{children}</Fragment>}
     >
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="settings" />

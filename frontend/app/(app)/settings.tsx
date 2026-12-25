@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Switch } from 'react-native';
-import { toSessionUser, useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -30,7 +30,7 @@ const failureText = (e: any) =>
 export default function Settings() {
   usePageTitle('Settings');
   const insets = useSafeAreaInsets();
-  const { user, token, api, signOut, signIn } = useAuth();
+  const { user, api, signOut, updateUser } = useAuth();
   const [isSyncing, setIsSyncing] = useState(false);
   const [ignoredActivities, setIgnoredActivities] = useState<any[]>([]);
   const [isLoadingIgnored, setIsLoadingIgnored] = useState(true);
@@ -117,7 +117,7 @@ export default function Settings() {
     setIsPrivate(newValue);
     try {
       const profile = await api('/users/me', { method: 'PATCH', body: { is_private: newValue } });
-      signIn(toSessionUser(profile, token!));
+      updateUser(profile);
     } catch (error) {
       setIsPrivate(!newValue);
       notify('Error', 'Failed to update privacy settings.');

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiError, ApiOptions, apiRequest } from '../lib/api';
+import { ApiOptions } from '../lib/api';
 import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
 
@@ -18,7 +18,10 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   signIn: (userData: User) => void;
+  /** Does nothing if this session has been replaced since the screen read it, so a late answer can't. */
   signOut: () => void;
+  /** Takes the signed-in hiker's changed profile, unless their session is over by then. */
+  updateUser: (profile: any) => void;
   token: string | null;
   /** Authenticated API call. Signs the user out if their session has expired. */
   api: <T = any>(path: string, options?: Omit<ApiOptions, 'token'>) => Promise<T>;
@@ -45,7 +48,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const token = user?.token ?? null;
   const [session] = useState(() => createSession<User>({ storage, show: setUser, toUser: toSessionUser }));
-  const { signIn, signOut } = session;
+  const { signIn } = session;
+  // These are for the session on screen now, and do nothing once it has been replaced
+  const signOut = useCallback(() => session.signOutOf(token), [session, token]);
+  const updateUser = useCallback((profile: any) => session.update(token, profile), [session, token]);
 
   // The app shows nothing until the saved session is read
   useEffect(() => {
@@ -53,19 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [session]);
 
   const api = useCallback(
-    async <T,>(path: string, options: Omit<ApiOptions, 'token'> = {}): Promise<T> => {
-      try {
-        return await apiRequest<T>(path, { ...options, token });
-      } catch (e) {
-        if (e instanceof ApiError && e.isSessionExpired) signOut();
-        throw e;
-      }
-    },
-    [token, signOut]
+    <T,>(path: string, options?: Omit<ApiOptions, 'token'>): Promise<T> => session.request<T>(token, path, options),
+    [session, token]
   );
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut, api }}>
+    <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut, updateUser, api }}>
       {children}
     </AuthContext.Provider>
   );
