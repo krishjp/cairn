@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
+import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
@@ -225,13 +226,16 @@ export default function RouteDetailScreen() {
           )}
 
           {route.is_ranked && (
-            <TouchableOpacity
-              style={styles.changeRating}
-              onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.changeRatingText}>Rerank or edit my review</Text>
-            </TouchableOpacity>
+            <View style={styles.myRanking}>
+              <TouchableOpacity
+                style={styles.changeRating}
+                onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
+                accessibilityRole="button"
+              >
+                <Text style={styles.changeRatingText}>Rerank or edit my review</Text>
+              </TouchableOpacity>
+              <DeleteRankingButton trail={route} onDeleted={() => setAttempt((n) => n + 1)} />
+            </View>
           )}
 
           <View style={styles.section}>
@@ -300,7 +304,11 @@ export default function RouteDetailScreen() {
                   <View style={styles.reviewUserRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
-                      <Text style={styles.reviewDate}>{new Date(review.date).toLocaleDateString()}</Text>
+                      <View style={styles.reviewDateRow}>
+                        <Text style={styles.reviewDate}>
+                          {new Date(review.date).toLocaleDateString()}{review.is_private ? ' • Friends only' : ''}
+                        </Text>
+                      </View>
                     </View>
                     {typeof review.rating === 'number' && (
                       <View style={styles.reviewRatingBadge}>
@@ -518,7 +526,8 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 11,
   },
-  changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginBottom: Spacing.gap },
+  changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+  myRanking: { marginBottom: Spacing.gap },
   changeRatingText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
   ratingGrid: {
     flexDirection: 'row',
@@ -612,6 +621,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '300',
   },
+  reviewDateRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   reviewRatingBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,

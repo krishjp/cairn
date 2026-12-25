@@ -141,6 +141,7 @@ def export_account(user: User, session: Session) -> dict:
                 **trail(r.canonical_route_id),
                 "score": r.rating_score,
                 "public_comment": r.public_comment,
+                "is_private": r.is_private,
                 "last_ranked_at": as_utc(r.last_ranked_at),
             }
             for r in rows(UserRouteRating)

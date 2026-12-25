@@ -180,7 +180,7 @@ export default function Settings() {
           <View style={styles.item}>
             <View style={{ flex: 1 }}>
               <Text style={styles.itemLabel}>Private Account</Text>
-              <Text style={styles.itemSub}>Only approved followers can see your trails.</Text>
+              <Text style={styles.itemSub}>You approve who follows you, and new rankings start as friends only.</Text>
             </View>
             <Switch
               value={isPrivate}

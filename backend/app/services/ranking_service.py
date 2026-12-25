@@ -1,17 +1,19 @@
 import math
+import uuid
 from typing import Tuple
 
 from sqlalchemy import case, delete, exists, or_
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, func, select
 
 from app.core.config import settings
-from app.models.models import Activity, Comparison, User, UserRouteRating
+from app.models.models import Activity, Comparison, Follow, User, UserRouteRating
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
 
 
-# With fewer ratings than this, a private hiker's score could be read off the average
+# With fewer ratings than this, a private score could be read off the average
 PRIVATE_RATINGS_MIN = 3
 
 
@@ -35,13 +37,41 @@ def is_live():
     )
 
 
+def visible_to(viewer_id: uuid.UUID):
+    """
+    Where clause: ratings this person may see. Anyone may see a public one. A private
+    one is for friends: followers the hiker approved, or whom they follow back.
+    Following a public account needs no approval, so it isn't enough by itself.
+    """
+    following, back, hiker = aliased(Follow), aliased(Follow), aliased(User)
+    follows_back = exists().where(
+        back.follower_id == following.followed_id,
+        back.followed_id == viewer_id,
+        back.status == "accepted",
+    )
+    friends = (
+        select(following.followed_id)
+        .join(hiker, hiker.id == following.followed_id)
+        .where(
+            following.follower_id == viewer_id,
+            following.status == "accepted",
+            or_(hiker.is_private, follows_back),
+        )
+    )
+    return or_(
+        UserRouteRating.is_private.is_(False),
+        UserRouteRating.user_id == viewer_id,
+        UserRouteRating.user_id.in_(friends),
+    )
+
+
 def public_ratings_query():
     """
-    The public average and number of ratings of each route. Private hikers count only
-    on routes with enough ratings; a route left with none has a null score.
+    The public average and number of ratings of each route. Private ratings count once
+    a route has enough of them to hide in; a route left with none has a null score.
     """
     total = func.count()
-    public = func.count().filter(User.is_private.is_(False))
+    public = func.count().filter(UserRouteRating.is_private.is_(False))
     everyone = total >= PRIVATE_RATINGS_MIN
     return (
         select(
@@ -49,12 +79,11 @@ def public_ratings_query():
             case(
                 (everyone, func.avg(UserRouteRating.rating_score)),
                 else_=func.avg(UserRouteRating.rating_score).filter(
-                    User.is_private.is_(False)
+                    UserRouteRating.is_private.is_(False)
                 ),
             ).label("score"),
             case((everyone, total), else_=public).label("count"),
         )
-        .join(User, User.id == UserRouteRating.user_id)
         .where(is_live())
         .group_by(UserRouteRating.canonical_route_id)
     )

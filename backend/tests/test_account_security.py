@@ -6,9 +6,16 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import requests
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
-from app.models.models import Activity, CanonicalRoute, Follow, StravaAccount, User
+from app.models.models import (
+    Activity,
+    CanonicalRoute,
+    Follow,
+    StravaAccount,
+    User,
+    UserRouteRating,
+)
 
 LINE = "LINESTRING(0 0, 1 1)"
 EXCHANGE = "app.api.v1.endpoints.strava.strava_service.exchange_code_for_token"
@@ -254,6 +261,14 @@ def test_other_users_activities(
             Follow(follower_id=me.id, followed_id=other.id, status=follow_status)
         )
     add_activities(session, other)
+    matched = session.exec(
+        select(Activity).where(Activity.canonical_route_id.is_not(None))
+    ).one()
+    rating = UserRouteRating(
+        user_id=other.id, canonical_route_id=matched.canonical_route_id
+    )
+    session.add(rating)
+    session.commit()
 
     res = get_activities(client, other)
 
@@ -263,6 +278,15 @@ def test_other_users_activities(
     assert res.status_code == 200
     assert [a["name"] for a in res.json()] == ["matched"]
     assert "notes" not in res.json()[0]
+
+    # Hikes for friends only, and those not ranked yet, are left out
+    if not is_private:
+        rating.is_private = True
+        session.commit()
+        assert get_activities(client, other).json() == []
+    session.delete(rating)
+    session.commit()
+    assert get_activities(client, other).json() == []
 
 
 def test_own_activities_keep_notes(client: TestClient, session: Session):
@@ -303,9 +327,7 @@ def test_webhook_refreshes_expired_token(client: TestClient, session: Session):
 
     with patch(TOKEN_POST, return_value=response), patch(
         base + "strava_service.get_activity", return_value={"type": "Run"}
-    ) as get_act, patch(
-        base + "get_activity_stream", return_value={}
-    ) as get_stream:
+    ) as get_act, patch(base + "get_activity_stream", return_value={}) as get_stream:
         res = client.post(
             "/api/v1/strava/webhook",
             json={

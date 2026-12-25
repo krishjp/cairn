@@ -29,6 +29,11 @@ const BUCKETS = [
 // The server's limit for a review
 const COMMENT_LIMIT = 2000;
 
+const AUDIENCES = [
+  { isPrivate: false, label: 'Everyone', icon: 'earth' },
+  { isPrivate: true, label: 'Friends only', icon: 'people' },
+] as const;
+
 /** What to say once ranking is done. */
 interface Summary {
   /** The hike just ranked, if it is. */
@@ -60,6 +65,9 @@ export default function Ranking() {
   /** The user's own hikes by trail, to help recall the ones being compared. */
   const [history, setHistory] = useState<Record<number, any>>({});
   const [publicComment, setPublicComment] = useState('');
+  /** Whether only friends will see this ranking, and what was saved last time. */
+  const [isPrivate, setIsPrivate] = useState(false);
+  const savedPrivate = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // State updates too late to stop a fast double tap from recording two votes
   const submitting = useRef(false);
@@ -85,6 +93,7 @@ export default function Ranking() {
     setSummary(null);
     setPublicComment('');
     savedComment.current = '';
+    setIsPrivate(user?.isPrivate ?? false);
     setWasJustLogged(Boolean(logged));
     try {
       const { routes } = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
@@ -97,6 +106,8 @@ export default function Ranking() {
       if (before && (logged || again || draft !== null)) {
         setIsAgain(true);
         savedComment.current = before.public_comment ?? '';
+        savedPrivate.current = before.is_private;
+        setIsPrivate(before.is_private);
         setPublicComment(draft ?? savedComment.current);
         setHike({ ...before, strava_notes: before.notes });
         setStep('bucket');
@@ -184,17 +195,22 @@ export default function Ranking() {
       await api('/ranking/initialize-with-bucket', {
         method: 'POST',
         query: { route_id: hike.id, bucket, update: isAgain },
-        body: comment ? { public_comment: comment } : undefined,
+        body: { public_comment: comment, is_private: isPrivate },
       });
       await storage.remove(draftKey(hike.id)).catch(() => {});
       await loadNextPair(hike.id);
     });
 
-  /** Only the comment changes: the score and past comparisons stay. */
+  const hasChanges = publicComment.trim() !== savedComment.current.trim() || isPrivate !== savedPrivate.current;
+
+  /** Only the review or who sees it changes: the score and past comparisons stay. */
   const keepRating = () =>
     submit(async () => {
-      if (publicComment.trim() !== savedComment.current.trim()) {
-        await api(`/ranking/comment/${hike.id}`, { method: 'PUT', body: { public_comment: publicComment } });
+      if (hasChanges) {
+        await api(`/ranking/comment/${hike.id}`, {
+          method: 'PUT',
+          body: { public_comment: publicComment, is_private: isPrivate },
+        });
       }
       await storage.remove(draftKey(hike.id)).catch(() => {});
       await finish(hike.id);
@@ -296,7 +312,7 @@ export default function Ranking() {
 
           <View style={styles.commentContainer}>
             <View style={styles.commentHeaderRow}>
-              <Text style={styles.commentLabel}>Public Comment</Text>
+              <Text style={styles.commentLabel}>Review</Text>
               {hike.strava_notes ? (
                 <TouchableOpacity
                   style={styles.copyButton}
@@ -314,7 +330,7 @@ export default function Ranking() {
               maxLength={COMMENT_LIMIT}
               placeholder="Share your thoughts on this trail..."
               placeholderTextColor={Colors.textSecondary}
-              accessibilityLabel="Public comment"
+              accessibilityLabel="Review"
               multiline
               numberOfLines={3}
               value={publicComment}
@@ -325,6 +341,33 @@ export default function Ranking() {
                 Strava note: "{hike.strava_notes}"
               </Text>
             ) : null}
+
+            <Text style={[styles.commentLabel, styles.audienceLabel]}>Who can see it</Text>
+            <View style={styles.audiences} accessibilityRole="radiogroup" accessibilityLabel="Who can see it">
+              {AUDIENCES.map((audience) => {
+                const isChosen = audience.isPrivate === isPrivate;
+                return (
+                  <TouchableOpacity
+                    key={audience.label}
+                    style={[styles.audience, isChosen && styles.audienceChosen]}
+                    onPress={() => setIsPrivate(audience.isPrivate)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isChosen }}
+                    aria-checked={isChosen}
+                  >
+                    <Ionicons name={audience.icon} size={18} color={isChosen ? Colors.primary : Colors.textSecondary} />
+                    <Text style={[styles.audienceText, isChosen && { color: Colors.text }]}>{audience.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={styles.audienceNote}>
+              {!isPrivate
+                ? 'Anyone on Cairn can see your score, review and hike, with its map.'
+                : user?.isPrivate
+                  ? "Only your followers can see it. Your score still counts in the trail's average."
+                  : "Only followers you follow back can see it. Your score still counts in the trail's average."}
+            </Text>
           </View>
 
           <View style={styles.bucketContainer}>
@@ -356,7 +399,7 @@ export default function Ranking() {
               accessibilityRole="button"
             >
               <Text style={styles.quietButtonText}>
-                {publicComment.trim() === savedComment.current.trim() ? 'Keep my rating' : 'Keep my rating, save my comment'}
+                {hasChanges ? 'Keep my rating, save the rest' : 'Keep my rating'}
               </Text>
             </TouchableOpacity>
           )}
@@ -527,6 +570,25 @@ const styles = StyleSheet.create({
     height: 88,
     textAlignVertical: 'top',
   } as any,
+  audienceLabel: { marginTop: 20, marginBottom: 8 },
+  audiences: { flexDirection: 'row', gap: 8 },
+  audience: {
+    flex: 1,
+    minHeight: 48,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.control,
+  },
+  audienceChosen: { borderColor: Colors.primary, backgroundColor: Colors.surfaceSecondary },
+  audienceText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: Colors.textSecondary },
+  audienceNote: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary, marginTop: 8 },
   copyButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
   copyButtonText: { fontSize: 12, color: Colors.primary, fontWeight: '600' },
   stravaNotePreview: { fontSize: 11, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 6 },

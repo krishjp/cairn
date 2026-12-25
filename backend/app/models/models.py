@@ -36,6 +36,10 @@ class UserRouteRating(SQLModel, table=True):
     public_comment: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    # Only friends can see the score, the review and the hike. See visible_to.
+    is_private: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
 
     user: "User" = Relationship(back_populates="route_ratings")
     canonical_route: "CanonicalRoute" = Relationship(back_populates="user_ratings")

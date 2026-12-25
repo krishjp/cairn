@@ -44,6 +44,7 @@ def rate(session, user, route, score, comment=None) -> Activity:
             rating_score=score,
             rating_mu=score,
             rating_sigma=1.0,
+            is_private=user.is_private,
             public_comment=comment,
             last_ranked_at=datetime(2026, 1, 2, 3, 0),
         )
@@ -93,13 +94,9 @@ def test_private_scores_need_three_ratings(client, session):
     rate(session, person(session, "third"), route, 6.0)
     assert public_score(client, route) == 6.0
 
-    private.is_private = False
-    session.add(private)
-    session.flush()
-    assert public_score(client, route) == 6.0
 
-
-def test_turning_private_takes_effect_at_once(client, session):
+def test_turning_private_leaves_what_was_shared(client, session):
+    """Who sees a ranking is chosen with it, not by the account."""
     viewer = person(session, "viewer")
     calibrate(session, viewer)
     route = trail(session)
@@ -111,7 +108,7 @@ def test_turning_private_takes_effect_at_once(client, session):
     as_user(hiker)
     client.patch(f"{API}/users/me", json={"is_private": True})
     as_user(viewer)
-    assert public_score(client, route) is None
+    assert public_score(client, route) == 9.0
 
 
 def test_no_scores_before_calibration(client, session):

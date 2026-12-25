@@ -11,7 +11,7 @@ from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
 from app.services.hikes import set_hidden
 from app.services.matching import match_activity_to_route
-from app.services.ranking_service import hikes_until_scores
+from app.services.ranking_service import hikes_until_scores, visible_to
 from app.models.models import (
     User,
     Activity,
@@ -309,6 +309,13 @@ def get_user_activities(
         .where(Activity.is_ignored.is_(False))
     )
 
+    if not is_own:  # Only what they ranked, and let this person see
+        stmt = stmt.join(
+            UserRouteRating,
+            (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
+            & (UserRouteRating.user_id == Activity.user_id),
+        ).where(visible_to(current_user.id))
+
     if only_matched:
         stmt = stmt.where(Activity.canonical_route_id.is_not(None))
 
@@ -371,7 +378,7 @@ def get_social_feed(
             (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
             & (UserRouteRating.user_id == Activity.user_id),
         )
-        .where(Activity.id.in_(latest))
+        .where(Activity.id.in_(latest), visible_to(current_user.id))
         .order_by(
             UserRouteRating.last_ranked_at.desc().nulls_last(),
             Activity.start_date.desc(),
@@ -411,6 +418,7 @@ def get_social_feed(
         # Get public comment from pre-fetched ratings
         rating = ratings_dict.get((act.user_id, act.canonical_route_id))
         act_dict["public_comment"] = rating.public_comment if rating else None
+        act_dict["is_private"] = bool(rating and rating.is_private)
 
         if act.canonical_route:
             act_dict["trail_name"] = act.canonical_route.name

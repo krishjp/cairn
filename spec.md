@@ -39,8 +39,9 @@ Unlike restaurants, hikes are lines, not points.
 - **Metric:** Human-readable **0.00 - 10.00 scale**.
 - **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
 - **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
-- **Public averages**: A private hiker's rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average and count use public hikers only, and with none there is no score. Circle scores include every followed hiker.
-- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
+- **Public averages**: A friends-only rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average would give it away, so the average and count use public ratings only, and with none there is no score. Circle scores include the ratings of followed hikers that the viewer may see.
+- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment or who can see it. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
+- **Deleting a rating**: From the trail page or the hike's page. The score, the review and the choices about that trail go. The hikes stay, as not ranked yet, and other scores don't change.
 - **Workflow:**
     - The hiker logs a hike, or matches one to a trail, and picks a bucket.
     - UI presents: "Which was better: [New Hike] or [Previous Hike]?"
@@ -63,7 +64,7 @@ Unlike restaurants, hikes are lines, not points.
 ## 4. Security & Identity
 - **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search, the public leaderboard and trending list, and Strava's callback and webhook work without one.
 - **Sign-in**: By an emailed link or six-digit code, or with Strava. Codes last 5 minutes and work only where they were asked for.
-- **Privacy Controls**: Strava notes and unranked activities are private. Public "Reviews" are explicitly created by users during the calibration/ranking process.
+- **Privacy Controls**: Strava notes and unranked activities are private. The hiker chooses who can see each ranking, with its review and hike: everyone, or friends only. Friends are followers of a private account, and for a public account, which anyone can follow, the followers its owner follows back. The choice starts as the account is set, and can be changed later.
 
 ## 5. Database Schema
 `backend/app/models/models.py` is the full definition, and Alembic holds the history. These are the tables and what matters about each:
@@ -80,7 +81,7 @@ Unlike restaurants, hikes are lines, not points.
 | `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `part_of_id` links the extra trails of one recording to the first |
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
-| `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment and when it was last ranked |
+| `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |
 | `bookmarks` | Saved trails |
 

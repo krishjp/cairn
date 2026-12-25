@@ -77,7 +77,7 @@ Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 c
 The **Mountain Circle** feed aggregates hiking activities from the user and their followed friends, ordered by **recency of ranking/calibration**.
 
 *   **Hike Detail Page**: A minimalist, dictionary-style overview for every trail.
-*   **Privacy Isolation**: Strava notes and unranked activities are private by default; hikers can write public reviews in Cairn.
+*   **Privacy Isolation**: Strava notes and unranked activities are private by default; each ranking and review is shared with everyone or with friends only.
 
 ## UI & Design Philosophy
 

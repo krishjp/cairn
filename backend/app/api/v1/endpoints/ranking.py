@@ -34,6 +34,7 @@ from app.services.ranking_service import (
     lock_user,
     public_ratings,
     public_ratings_query,
+    visible_to,
 )
 from app.services.matching import describe_suggestion
 from app.services.proposals import proposal_fields
@@ -46,6 +47,8 @@ MAX_REVIEW_LENGTH = 2000
 
 class Review(BaseModel):
     public_comment: Optional[str] = Field(default=None, max_length=MAX_REVIEW_LENGTH)
+    # Whether only friends see it. Left out, it stays, or starts as the account is
+    is_private: Optional[bool] = None
 
 
 @router.get("/leaderboard")
@@ -189,7 +192,7 @@ def get_personal_leaderboard(
 
     # All of this user's trails, best first
     statement = (
-        select(CanonicalRoute, UserRouteRating.rating_score)
+        select(CanonicalRoute, UserRouteRating)
         .outerjoin(
             UserRouteRating,
             (UserRouteRating.canonical_route_id == CanonicalRoute.id)
@@ -207,7 +210,8 @@ def get_personal_leaderboard(
     processed_routes = []
 
     # Process Ranked Trails
-    for route, score in ranked_results:
+    for route, rating in ranked_results:
+        score = rating.rating_score
         # Find the most recent activity for this route to get metrics
         activity_stmt = (
             select(Activity)
@@ -232,9 +236,8 @@ def get_personal_leaderboard(
                 "moving_time": hiked["moving_time"],
                 "start_date": start_of(latest_activity) if latest_activity else None,
                 "notes": latest_activity.notes if latest_activity else None,
-                "public_comment": session.get(
-                    UserRouteRating, (current_user.id, route.id)
-                ).public_comment,
+                "public_comment": rating.public_comment,
+                "is_private": rating.is_private,
             }
         )
 
@@ -464,8 +467,9 @@ def initialize_with_bucket(
         if public_comment and public_comment != rating.public_comment:
             rating.public_comment = public_comment
             rating.last_ranked_at = datetime.utcnow()
-            session.add(rating)
-            session.commit()
+        if review and review.is_private is not None:
+            rating.is_private = review.is_private
+        session.commit()
         return {"status": "already_ranked"}
 
     # Map buckets to starting scores
@@ -475,7 +479,13 @@ def initialize_with_bucket(
 
     is_new_score = not rating or assign_bucket_label(rating.rating_score) != name
     if not rating:
-        rating = UserRouteRating(user_id=current_user.id, canonical_route_id=route_id)
+        rating = UserRouteRating(
+            user_id=current_user.id,
+            canonical_route_id=route_id,
+            is_private=current_user.is_private,
+        )
+    if review and review.is_private is not None:
+        rating.is_private = review.is_private
     if is_new_score:  # In the same bucket, new choices move the score it has
         rating.rating_score = rating.rating_mu = score
     forget_choices(current_user, route_id, session)
@@ -496,7 +506,7 @@ def change_comment(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Change the comment on a trail already ranked, and keep its rating."""
+    """Change the comment on a ranked trail or who sees it, and keep its rating."""
     lock_user(current_user, session)
     rating = session.get(UserRouteRating, (current_user.id, route_id))
     if not rating:
@@ -505,6 +515,27 @@ def change_comment(
     if comment != rating.public_comment:
         rating.public_comment = comment
         rating.last_ranked_at = datetime.utcnow()
+    if review.is_private is not None:
+        rating.is_private = review.is_private
+    session.commit()
+    return {"status": "success"}
+
+
+@router.delete("/route/{route_id}")
+def delete_ranking(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Deletes the score and review of a trail and the choices about it. The hikes stay,
+    as not ranked yet. Deleting twice is fine.
+    """
+    lock_user(current_user, session)
+    rating = session.get(UserRouteRating, (current_user.id, route_id))
+    if rating:
+        forget_choices(current_user, route_id, session)
+        session.delete(rating)
         session.commit()
     return {"status": "success"}
 
@@ -606,7 +637,11 @@ def get_friends_leaderboard(
             func.count(UserRouteRating.user_id).label("friend_count"),
         )
         .join(UserRouteRating, UserRouteRating.canonical_route_id == CanonicalRoute.id)
-        .where(UserRouteRating.user_id.in_(friend_ids), is_live())
+        .where(
+            UserRouteRating.user_id.in_(friend_ids),
+            is_live(),
+            visible_to(current_user.id),
+        )
         .group_by(CanonicalRoute.id)
         .order_by(text("avg_score DESC"))
     )
@@ -687,6 +722,7 @@ def get_route_detail(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.user_id.in_(friend_ids),
             is_live(),
+            visible_to(current_user.id),
         )
         circle_avg, circle_count = session.exec(circle_stmt).one()
 
@@ -702,6 +738,7 @@ def get_route_detail(
             UserRouteRating.canonical_route_id == route_id,
             UserRouteRating.user_id.in_(relevant_user_ids),
             is_live(),
+            visible_to(current_user.id),
             UserRouteRating.public_comment.is_not(None),
             func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
         )
@@ -713,6 +750,7 @@ def get_route_detail(
             "user": name,
             "text": rating.public_comment,
             "date": as_utc(rating.last_ranked_at),
+            "is_private": rating.is_private,
             "rating": round(rating.rating_score, 2) if show_scores else None,
         }
         for rating, name in session.exec(friend_reviews).all()
@@ -726,7 +764,7 @@ def get_route_detail(
             is_live(),
             UserRouteRating.public_comment.is_not(None),
             func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
-            or_(User.is_private.is_(False), User.id.in_(relevant_user_ids)),
+            UserRouteRating.is_private.is_(False),
         )
         .order_by(UserRouteRating.last_ranked_at.desc())
         .limit(10)
@@ -736,6 +774,7 @@ def get_route_detail(
             "user": name,
             "text": rating.public_comment,
             "date": as_utc(rating.last_ranked_at),
+            "is_private": rating.is_private,
             "rating": round(rating.rating_score, 2) if show_scores else None,
         }
         for rating, name in session.exec(global_reviews_stmt).all()

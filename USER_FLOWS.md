@@ -53,10 +53,13 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | C10 | Hide a ranked hike, or move it to another trail | Its score and review stop showing on the old trail; restoring brings them back |
 | C11 | Rerank a hike, same bucket | Compared again, starting from the score it has; closing early keeps that score |
 | C12 | Keep the rating but change the comment | Only the comment changes |
+| C13 | Rank a hike | Asks who can see it. Starts on Everyone, or Friends only for a private account |
+| C14 | Rerank it, or keep the rating and change who can see it | Starts on the last choice; the score stays when kept |
+| C15 | Delete a ranking from the hike's page or the trail page | Asks first. Score and review go, the hike stays and needs ranking; other scores don't change |
 
 ## D. Two hikers and the same trail
 
-Ana and Ben each rank the same trail. Both have ranked 5 hikes unless the row says otherwise.
+Ana and Ben each rank the same trail. Both have ranked 5 hikes, for everyone to see, unless the row says otherwise.
 
 | ID | Relationship | Ana's feed | Trail page: circle | Trail page: global | Reviews |
 | --- | --- | --- | --- | --- | --- |
@@ -65,17 +68,20 @@ Ana and Ben each rank the same trail. Both have ranked 5 hikes unless the row sa
 | D3 | Ben's own view in D2 | Only Ben's hike | Empty | Same as Ana's | Ana under Global only |
 | D4 | Both follow each other | Both hikes, for both | The other's score | Unchanged | Both under both |
 | D5 | Ana unfollows Ben | Back to D1 | Empty | Unchanged | Back to D1 |
-| D6 | Ben is private, Ana's request is pending | Only Ana's hike | Empty | Doesn't reveal Ben's score | Ben's review hidden |
+| D6 | Ben is private and ranks for friends only, Ana's request is pending | Only Ana's hike | Empty | Doesn't reveal Ben's score | Ben's review hidden |
 | D7 | Ben approves | Both hikes | Ben's score | | Ben's review visible |
 | D8 | Ben rejects, or removes Ana | Only Ana's hike | Empty | | Ben's review hidden |
-| D9 | Ben turns private while Ana follows him | Ana keeps access | Ben's score | | Visible to Ana, hidden from strangers |
+| D9 | Ben turns his account private | What he ranked before stays as it was | | Unchanged | New rankings start as friends only |
 | D10 | Ana has ranked fewer than 5 | Both hikes, no scores | Hidden | Hidden | Text without scores |
 | D11 | Ben changes his score by voting | Ben's new score shows | New score | Moves by half the change | |
 | D12 | Ana and Ben rank different sections of one trail | Sections appear as separate hikes | Separate | Separate; parent trail unchanged | |
 | D13 | Third hiker ranks the trail, followed by nobody | Not in the feed | Unchanged | Average of three | Global only |
-| D14 | Fewer than 3 ratings, one by a private hiker | | | Public hikers only, or no score | |
+| D14 | Fewer than 3 ratings, one for friends only | | | Public ratings only, or no score | |
+| D16 | Ben ranks for friends only; Ana follows his public account, he doesn't follow her | Only Ana's hike | Empty | Counts from 3 ratings | Ben's review and hike hidden |
+| D17 | Ben follows Ana back | Both hikes | Ben's score | Unchanged | Ben under Circle only, marked Friends only |
+| D18 | Ben's review of a recorded hike, and of one logged by hand | | | | Only the recorded one has a map icon, and only for those who may see it |
 
-A private hiker's score counts in the global average only when the trail has 3 or more ratings.
+A friends-only score counts in the global average only when the trail has 3 or more ratings.
 
 The global average also drives the leaderboard, the trending list on the welcome screen and the score in search results. They should agree with each other.
 

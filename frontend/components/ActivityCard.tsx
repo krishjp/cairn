@@ -82,6 +82,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
         <Text style={styles.dotSeparator}> • </Text>
         <Text style={styles.dateText}>
           {item.start_date ? new Date(item.start_date).toLocaleDateString() : 'recent'}
+          {item.is_private ? ' • Friends only' : ''}
         </Text>
         {isStaging && (
           <View style={styles.stagingBadge}>
