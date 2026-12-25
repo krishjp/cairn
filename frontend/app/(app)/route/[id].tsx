@@ -300,7 +300,21 @@ export default function RouteDetailScreen() {
 
             {reviews.length > 0 ? (
               reviews.map((review: any, index: number) => (
-                <View key={index} style={styles.reviewCard}>
+                <TouchableOpacity
+                  key={index}
+                  style={styles.reviewCard}
+                  onPress={() => router.push(`/hike/${review.activity_id}`)}
+                  accessibilityRole="link"
+                  // Read from its contents, the icon would be a blank
+                  accessibilityLabel={[
+                    review.user,
+                    new Date(review.date).toLocaleDateString(),
+                    review.is_private && 'Friends only',
+                    review.has_map && 'Has a map',
+                    typeof review.rating === 'number' && formatRating(review.rating),
+                    review.text,
+                  ].filter(Boolean).join(', ')}
+                >
                   <View style={styles.reviewUserRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
@@ -308,6 +322,7 @@ export default function RouteDetailScreen() {
                         <Text style={styles.reviewDate}>
                           {new Date(review.date).toLocaleDateString()}{review.is_private ? ' • Friends only' : ''}
                         </Text>
+                        {review.has_map && <Ionicons name="map-outline" size={12} color={Colors.textSecondary} />}
                       </View>
                     </View>
                     {typeof review.rating === 'number' && (
@@ -317,7 +332,7 @@ export default function RouteDetailScreen() {
                     )}
                   </View>
                   <Text style={styles.reviewText}>"{review.text}"</Text>
-                </View>
+                </TouchableOpacity>
               ))
             ) : (
               <Text style={styles.emptyText}>

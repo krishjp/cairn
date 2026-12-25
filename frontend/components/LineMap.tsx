@@ -5,8 +5,13 @@ import { Radius } from '../constants/Layout';
 import type { LinePoint, TrailMapProps } from '../lib/trailMap';
 import { TileCredit } from './MapCredit';
 
+interface Props {
+  line: LinePoint[];
+  height?: number;
+}
+
 /** A whole route on a map, only to look at. */
-export function LineMap({ line }: { line: LinePoint[] }) {
+export function LineMap({ line, height = 260 }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -23,7 +28,7 @@ export function LineMap({ line }: { line: LinePoint[] }) {
 
   if (hasFailed) return <Text style={styles.failed}>The map can't be shown right now.</Text>;
   return (
-    <View style={styles.map}>
+    <View style={[styles.map, { height }]}>
       {TrailMap ? (
         <TrailMap
           line={line}
@@ -43,7 +48,7 @@ export function LineMap({ line }: { line: LinePoint[] }) {
 }
 
 const styles = StyleSheet.create({
-  map: { height: 260, borderRadius: Radius.control, overflow: 'hidden', backgroundColor: Colors.surfaceSecondary, marginBottom: 16 },
+  map: { borderRadius: Radius.control, overflow: 'hidden', backgroundColor: Colors.surfaceSecondary, marginBottom: 16 },
   loading: { flex: 1 },
   failed: { color: Colors.textSecondary, fontSize: 14, marginBottom: 16 },
 });

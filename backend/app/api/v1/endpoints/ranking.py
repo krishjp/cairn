@@ -22,6 +22,7 @@ import random
 import math
 from datetime import datetime
 from app.api.deps import get_current_user
+from app.services.hike_page import reviewed_hikes
 from app.services.ranking_service import (
     PUBLIC_LIST_MIN,
     Choices,
@@ -747,6 +748,7 @@ def get_route_detail(
     )
     friends_list = [
         {
+            "user_id": rating.user_id,
             "user": name,
             "text": rating.public_comment,
             "date": as_utc(rating.last_ranked_at),
@@ -771,6 +773,7 @@ def get_route_detail(
     )
     global_list = [
         {
+            "user_id": rating.user_id,
             "user": name,
             "text": rating.public_comment,
             "date": as_utc(rating.last_ranked_at),
@@ -779,6 +782,14 @@ def get_route_detail(
         }
         for rating, name in session.exec(global_reviews_stmt).all()
     ]
+
+    # The page each review opens
+    reviews = friends_list + global_list
+    reviewers = {review["user_id"] for review in reviews}
+    hikes = reviewed_hikes(route_id, reviewers, current_user.id, session)
+    for review in reviews:
+        hike = hikes.get(review.pop("user_id"), (None, False))
+        review["activity_id"], review["has_map"] = hike
 
     global_avg, _ = public_ratings([route_id], session).get(route_id, (None, 0))
 

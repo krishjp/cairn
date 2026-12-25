@@ -23,6 +23,7 @@ from app.models.models import (
     activity_fields,
 )
 from app.services.gpx import GpxError, GpxTrack, parse_gpx
+from app.services.hike_page import describe_hike
 from app.services.hikes import set_hidden
 from app.services.matching import (
     describe_suggestion,
@@ -378,6 +379,19 @@ def _section_result(activity: Activity, created: bool) -> dict:
         "route_id": activity.canonical_route_id,
         "created": created,
     }
+
+
+@router.get("/{activity_id}")
+def get_hike(
+    activity_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """A hike on a trail, with its review and a map if this person may see one."""
+    hike = describe_hike(activity_id, current_user, session)
+    if not hike:
+        raise HTTPException(status_code=404, detail="Hike not found.")
+    return hike
 
 
 @router.get("/{activity_id}/trails")

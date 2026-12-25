@@ -77,6 +77,7 @@ Ana and Ben each rank the same trail. Both have ranked 5 hikes, for everyone to 
 | D12 | Ana and Ben rank different sections of one trail | Sections appear as separate hikes | Separate | Separate; parent trail unchanged | |
 | D13 | Third hiker ranks the trail, followed by nobody | Not in the feed | Unchanged | Average of three | Global only |
 | D14 | Fewer than 3 ratings, one for friends only | | | Public ratings only, or no score | |
+| D15 | Ana opens Ben's review, or his hike in her feed | His hike's page | | | With his date, distance, time and map. Hikes from Strava show only the review |
 | D16 | Ben ranks for friends only; Ana follows his public account, he doesn't follow her | Only Ana's hike | Empty | Counts from 3 ratings | Ben's review and hike hidden |
 | D17 | Ben follows Ana back | Both hikes | Ben's score | Unchanged | Ben under Circle only, marked Friends only |
 | D18 | Ben's review of a recorded hike, and of one logged by hand | | | | Only the recorded one has a map icon, and only for those who may see it |

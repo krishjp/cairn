@@ -45,14 +45,15 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
   const isWaiting = proposal?.status === 'pending';
   const suggestion: Suggestion | null = (isStaging && !isWaiting && item.suggestion) || null;
   const comment = item.public_comment || (isRankView ? item.notes : null);
-  const openTrail = () => router.push(`/route/${routeId}`);
+  // The feed is about someone's hike, and the rankings about the trail
+  const open = () => router.push(isRankView ? `/route/${routeId}` : `/hike/${item.id}`);
 
   return (
-    // A tap anywhere opens the trail. Not a button to screen readers or the keyboard, which use the title
+    // A tap anywhere opens the hike or trail. Not a button to screen readers or the keyboard, which use the title
     // link, so the card's own buttons are never inside another one
     <Pressable
       style={[styles.activityCard, needsRanking && styles.unrankedCard, isStaging && styles.stagingCard]}
-      onPress={isStaging ? undefined : openTrail}
+      onPress={isStaging ? undefined : open}
       accessible={false}
       focusable={false}
       tabIndex={-1}
@@ -60,7 +61,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
       <View style={[styles.cardHeader, isLargeText && styles.cardHeaderStacked]}>
         <TouchableOpacity
           style={!isLargeText && styles.trailTitleRow}
-          onPress={openTrail}
+          onPress={open}
           disabled={isStaging}
           accessibilityRole={isStaging ? undefined : 'link'}
         >

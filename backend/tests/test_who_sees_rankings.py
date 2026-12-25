@@ -34,6 +34,7 @@ def where_it_shows(client, viewer, hiker, route):
         "feed": any(a["id"] == hike for a in feed),
         "circle board": any(r["id"] == route.id for r in circle),
         "their hikes": theirs.status_code == 200 and bool(theirs.json()),
+        "hike page": client.get(f"{API}/activities/{hike}").status_code == 200,
     }
 
 
@@ -94,7 +95,7 @@ def test_changing_who_sees_a_ranking(client, session, ranked):
     client.put(url, json={"public_comment": "Quiet spot", "is_private": False})
     assert (rating.is_private, rating.last_ranked_at) == (False, ranked_at)
     shown = where_it_shows(client, viewer, hiker, route)
-    assert not shown["feed"]
+    assert shown["hike page"] and not shown["feed"]
     assert global_reviews(client, viewer, route) == ["Quiet spot"]
 
     # Ranked again without saying, it stays as it was

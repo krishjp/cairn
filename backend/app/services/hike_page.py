@@ -1,0 +1,144 @@
+"""A hike's own page: who, when, their review, and a map of it."""
+
+import uuid
+
+import numpy as np
+from geoalchemy2.shape import to_shape
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import aliased
+from sqlmodel import Session, select
+
+from app.models.models import (
+    SOURCE_STRAVA,
+    Activity,
+    CanonicalRoute,
+    User,
+    UserRouteRating,
+    as_utc,
+    hiked_on_trail,
+    start_of,
+)
+from app.services.matching import near_line
+from app.services.ranking_service import can_see_scores, visible_to
+from app.services.trail_line import TrailLine
+
+# A track is shown from where it first comes this close to the trail to where it last
+# does. What comes before and after could lead to someone's home or car.
+JOINS_WITHIN_M = 50.0
+# Between those, side trips are shown up to this far from the trail
+STRAYS_WITHIN_M = 100.0
+MAX_POINTS = 1500
+
+
+def _visible_hikes(viewer_id: uuid.UUID):
+    """
+    Selects the hikes this person may open, whether they may see where, when and how
+    long it was, and the recording it came from.
+    """
+    recording = aliased(Activity)
+    is_mine = Activity.user_id == viewer_id
+    is_ranked = UserRouteRating.user_id.is_not(None)
+    # Strava doesn't let apps show its data to anyone but its owner
+    has_details = or_(is_mine, recording.source != SOURCE_STRAVA)
+    has_map = and_(has_details, recording.raw_polyline.is_not(None))
+    hikes = (
+        select(Activity, User, UserRouteRating, recording, has_details)
+        .join(User, User.id == Activity.user_id)
+        .join(
+            recording, recording.id == func.coalesce(Activity.part_of_id, Activity.id)
+        )
+        .outerjoin(
+            UserRouteRating,
+            (UserRouteRating.user_id == Activity.user_id)
+            & (UserRouteRating.canonical_route_id == Activity.canonical_route_id),
+        )
+        .where(
+            Activity.is_ignored.is_(False),
+            Activity.canonical_route_id.is_not(None),
+            or_(is_mine, is_ranked & visible_to(viewer_id)),
+        )
+    )
+    return hikes, has_map
+
+
+def reviewed_hikes(
+    route_id: int, user_ids: set[uuid.UUID], viewer_id: uuid.UUID, session: Session
+) -> dict[uuid.UUID, tuple[uuid.UUID, bool]]:
+    """
+    The hike to open from each of these people's review of a trail, by their id: the
+    latest with a map if there is one, else the latest. And whether it has a map this
+    person may see.
+    """
+    hikes, has_map = _visible_hikes(viewer_id)
+    found = session.exec(
+        hikes.where(
+            Activity.canonical_route_id == route_id, Activity.user_id.in_(user_ids)
+        )
+        .with_only_columns(Activity.user_id, Activity.id, has_map)
+        .distinct(Activity.user_id)
+        .order_by(
+            Activity.user_id, has_map.desc(), Activity.start_date.desc().nulls_last()
+        )
+    ).all()
+    return {user_id: (hike_id, shows_map) for user_id, hike_id, shows_map in found}
+
+
+def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
+    """
+    A hike's own page, or None if this person may not see it. Its line is [longitude,
+    latitude, metres hiked], where the metres don't go up across a part left out.
+    """
+    hikes, _ = _visible_hikes(viewer.id)
+    found = session.exec(hikes.where(Activity.id == activity_id)).first()
+    if not found:
+        return None
+    activity, hiker, rating, recording, has_details = found
+    trail = session.get(CanonicalRoute, activity.canonical_route_id)
+    details = {"start_date": None, "distance": None, "moving_time": None, "line": []}
+    if has_details:
+        details = {**hiked_on_trail(activity), "start_date": start_of(activity)}
+        details["line"] = (
+            _on_trail(recording, TrailLine.of(trail.geometry))
+            if recording.raw_polyline is not None
+            else []
+        )
+    show_score = rating and can_see_scores(viewer, session)
+    return {
+        "id": activity.id,
+        "trail": {"id": trail.id, "name": trail.name},
+        "hiker": hiker.display_name,
+        "is_mine": hiker.id == viewer.id,
+        "is_ranked": rating is not None,
+        "is_private": bool(rating and rating.is_private),
+        "rating": round(rating.rating_score, 2) if show_score else None,
+        "review": (rating.public_comment or "").strip() or None if rating else None,
+        "reviewed_at": as_utc(rating.last_ranked_at) if rating else None,
+        **details,
+    }
+
+
+def _on_trail(recording: Activity, trail: TrailLine) -> list:
+    points = np.asarray(to_shape(recording.raw_polyline).coords)[:, :2]
+    joins = np.flatnonzero(near_line(points, trail, JOINS_WITHIN_M))
+    if not len(joins):
+        return []
+    shown = near_line(points, trail, STRAYS_WITHIN_M)
+    shown[: joins[0]] = False
+    shown[joins[-1] + 1 :] = False
+
+    # Pieces end where the track strays, and where the recording has a gap
+    cuts = np.flatnonzero(np.diff(shown)) + 1
+    cuts = np.union1d(cuts, recording.track_breaks or []).astype(int)
+    pieces = [
+        TrailLine(piece)
+        for piece, is_shown in zip(np.split(points, cuts), np.split(shown, cuts))
+        if len(piece) > 1 and is_shown[0]
+    ]
+    line, hiked = [], 0.0
+    for piece in pieces:
+        line += [
+            (lon, lat, round(hiked + at, 1))
+            for lon, lat, at in piece.simplified(max(MAX_POINTS // len(pieces), 20))
+        ]
+        hiked = line[-1][2]
+    return line
