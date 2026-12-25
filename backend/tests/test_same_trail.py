@@ -105,3 +105,27 @@ def test_a_hike_finds_the_trail_leading_to_it_under_any_id(
     assert again[88].id == summit.id and set(again) == {lead_id, 88}
     assert again[88].length_m == pytest.approx(3337, abs=5)
     assert session.get(TrailApproach, summit.id).status == "joined"
+
+
+def test_a_path_that_becomes_part_of_a_longer_route_of_its_name_grows(load):
+    # Tolmie Peak Trail's only named path was the last 58% of the hiking route
+    old = load(way(901, "Rim Trail", RIM[2:]))[901].id
+    whole = relation(77, "Rim Trail", RIM[:3], ref=900)
+    whole["members"] += relation(77, "Rim Trail", RIM[2:], ref=901)["members"]
+    for _ in range(2):  # The same when imported again
+        ((osm_id, trail),) = load(whole).items()
+        assert (osm_id, trail.id) == (77, old)
+        assert trail.length_m == pytest.approx(4448, rel=0.01)
+
+
+def test_two_routes_of_one_name_that_share_a_path_stay_two(load):
+    shared, west = [(6.0, 50.0), (6.0, 50.01)], [(6.0, 50.01), (5.94, 50.01)]
+    east = [(6.0, 50.01), (6.09, 50.01)]
+    both = []
+    for id, line in ((77, west), (78, east)):
+        both.append(relation(id, "Rim Trail", shared, ref=901))
+        both[-1]["members"] += relation(id, "Rim Trail", line, ref=id)["members"]
+    old = load(way(901, "Rim Trail", shared))[901].id
+    for _ in range(2):
+        trails = load(*both)
+        assert set(trails) == {77, 78} and trails[77].id == old

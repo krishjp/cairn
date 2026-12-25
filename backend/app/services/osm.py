@@ -28,6 +28,7 @@ from app.services.official import (
     fetch_official_trails,
     overlap,
     same_name,
+    shares,
     used_line,
 )
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
@@ -411,12 +412,15 @@ def _known_way(ids: List[int], line: LineString, session: Session) -> Optional[D
 
 
 def _same_trail(
-    name: str, line: LineString, session: Session
+    element: Dict[str, Any], line: LineString, run: ImportRun, session: Session
 ) -> Optional[CanonicalRoute]:
     """
     The trail we have along the same ground, which OpenStreetMap can have under several
-    ids: as a path, as the hiking route made of it, or under another name.
+    ids: as a path, as the hiking route made of it, or under another name. A path that
+    became a hiking route of its name can be any part of it, however short.
     """
+    name = _name_of(element)
+    its_ways = {m.get("ref") for m in element.get("members", [])}
     reach = SAME_NAME_OVERLAP[1] / METERS_PER_DEGREE * 2
     routes = session.exec(
         select(CanonicalRoute)
@@ -437,7 +441,16 @@ def _same_trail(
             way_there = approach.ways[0]["length_m"]
             if way_there < whole.length:
                 lines.append(whole.slice(way_there, whole.length))
-        best = max(overlap(line, ours, reach_m) for ours in lines)
+        is_part = (
+            is_same_name
+            and route.osm_id is not None
+            and abs(route.osm_id) in its_ways
+            and route.id not in run.done
+        )
+        best = max(
+            shares(ours, line, reach_m)[0] if is_part else overlap(line, ours, reach_m)
+            for ours in lines
+        )
         if best >= share:
             found.append((is_same_name, best, route))
     return max(found, key=lambda f: f[:2])[2] if found else None
@@ -474,7 +487,7 @@ def _left_as_it_is(
         .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
     ).first()
     if not route and line:
-        route = _same_trail(name, line, session)
+        route = _same_trail(element, line, run, session)
         if route and same_name(route.name) != same_name(name):
             route = None
     if not route:
@@ -566,7 +579,7 @@ def import_trail(
     else:
         line = _from_trailhead(line, route, run.network, session)
         trail = TrailLine.of(line)
-    if not route and (same := _same_trail(name, line, session)):
+    if not route and (same := _same_trail(element, line, run, session)):
         if same.id in run.done or same_name(same.name) != same_name(name):
             run.other_names.setdefault(same.id, []).append(name)
             return None

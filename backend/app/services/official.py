@@ -213,7 +213,7 @@ def _enough_m(ours: LineString, official: LineString) -> float:
     return max(MIN_DIFFERENCE_M, MIN_DIFFERENCE_SHARE * longest)
 
 
-def _shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
+def shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
     """The share of each line that is this close to the other."""
     latitude = b.coords[0][1]
     a, b = in_metres(a, latitude), in_metres(b, latitude)
@@ -225,7 +225,7 @@ def _shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
 
 def overlap(a: LineString, b: LineString, reach_m: float) -> float:
     """The share of each line that is this close to the other, whichever is less."""
-    return min(_shares(a, b, reach_m))
+    return min(shares(a, b, reach_m))
 
 
 def _is_near(a: LineString, b: LineString) -> bool:
@@ -398,7 +398,7 @@ def _saved_rows(
         line = trail["line"]
         for j, row, its_line in named[same_name(trail["name"])]:
             if _is_near(its_line, line):
-                share = round(max(_shares(its_line, line, SAME_PATH_M)), 2)
+                share = round(max(shares(its_line, line, SAME_PATH_M)), 2)
                 pairs.append((-share, row.status == "pending", j, i))
     saved, taken, about = {}, set(), set()
     for share, is_pending, j, i in sorted(pairs):
