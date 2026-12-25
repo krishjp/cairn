@@ -5,6 +5,7 @@ import requests
 from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import joinedload
 from sqlmodel import Session, select
 from app.core.db import get_session
 from app.core.config import settings
@@ -321,6 +322,7 @@ def get_user_activities(
         only_matched = True
     stmt = (
         select(Activity)
+        .options(joinedload(Activity.canonical_route))
         .where(Activity.user_id == target_user_id)
         .where(Activity.is_ignored.is_(False))
     )
@@ -362,7 +364,6 @@ def get_social_feed(
     current_user: User = Depends(get_current_user),
 ):
     """Fetch a social feed for the user, including their own and friends' activities."""
-    from sqlalchemy.orm import joinedload
 
     # Calibration Check: Does current user see scores?
     remaining = hikes_until_scores(current_user, session)

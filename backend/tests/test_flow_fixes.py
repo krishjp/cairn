@@ -406,3 +406,29 @@ def test_a_recording_is_on_each_trail_once(client, session):
 
     assert (move(recording, second), move(part, first)) == (409, 409)
     assert (move(recording, first), move(part, third)) == (200, 200)
+
+
+def test_a_hikers_list_asks_once_for_its_trails(client, session):
+    hiker = person(session, "hiker")
+    for i in range(6):
+        route = CanonicalRoute(name=f"Trail {i}", geometry="LINESTRING(5 5, 5 5.02)")
+        session.add(route)
+        session.flush()
+        add_hike(session, hiker.id, route.id)
+    session.commit()
+    session.expunge_all()
+
+    def asked(limit):
+        queries = []
+
+        def count(*args):
+            queries.append(args[2])
+
+        event.listen(session.connection(), "before_cursor_execute", count)
+        hikes = client.get(f"{API}/strava/activities", params={"limit": limit}).json()
+        event.remove(session.connection(), "before_cursor_execute", count)
+        session.expunge_all()
+        assert len(hikes) == limit and all(hike["trail_name"] for hike in hikes)
+        return len(queries)
+
+    assert asked(1) == asked(6)
