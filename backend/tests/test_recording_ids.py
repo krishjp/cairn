@@ -293,6 +293,141 @@ def test_measured_another_way_since_is_the_same_track(client, session, trails, u
     assert hikes(session)[0].canonical_route_id == trails[1].id
 
 
+def answer(client, hike_id, answer):
+    res = client.post(f"{API}/activities/{hike_id}/off-trail", json={"answer": answer})
+    assert res.status_code == 200, res.text
+    return res.json()["route_id"]
+
+
+def test_trimmed_off_a_ranked_trail_says_so(client, session, me, trails, upload):
+    first = upload(WHOLE[40:], first=40)
+    assert first["off_trail"] == []
+    rate(session, me, trails[1])
+    hike_id = first["activity"]["id"]
+    page = f"{API}/activities/{hike_id}"
+    assert client.get(page).json()["off_trail"] is None
+
+    notice = {
+        "activity_id": hike_id,
+        "trail": {"id": trails[1].id, "name": "East"},
+        "is_one_of_several": False,
+    }
+    assert upload(WHOLE[60:], first=60)["off_trail"] == [notice]
+    # Until they answer, also when it is sent once more
+    assert upload(WHOLE[60:], first=60)["off_trail"] == [notice]
+    assert client.get(page).json()["off_trail"] == notice
+
+    # All of the trail again, so there is nothing to ask
+    assert upload(WHOLE[40:], first=40)["off_trail"] == []
+    assert client.get(page).json()["off_trail"] is None
+
+
+def test_off_trail_is_only_the_hikers_business(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    rate(session, me, trails[0])
+    upload(north(0, 20))
+    other = User(display_name="Other", username="off_trail_other")
+    session.add(other)
+    session.flush()
+    app.dependency_overrides[get_current_user] = lambda: other
+
+    assert client.get(f"{API}/activities/{hike_id}").json()["off_trail"] is None
+    url = f"{API}/activities/{hike_id}/off-trail"
+    assert client.post(url, json={"answer": "keep"}).status_code == 404
+
+
+def test_keep_it_on_the_trail(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    rate(session, me, trails[0])
+    upload(north(0, 20))
+
+    assert answer(client, hike_id, "keep") == trails[0].id
+    assert answer(client, hike_id, "keep") == trails[0].id
+    # Answered, so another tap or a late one can't delete the ranking
+    assert answer(client, hike_id, "unrank") == trails[0].id
+    assert reviews(client, trails[0]) == ["Lovely"]
+    # Trimmed again, it was already off its trail, and they have said what they want
+    assert upload(north(0, 19))["off_trail"] == []
+    url = f"{API}/activities/{hike_id}/off-trail"
+    assert client.post(url, json={"answer": "move"}).status_code == 422
+
+
+def test_unrank_it(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    rate(session, me, trails[0])
+    upload(north(0, 20))
+
+    assert answer(client, hike_id, "unrank") is None
+    assert answer(client, hike_id, "unrank") is None
+    assert session.exec(select(UserRouteRating)).all() == []
+    board = client.get(f"{API}/ranking/personal-leaderboard").json()
+    (waiting,) = board["unmatched_activities"]
+    assert waiting["id"] == hike_id
+    assert waiting["suggestion"]["trail"]["id"] == trails[0].id
+
+
+def test_unranked_hike_goes_to_the_trail_it_is_on(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    rate(session, me, trails[0])
+    upload(WHOLE[40:], first=40)
+
+    assert answer(client, hike_id, "unrank") == trails[1].id
+
+
+def test_pick_another_trail(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    choices = {"trail_ids": [trails[1].id]}
+    url = f"{API}/activities/{hike_id}/trails"
+    rate(session, me, trails[0])
+    upload(WHOLE[40:], first=40)
+
+    assert client.post(url, json=choices).json() == {"route_ids": [trails[1].id]}
+    (hike,) = hikes(session)
+    assert (hike.canonical_route_id, hike.is_off_trail) == (trails[1].id, False)
+    # The ranking is only hidden, as when a hike is moved in any other way
+    assert reviews(client, trails[0]) == []
+    assert session.get(UserRouteRating, (me.id, trails[0].id))
+    # Moved, it is a hike like any other
+    choices = {"trail_ids": [trails[0].id]}
+    assert client.post(url, json=choices).status_code in (400, 409)
+
+
+def test_find_another_trail_by_searching(client, session, me, trails, upload):
+    hike_id = upload(north(0, 40))["activity"]["id"]
+    rate(session, me, trails[0])
+    upload(north(0, 20))
+    client.post(
+        f"{API}/strava/promote",
+        params={"activity_id": hike_id, "route_id": trails[1].id},
+    )
+    assert hikes(session)[0].is_off_trail is False
+
+
+def test_deleting_the_ranking_elsewhere_settles_it(client, session, me, trails, upload):
+    upload(north(0, 40))
+    rate(session, me, trails[0])
+    upload(north(0, 20))
+    client.delete(f"{API}/ranking/route/{trails[0].id}")
+    assert hikes(session)[0].is_off_trail is False
+
+
+def test_one_of_several_trails_trimmed_off(client, session, me, trails, upload):
+    hike_id = upload(WHOLE)["activity"]["id"]
+    ids = [route.id for route in trails]
+    client.post(f"{API}/activities/{hike_id}/trails", json={"trail_ids": ids})
+    for route in trails:
+        rate(session, me, route, route.name)
+
+    (notice,) = upload(north(0, 40))["off_trail"]
+    assert notice["trail"]["name"] == "East" and notice["is_one_of_several"]
+
+    # The other trail is left as it is
+    assert answer(client, notice["activity_id"], "unrank") == trails[1].id
+    ratings = session.exec(select(UserRouteRating.canonical_route_id)).all()
+    assert ratings == [trails[0].id]
+    assert reviews(client, trails[0]) == ["North"]
+
+
 def test_named_route(client, session, trails, upload):
     away = [(6.0 + lon, lat) for lon, lat in north(0, 60)]
     hike_id = upload(away)["activity"]["id"]

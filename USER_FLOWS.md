@@ -68,7 +68,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B41 | As an admin, open trail notices when one was checked 30 days ago, and press "I checked the page today" | It moves from "Not checked for a while" to "Showing now", with today as its day |
 | B42 | Import Yosemite, then answer for Clouds Rest Trail as an admin in New routes | The map follows the pick. Ending it at Clouds Rest keeps its hikes, ratings and sections, and importing again keeps the answer |
 | B43 | Upload a file from a tracker that saves a point every few minutes, on a trail with switchbacks | Matched like any other |
-| B44 | Upload a hike with a drive home at the end | "Found a trail", without the drive. Once ranked, its distance and time are those on the trail |## C. Ranking
+| B44 | Upload a hike with a drive home at the end | "Found a trail", without the drive. Once ranked, its distance and time are those on the trail |
 
 ## C. Ranking
 
@@ -142,6 +142,8 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F7 | Delete a recording, or discard one, then bring it back | It waits under recently deleted for 30 days, with its track |
 | F8 | Delete it for good | Gone from the phone at once, with no copy of its track left |
 | F9 | Add a hike, lose the connection before the answer, trim it, then add it again | One hike, with the trimmed track, distance and time |
+| F10 | Like F9, but rank the hike on the web before trimming off part of its trail and adding it again | Says that the track doesn't cover the whole trail any more, on the recorder and on the hike's page, until answered |
+| F11 | Answer it: keep it, pick another trail, or delete the ranking | Kept as it was; moved, and the old ranking is hidden; or the ranking is gone, and the hike is on the trail it follows or waits in My Rankings |
 
 ## G. When things go wrong
 

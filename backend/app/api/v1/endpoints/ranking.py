@@ -30,6 +30,7 @@ from app.services.ranking_service import (
     calculate_match_quality,
     assign_bucket_label,
     can_see_scores,
+    delete_rating,
     forget_choices,
     hikes_until_scores,
     is_live,
@@ -554,11 +555,8 @@ def delete_ranking(
     as not ranked yet. Deleting twice is fine.
     """
     lock_user(current_user, session)
-    rating = session.get(UserRouteRating, (current_user.id, route_id))
-    if rating:
-        forget_choices(current_user, route_id, session)
-        session.delete(rating)
-        session.commit()
+    delete_rating(current_user, route_id, session)
+    session.commit()
     return {"status": "success"}
 
 

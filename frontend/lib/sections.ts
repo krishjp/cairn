@@ -96,6 +96,14 @@ export interface RouteProposal {
   note: string | null;
 }
 
+/** A ranked hike whose recording was trimmed and doesn't follow all of its trail any more. */
+export interface OffTrail {
+  activity_id: string;
+  trail: { id: number; name: string };
+  /** The recording is on other trails too. */
+  is_one_of_several: boolean;
+}
+
 /** A trail, or part of one, that a recorded hike went along. */
 export interface HikedTrail extends Suggestion {
   is_whole: boolean;

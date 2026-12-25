@@ -5,6 +5,7 @@ from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -300,6 +301,13 @@ class Activity(SQLModel, table=True):
     )
     on_trail_s: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
+    )
+
+    # Its recording was trimmed and doesn't follow all of its trail any more, but the
+    # hiker had ranked that. True until they say what they want.
+    is_off_trail: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, server_default="false"),
     )
 
     user: User = Relationship(back_populates="activities")

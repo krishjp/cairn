@@ -1,5 +1,7 @@
 """A recording from the phone that arrives again, perhaps trimmed since."""
 
+from typing import Optional
+
 from geoalchemy2.shape import from_shape, to_shape
 from sqlmodel import Session, delete, select
 
@@ -8,16 +10,21 @@ from app.models.models import (
     CanonicalRoute,
     RouteProposal,
     SectionSuggestion,
+    User,
     UserRouteRating,
 )
 from app.services.gpx import GpxTrack
 from app.services.matching import (
     find_match,
+    fit_hike,
     hike_line,
     match_activity_to_route,
     measure_on_trail,
 )
 from app.services.proposals import recheck
+from app.services.ranking_service import delete_rating
+from app.services.sections import covers_whole
+from app.services.trail_line import TrailLine
 
 
 def is_same_track(activity: Activity, track: GpxTrack) -> bool:
@@ -37,6 +44,21 @@ def _parts_of(activity: Activity, session: Session) -> list[Activity]:
     return session.exec(
         select(Activity).where(Activity.part_of_id == activity.id)
     ).all()
+
+
+def _follows(activity: Activity, recording: Activity, session: Session) -> bool:
+    """Whether a recording covers all of the trail that a hike from it is on."""
+    route = session.get(CanonicalRoute, activity.canonical_route_id)
+    trail = TrailLine.of(route.geometry)
+    fit = fit_hike(hike_line(recording), trail)
+    return bool(
+        fit and fit.is_hiked and covers_whole(fit.start_m, fit.end_m, trail.length)
+    )
+
+
+def _is_ranked(activity: Activity, session: Session) -> bool:
+    key = activity.user_id, activity.canonical_route_id
+    return session.get(UserRouteRating, key) is not None
 
 
 def measure_again(activity: Activity, session: Session) -> None:
@@ -89,6 +111,8 @@ def replace_track(activity: Activity, track: GpxTrack, session: Session) -> None
     stays = activity.canonical_route_id is not None and _stays_on_trail(
         activity, session
     )  # Looks at the track it had
+    hikes = [activity, *_parts_of(activity, session)] if stays else []
+    followed = [hike for hike in hikes if _follows(hike, activity, session)]
 
     activity.raw_polyline = from_shape(track.line, srid=4326)
     activity.track_breaks = track.breaks or None
@@ -100,10 +124,22 @@ def replace_track(activity: Activity, track: GpxTrack, session: Session) -> None
         part.start_date = track.start
 
     if stays:
+        for hike in hikes:
+            if _follows(hike, activity, session):
+                hike.is_off_trail = False
+            elif hike in followed and _is_ranked(hike, session):
+                hike.is_off_trail = True
         measure_again(activity, session)
         session.commit()
         return
+    _match_again(activity, session)
+
+
+def _match_again(activity: Activity, session: Session) -> None:
+    """Forgets a hike's trail and looks for the one it is on, and commits."""
     activity.canonical_route_id = activity.match_confidence = None
+    activity.on_trail_m = activity.on_trail_s = None
+    activity.is_off_trail = False
     session.exec(
         delete(SectionSuggestion).where(SectionSuggestion.activity_id == activity.id)
     )
@@ -114,3 +150,39 @@ def replace_track(activity: Activity, track: GpxTrack, session: Session) -> None
     else:
         session.flush()
         match_activity_to_route(activity.id, session=session)
+
+
+def off_trail_fields(activity: Activity, session: Session) -> Optional[dict]:
+    """What the hiker is told about a hike that was trimmed off its trail."""
+    if not activity.is_off_trail:
+        return None
+    route = session.get(CanonicalRoute, activity.canonical_route_id)
+    return {
+        "activity_id": activity.id,
+        "trail": {"id": route.id, "name": route.name},
+        "is_one_of_several": is_one_of_several(activity, session),
+    }
+
+
+def off_trail_hikes(activity: Activity, session: Session) -> list[dict]:
+    """The same for each of the trails that a recording is on."""
+    hikes = [activity, *_parts_of(activity, session)]
+    found = [off_trail_fields(hike, session) for hike in hikes]
+    return [fields for fields in found if fields]
+
+
+def is_one_of_several(activity: Activity, session: Session) -> bool:
+    """Whether the recording was put on more than one trail."""
+    return bool(activity.part_of_id or _parts_of(activity, session))
+
+
+def unrank(activity: Activity, user: User, session: Session) -> None:
+    """
+    Deletes the ranking that kept a hike on its trail, and commits. The trail is then
+    chosen again, unless the hiker had picked several out of the recording.
+    """
+    delete_rating(user, activity.canonical_route_id, session)
+    if is_one_of_several(activity, session):
+        session.commit()
+    else:
+        _match_again(activity, session)

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { LineMap } from '../../../components/LineMap';
+import { OffTrailNote } from '../../../components/OffTrailNote';
 import { LoadError } from '../../../components/LoadError';
 import { SCROLL_EDGES, Screen } from '../../../components/Screen';
 import { Colors } from '../../../constants/Colors';
@@ -15,6 +16,7 @@ import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { ApiError } from '../../../lib/api';
 import { formatDuration, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
+import type { OffTrail } from '../../../lib/sections';
 import type { LinePoint } from '../../../lib/trailMap';
 import { LoadingBar } from '../../../components/LoadingBar';
 
@@ -33,6 +35,8 @@ interface Hike {
   start_date: string | null;
   distance: number | null;
   moving_time: number | null;
+  /** Set for the hiker until they say what to do about it. */
+  off_trail?: OffTrail | null;
   /** The part on the trail. Empty when nothing was recorded. */
   line: LinePoint[];
 }
@@ -72,6 +76,9 @@ function HikePage({ id }: { id: string }) {
   );
   useReloadWhenBack(error === 'failed' && !hike, () => setAttempt((n) => n + 1));
 
+  // Without a trail it has no page, and waits in My Rankings
+  const leaveOrReload = (routeId?: number | null) =>
+    routeId === null ? router.dismissTo('/dashboard?view=mylist') : setAttempt((n) => n + 1);
   const openTrail = () => hike && router.push(`/route/${hike.trail.id}`);
   const facts = hike
     ? [
@@ -106,6 +113,12 @@ function HikePage({ id }: { id: string }) {
             <View style={styles.audience}>
               <Ionicons name="people" size={16} color={Colors.textSecondary} />
               <Text style={styles.audienceText}>Friends only</Text>
+            </View>
+          )}
+
+          {hike.off_trail && (
+            <View style={styles.section}>
+              <OffTrailNote hike={hike.off_trail} onSettled={leaveOrReload} />
             </View>
           )}
 

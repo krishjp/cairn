@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Annotated, NamedTuple, Optional
+from typing import Annotated, Literal, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
@@ -39,9 +39,12 @@ from app.services.proposals import ProposalError, propose, withdraw
 from app.services.ranking_service import lock_user
 from app.services.recordings import (
     has_same_line,
+    is_one_of_several,
     is_same_track,
     measure_again,
+    off_trail_hikes,
     replace_track,
+    unrank,
 )
 from app.services.sections import (
     MAX_NAME_LENGTH,
@@ -83,6 +86,10 @@ class TrailChoices(BaseModel):
     """The trails to rank, from those the hike went along."""
 
     trail_ids: list[int] = Field(min_length=1, max_length=20)
+
+
+class OffTrailChoice(BaseModel):
+    answer: Literal["keep", "unrank"]
 
 
 class RouteName(BaseModel):
@@ -294,6 +301,8 @@ def upload_gpx(
     """
     Log a recorded hike. Unless its track matches a trail, it goes to the staging area.
     With the `recording_id` of a hike this person has, that hike gets this track.
+    `off_trail` says which trails it stays on, because they are ranked, although the
+    new track doesn't follow them.
     """
     try:
         track = parse_gpx(upload.data)
@@ -313,6 +322,7 @@ def upload_gpx(
         return {
             **_result(existing, already_logged=True),
             "updated": updated,
+            "off_trail": off_trail_hikes(existing, session),
             "suggestion": describe_suggestion(existing, session),
         }
 
@@ -336,6 +346,7 @@ def upload_gpx(
     return {
         **_result(activity, already_logged=False),
         "updated": False,
+        "off_trail": [],
         "suggestion": describe_suggestion(activity, session),
     }
 
@@ -508,7 +519,8 @@ def choose_trails(
         raise HTTPException(status_code=e.status, detail=str(e))
     route_ids = [routes[trail.id].id for trail, _ in chosen]
 
-    if activity.canonical_route_id is not None:
+    can_move = activity.is_off_trail and not is_one_of_several(activity, session)
+    if activity.canonical_route_id is not None and not can_move:
         others = session.exec(
             select(Activity.canonical_route_id).where(
                 Activity.part_of_id == activity.id
@@ -521,6 +533,7 @@ def choose_trails(
         return {"route_ids": route_ids}  # Chosen twice
 
     activity.canonical_route_id = route_ids[0]
+    activity.is_off_trail = False
     activity.match_confidence = 1.0  # Its owner said so
     activity.on_trail_m, activity.on_trail_s = measure_on_trail(
         activity, routes[chosen[0][0].id]
@@ -546,6 +559,37 @@ def choose_trails(
         )
     session.commit()
     return {"route_ids": route_ids}
+
+
+@router.post("/{activity_id}/off-trail")
+def answer_off_trail(
+    activity_id: uuid.UUID,
+    choice: OffTrailChoice,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    What to do with a ranked hike that was trimmed off its trail: keep it as it is, or
+    delete the ranking and look for its trail again. Another trail goes through
+    `/strava/promote` or `/{activity_id}/trails`. Answering twice changes nothing.
+    """
+    lock_user(current_user, session)
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
+        raise HTTPException(status_code=404, detail="Activity not found")
+    if activity.is_off_trail:
+        if choice.answer == "unrank":
+            unrank(activity, current_user, session)
+        else:
+            activity.is_off_trail = False
+            session.commit()
+        session.refresh(activity)
+    return {"route_id": activity.canonical_route_id}
 
 
 @router.put("/{activity_id}/proposal")

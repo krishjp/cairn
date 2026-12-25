@@ -481,6 +481,7 @@ def promote_activity_to_route(
 
     activity.canonical_route_id = route_id
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
+    activity.is_off_trail = False
     leave_out_drive(activity, route)
     session.add(activity)
     session.commit()

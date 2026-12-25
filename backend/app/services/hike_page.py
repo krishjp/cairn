@@ -22,6 +22,7 @@ from app.models.models import (
 )
 from app.services.matching import near_line
 from app.services.ranking_service import can_see_scores, visible_to
+from app.services.recordings import off_trail_fields
 from app.services.trail_line import TrailLine
 
 # A track is shown from where it first comes this close to the trail to where it last
@@ -162,6 +163,10 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         "is_private": bool(rating and rating.is_private),
         "rating": round(rating.rating_score, 2) if show_score else None,
         "review": (rating.public_comment or "").strip() or None if rating else None,
+        # Only its hiker is asked about it
+        "off_trail": off_trail_fields(activity, session)
+        if hiker.id == viewer.id
+        else None,
         "reviewed_at": as_utc(rating.last_ranked_at) if rating else None,
         **details,
     }

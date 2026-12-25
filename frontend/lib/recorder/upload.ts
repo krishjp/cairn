@@ -1,5 +1,6 @@
 import { File, Paths } from 'expo-file-system';
 import type { ApiOptions } from '../api';
+import type { OffTrail } from '../sections';
 import { keptPoints, trackMeters, uploadGpx } from './export';
 import { getStore } from './task';
 
@@ -12,6 +13,8 @@ export interface Added {
   alreadyLogged: boolean;
   /** The hike was there, and now has this track. */
   updated: boolean;
+  /** Trails it stays on because they are ranked, although the track doesn't follow them any more. */
+  offTrail: OffTrail[];
 }
 
 /**
@@ -46,5 +49,5 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
 
   // Only for the message, so not worth failing over
   const trail = routeId === null ? null : await api(`/ranking/route/${routeId}`).catch(() => null);
-  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged, updated: result.updated ?? false };
+  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged, updated: result.updated ?? false, offTrail: result.off_trail ?? [] };
 }
