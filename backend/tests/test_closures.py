@@ -274,6 +274,27 @@ def test_a_section_is_not_asked_about(client, session, trail):
     assert len(waiting(client)) == 1
 
 
+def test_only_sections_that_touch_a_closed_part_have_its_notice(client, session, trail):
+    def section(name, start_m, end_m):
+        line = path(start_m / 111200, end_m / 111200)
+        part = {"parent_id": trail.id, "start_m": start_m, "end_m": end_m}
+        return add_trail(session, name, line, **part)
+
+    low, high = section("Icy Start", 0, 4000), section("Icy End", 6000, 11120)
+    check_closures(session)
+    (item,) = waiting(client)
+    answer(client, item, "publish")
+    (notice,) = shown(client, low)
+    assert notice["text"] == f"{item['text']} Miles are along Icy Trail."
+    assert shown(client, trail)[0]["text"] == item["text"]
+    assert shown(client, high) == []
+    # In an admin's own words it may be about more
+    words = {"text": "Ice on much of the trail.", "source_url": item["source_url"]}
+    fields = {"kind": "caution", "checked_on": "2026-12-01"} | words
+    client.put(f"{API}/admin/notices/{notice['id']}", json=fields)
+    assert [n["text"] for n in shown(client, high)] == [words["text"]]
+
+
 @pytest.mark.parametrize(
     "start,end,days",
     [

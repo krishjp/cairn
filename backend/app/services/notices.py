@@ -1,5 +1,6 @@
 """Permits, closures and cautions that hikers should know about before they go."""
 
+import re
 from datetime import date, datetime, timedelta
 from typing import Annotated, Iterable, Literal, Optional
 
@@ -91,19 +92,48 @@ def notice_fields(notice: TrailNotice) -> dict:
     return notice.model_dump(exclude={"route_id", "ended_at"})
 
 
+def _is_elsewhere(
+    section: CanonicalRoute, notice: TrailNotice, closure: Optional[ClosureSuggestion]
+) -> bool:
+    """
+    Whether a notice on the trail is only about a stretch this section doesn't touch.
+    That is only known for one that still says what the park's data was turned into.
+    """
+    return (
+        closure is not None
+        and notice.kind == closure.kind == "caution"
+        and notice.text == closure.text
+        and not any(
+            start < section.end_m and end > section.start_m
+            for start, end in closure.parts
+        )
+    )
+
+
 def notices_for(route: CanonicalRoute, session: Session) -> list[dict]:
     """
-    The notices in force on a trail, closures first. A section has its trail's too:
-    which part they are about is only in their text.
+    The notices in force on a trail, closures first. A section has its trail's too,
+    except those known to be about another part.
     """
     order = ["closure", "permit", "caution"]
-    notices = session.exec(
-        select(TrailNotice)
+    rows = session.exec(
+        select(TrailNotice, ClosureSuggestion, CanonicalRoute.name)
         .join(CanonicalRoute, CanonicalRoute.id == TrailNotice.route_id)
+        .outerjoin(ClosureSuggestion, ClosureSuggestion.notice_id == TrailNotice.id)
         .where(TrailNotice.route_id.in_([route.id, route.parent_id]), *_in_force())
     ).all()
-    notices = sorted(notices, key=lambda n: (order.index(n.kind), n.id))
-    return [notice_fields(n) for n in notices]
+    shown = []
+    for notice, closure, trail in sorted(
+        rows, key=lambda row: (order.index(row[0].kind), row[0].id)
+    ):
+        fields = notice_fields(notice)
+        if notice.route_id != route.id:
+            if _is_elsewhere(route, notice, closure):
+                continue
+            if re.search(r"\bmile \d", notice.text):
+                fields["text"] += f" Miles are along {trail}."
+        shown.append(fields)
+    return shown
 
 
 def closed_routes(routes: Iterable[CanonicalRoute], session: Session) -> set[int]:
