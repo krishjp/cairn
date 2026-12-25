@@ -24,7 +24,7 @@ import type { AdminNotice } from '../../lib/notices';
 import { hiddenScoresText } from '../../lib/scores';
 import type { TrailSummary } from '../../lib/sections';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Radius, Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { AVATAR_SCALE, HEADING_SCALE } from '../../constants/Layout';
@@ -273,7 +273,7 @@ export default function Dashboard() {
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={DISMISS_KEYBOARD}
           automaticallyAdjustKeyboardInsets
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
         >

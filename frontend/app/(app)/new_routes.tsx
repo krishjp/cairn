@@ -11,11 +11,12 @@ import { FlaggedTrail, StartReview } from '../../components/StartReview';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { SheetButton, sheetStyles } from '../../components/Sheet';
 import { Colors } from '../../constants/Colors';
-import { Radius, Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useAuth } from '../../context/AuthContext';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
+import { useTopOnChange } from '../../hooks/useTopOnChange';
 import { formatMiles } from '../../lib/format';
 import type { LinePoint } from '../../lib/trailMap';
 import { LoadingBar } from '../../components/LoadingBar';
@@ -66,6 +67,12 @@ export default function NewRoutesScreen() {
 
   useReloadWhenBack(hasError, load);
 
+  // One at a time: each has a map, and phones only draw a few of those at once
+  const route = routes?.[0];
+  const trail = flagged.items[0];
+  const other = official.items[0];
+  const scroller = useTopOnChange([route?.activity_id, trail?.route_id, other?.id].join());
+
   if (!user?.isAdmin) return <Redirect href="/dashboard" />;
 
   const refresh = () => {
@@ -73,16 +80,13 @@ export default function NewRoutesScreen() {
     load().finally(() => setIsRefreshing(false));
   };
 
-  // One at a time: each has a map, and phones only draw a few of those at once
-  const route = routes?.[0];
-  const trail = flagged.items[0];
-  const other = official.items[0];
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="new routes" definition={route || !(trail || other) ? 'named by hikers' : 'imported trails'} />
       <ScrollView
+        ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
       >
         {hasError ? (

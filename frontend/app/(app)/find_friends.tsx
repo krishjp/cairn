@@ -8,7 +8,7 @@ import { confirm, notify } from '../../lib/dialogs';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Spacing } from '../../constants/Layout';
 
 export default function FindFriendsScreen() {
   const { api } = useAuth();
@@ -86,7 +86,7 @@ export default function FindFriendsScreen() {
       />
       <ScrollView
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
       >
         {results.length > 0 ? (
           <View style={peopleStyles.card}>

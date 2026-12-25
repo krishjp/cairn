@@ -11,11 +11,12 @@ import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Sheet, SheetButton, sheetStyles } from '../../components/Sheet';
 import { TrailFacts } from '../../components/TrailFacts';
 import { Colors } from '../../constants/Colors';
-import { Radius, Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useAuth } from '../../context/AuthContext';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
+import { useTopOnChange } from '../../hooks/useTopOnChange';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
 import { daysAgo } from '../../lib/date';
 import { confirm, notify } from '../../lib/dialogs';
@@ -55,6 +56,8 @@ export default function TrailNoticesScreen() {
     }, [load, user?.isAdmin])
   );
   useReloadWhenBack(hasError, load);
+  const closure = closures.items[0];
+  const scroller = useTopOnChange(closure ? `${closure.id}-${closure.version}` : '');
 
   if (!user?.isAdmin) return <Redirect href="/dashboard" />;
 
@@ -68,13 +71,13 @@ export default function TrailNoticesScreen() {
     await load();
   };
 
-  const closure = closures.items[0];
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="trail notices" definition="closures, cautions and permits" />
       <ScrollView
+        ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
       >
         {hasError ? (

@@ -10,7 +10,7 @@ import { SCROLL_EDGES, Screen } from './Screen';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Spacing } from '../constants/Layout';
+import { DISMISS_KEYBOARD, Spacing } from '../constants/Layout';
 import { LoadingBar } from './LoadingBar';
 
 const COPY = {
@@ -64,7 +64,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
       <SearchField placeholder={`search ${kind}...`} value={searchQuery} onChangeText={setSearchQuery} />
       <ScrollView
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
       >
         {isLoading ? (
           <LoadingBar style={{ marginTop: 40 }} />

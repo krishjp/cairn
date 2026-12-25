@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../components/Screen';
 import { TrimSheet } from '../components/TrimSheet';
 import { Colors } from '../constants/Colors';
-import { Radius, Spacing } from '../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
 import { useFocusBorder } from '../hooks/useFocusBorder';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -235,7 +235,7 @@ export default function Record() {
         ref={scroller}
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         automaticallyAdjustKeyboardInsets
       >
         <PeopleHeader word="record" definition="a hike" />
