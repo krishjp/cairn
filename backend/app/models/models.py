@@ -388,6 +388,41 @@ class RouteProposal(SQLModel, table=True):
     )
 
 
+class TrailApproach(SQLModel, table=True):
+    """
+    A trail nobody can start on, with the ways to it, for an admin to answer. `joined`
+    trails start where one of those does, and `kept` ones are fine as they were.
+    """
+
+    __tablename__ = "trail_approaches"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'joined', 'kept')",
+            name="ck_trail_approaches_status",
+        ),
+    )
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    # Places to start, each with its line to the trail. Only the chosen one once joined
+    ways: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # The shortest way there compared with the trail, to ask about the worst ones first
+    missing_share: float = Field(sa_column=Column(Float, nullable=False))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )
+
+
 class Comparison(SQLModel, table=True):
     __tablename__ = "comparisons"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

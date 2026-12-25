@@ -54,7 +54,7 @@ export default function Dashboard() {
   const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: false, mylist: false });
   const [hasError, setHasError] = useState(false);
   const [requestCount, setRequestCount] = useState(0);
-  // Routes named by hikers that wait for an admin
+  // Routes named by hikers, and imported trails, that wait for an admin
   const [newRouteCount, setNewRouteCount] = useState(0);
   const [mockName, setMockName] = useState('');
   const [sentCount, setSentCount] = useState(0);
@@ -113,7 +113,12 @@ export default function Dashboard() {
       setFollowingCount(friends.following?.length || 0);
       setFollowersCount(friends.followers?.length || 0);
       setSentCount(friends.sent?.length || 0);
-      if (user?.isAdmin) setNewRouteCount((await api('/admin/proposals', { query: { limit: 0 } })).total);
+      if (user?.isAdmin) {
+        const waiting = await Promise.all(
+          ['/admin/proposals', '/admin/approaches'].map((path) => api(path, { query: { limit: 0 } }))
+        );
+        setNewRouteCount(waiting[0].total + waiting[1].total);
+      }
     } catch (err) {
       console.error('Failed to fetch social stats:', err);
     }

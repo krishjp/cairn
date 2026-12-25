@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineMap } from '../../components/LineMap';
 import { LoadError } from '../../components/LoadError';
 import { PeopleHeader, peopleStyles } from '../../components/People';
+import { FlaggedTrail, StartReview } from '../../components/StartReview';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { SheetButton, sheetStyles } from '../../components/Sheet';
 import { Colors } from '../../constants/Colors';
@@ -25,22 +26,27 @@ interface NewRoute {
   trails: { name: string; share: number; covered: number }[];
 }
 
-/** Where admins approve the routes that hikers named. */
+/** Where admins approve the routes that hikers named, and answer for imported trails. */
 export default function NewRoutesScreen() {
   const { api, user } = useAuth();
   const insets = useSafeAreaInsets();
   usePageTitle('New routes');
   const [routes, setRoutes] = useState<NewRoute[] | null>(null);
   const [total, setTotal] = useState(0);
+  const [flagged, setFlagged] = useState<{ total: number; items: FlaggedTrail[] }>({ total: 0, items: [] });
   const [hasError, setHasError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(
     () =>
-      api<{ total: number; items: NewRoute[] }>('/admin/proposals')
-        .then((data) => {
-          setRoutes(data.items);
-          setTotal(data.total);
+      Promise.all([
+        api<{ total: number; items: NewRoute[] }>('/admin/proposals'),
+        api<{ total: number; items: FlaggedTrail[] }>('/admin/approaches', { query: { limit: 1 } }),
+      ])
+        .then(([named, imported]) => {
+          setRoutes(named.items);
+          setTotal(named.total);
+          setFlagged(imported);
           setHasError(false);
         })
         .catch(() => setHasError(true)),
@@ -61,9 +67,10 @@ export default function NewRoutesScreen() {
 
   // One at a time: each has a map, and phones only draw a few of those at once
   const route = routes?.[0];
+  const trail = flagged.items[0];
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="new routes" definition="named by hikers" />
+      <PeopleHeader word="new routes" definition={route || !trail ? 'named by hikers' : 'imported trails'} />
       <ScrollView
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
@@ -73,6 +80,11 @@ export default function NewRoutesScreen() {
           <LoadError message="Couldn't load the new routes." onRetry={load} />
         ) : !routes ? (
           <ActivityIndicator size="large" color={Colors.primary} style={styles.loading} />
+        ) : !route && trail ? (
+          <>
+            {flagged.total > 1 && <Text style={sheetStyles.sub}>{flagged.total} imported trails to check. This one is missing the most.</Text>}
+            <StartReview key={trail.route_id} trail={trail} onDone={load} />
+          </>
         ) : !route ? (
           <Text style={peopleStyles.emptyText}>No routes are waiting.</Text>
         ) : (

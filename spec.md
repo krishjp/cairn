@@ -23,7 +23,7 @@ A recorded, uploaded or synced hike that covers a whole trail is matched to it. 
 ### B. The Canonical Route Engine (Source of Truth)
 Unlike restaurants, hikes are lines, not points.
 - **Database Schema:** `canonical_routes` table with `geometry` column (GEOMETRY type).
-- **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM, and the ordinary paths with a name, joined into one trail per name.
+- **Seeding:** Use Overpass API to pull `route=hiking` relations from OSM, and the ordinary paths with a name, joined into one trail per name. OSM names only the last part of some hikes, such as Angels Landing above Scout Lookout. After an import, any trail that no road, parking or bus stop reaches is checked: if the way there adds at least a quarter of its length, an admin is asked where people set out, with up to six places to pick from, or keeps the trail as it is. Later imports keep the answer. `APPROACHES` in `osm.py` holds two answers known from the start, Angels Landing and Half Dome. Trail pages and search say when a length is one way.
 - **Auto-Matching (Heuristic):** The system attempts to suggest a match based on geospatial overlap (>80%) in both directions: the hike lies on the trail, and covers it from end to end. A hike that covers a whole trail but also other paths is offered that trail if at least half of the hike is on it. The **User Match** is the final authority.
 - **Several trails:** A hiker can pick more than one of the trails a recording went along. Each gets its own rating, and the distance and moving time that were on it, both ways if it was walked both ways. Hiding or deleting the hike takes them all along.
 - **Named routes:** A hiker can name a GPX or recorded hike that isn't on a known trail. Only they and admins see it until an admin approves it, perhaps under a changed name. The first and last 200 m are left off. Strava hikes can't be named, since others may not be shown Strava data.
@@ -81,6 +81,7 @@ Unlike restaurants, hikes are lines, not points.
 | `trail_points` | Named places along a trail, replaced on every seeding |
 | `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `part_of_id` links the extra trails of one recording to the first |
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
+| `trail_approaches` | Imported trails nobody can start on: `pending` with the ways to them, `joined` with the chosen one, or `kept` as they were |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |

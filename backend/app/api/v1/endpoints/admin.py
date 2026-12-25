@@ -7,6 +7,12 @@ from sqlmodel import Session
 
 from app.api.v1.endpoints.activities import RouteName
 from app.core.db import get_session
+from app.services.approaches import (
+    ApproachError,
+    keep_as_is,
+    start_at,
+    waiting_approaches,
+)
 from app.services.osm import seed_canonical_routes
 from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
@@ -76,5 +82,49 @@ def decline_proposal(
     try:
         decline(activity_id, note, current_admin, session)
     except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+class StartingPlace(BaseModel):
+    """One of the places sent with the trail, as [longitude, latitude]."""
+
+    at: tuple[float, float]
+
+
+@router.get("/approaches")
+def get_approaches(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Imported trails that start partway along another, and how many there are."""
+    return waiting_approaches(limit, session)
+
+
+@router.post("/approaches/{route_id}/start")
+def choose_start(
+    route_id: int,
+    place: StartingPlace,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Make the trail start here, adding the way to where it started before."""
+    try:
+        return {"length_m": start_at(route_id, place.at, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/approaches/{route_id}/keep")
+def keep_trail(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Leave the trail as it is, and don't ask again."""
+    try:
+        keep_as_is(route_id, session)
+    except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}

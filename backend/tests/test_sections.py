@@ -31,7 +31,7 @@ from app.services.matching import (
     match_activity_to_route,
 )
 from app.services.osm import import_trails, with_named_trails
-from app.services.sections import get_or_create_section
+from app.services.sections import get_or_create_section, is_one_way
 from app.services.trail_line import TrailLine
 
 SAMPLE = json.loads(osm.SAMPLE_FILE.read_text())
@@ -56,6 +56,13 @@ def add(session):
 @pytest.fixture
 def jmt(add):
     return add("John Muir Trail")
+
+
+@pytest.fixture
+def short_half_dome(add, monkeypatch):
+    """As OpenStreetMap names it: a short trail that starts on the John Muir Trail."""
+    monkeypatch.setattr(osm, "APPROACHES", {})
+    return add("Half Dome Trail")
 
 
 @pytest.fixture
@@ -118,8 +125,8 @@ def test_out_and_back_on_the_same_points(session, jmt):
     assert (fit.start_m, fit.end_m) == pytest.approx((40_000, 45_000), abs=30)
 
 
-def test_hike_over_two_trails_has_no_suggestion(session, jmt, add):
-    half_dome = to_shape(add("Half Dome Trail").geometry)
+def test_hike_over_two_trails_has_no_suggestion(session, jmt, short_half_dome):
+    half_dome = to_shape(short_half_dome.geometry)
     fork, away = TrailLine.of(jmt.geometry).locate(*half_dome.coords[0])
     assert away < 5
     track = np.vstack([walk(part(jmt, 0, fork)), walk(half_dome)])
@@ -554,8 +561,10 @@ def lollipop(trail, extra_m) -> LineString:
     return LineString([*line, (lon + extra_m / 88_000, lat)])
 
 
-def test_whole_trail_with_another_way_back_is_offered(client, session, me, add):
-    trail = add("Half Dome Trail")
+def test_whole_trail_with_another_way_back_is_offered(
+    client, session, me, short_half_dome
+):
+    trail = short_half_dome
     track = walk(lollipop(trail, 2000))
 
     suggestion = client.post(f"{API}/activities/gpx", files=gpx(track)).json()
@@ -573,14 +582,16 @@ def test_whole_trail_with_another_way_back_is_offered(client, session, me, add):
         assert accepted.json()["route_id"] == trail.id
 
 
-def test_whole_trail_that_is_a_small_part_of_the_hike_is_not_offered(session, add):
-    trail = add("Half Dome Trail")
+def test_whole_trail_that_is_a_small_part_of_the_hike_is_not_offered(
+    session, short_half_dome
+):
+    trail = short_half_dome
     track = walk(lollipop(trail, 6000))
     assert match(track, session) == (None, None)
 
 
-def test_unchecked_hike_on_a_whole_trail_is_offered_it(session, me, add):
-    trail = add("Half Dome Trail")
+def test_unchecked_hike_on_a_whole_trail_is_offered_it(session, me, short_half_dome):
+    trail = short_half_dome
     line = from_shape(LineString(walk(to_shape(trail.geometry))), 4326)
     hike = add_hike(session, me.id, None, raw_polyline=line)
 
@@ -725,3 +736,56 @@ def test_unchecked_hikes_keep_their_names(client, session, me):
     board = client.get(f"{API}/ranking/personal-leaderboard").json()
     names = {hike["name"] for hike in board["unmatched_activities"]}
     assert names == {"One", "Two", "Three"}
+
+
+def test_a_hike_named_only_at_its_end_starts_at_the_trailhead(session, jmt, add):
+    """OpenStreetMap names Half Dome only from where it leaves the John Muir Trail."""
+    named = TrailLine.of(osm.osm_element_to_line(element("Half Dome Trail")))
+    route = add("Half Dome Trail")
+    line = TrailLine.of(route.geometry)
+    happy_isles = osm.APPROACHES[16315186][1]
+    assert line.locate(*happy_isles) == (
+        pytest.approx(0, abs=5),
+        pytest.approx(0, abs=5),
+    )
+    assert tuple(line.points[-1]) == tuple(named.points[-1])  # The summit
+    turn_off, _ = TrailLine.of(jmt.geometry).locate(*named.points[0])
+    assert route.length_m == pytest.approx(turn_off + named.length, abs=5)
+    assert line.is_one_way
+    # Importing it again doesn't add the way there twice
+    assert add("Half Dome Trail").id == route.id
+    assert route.length_m == pytest.approx(turn_off + named.length, abs=5)
+
+
+def test_a_hike_waits_for_the_trail_that_leads_to_it(session):
+    both = [element("Half Dome Trail"), element("John Muir Trail")]
+    assert import_trails(both, [], session) == 2
+    route = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.osm_id == 16315186)
+    ).one()
+    length = route.length_m
+    assert length > 10_000
+
+    # Its id is another one when it comes from paths with the same name
+    member = {**element("Half Dome Trail")["members"][0], "ref": 16315186}
+    again = {**element("Half Dome Trail"), "id": -16315186}
+    again["members"] = [member, *again["members"][1:]]
+    assert osm.import_trail(again, [], session).id == route.id
+    assert route.length_m == pytest.approx(length, abs=5)
+
+
+def test_the_way_there_alone_is_not_the_whole_hike(session, jmt, add):
+    route = add("Half Dome Trail")
+    (matched, _), _ = match(walk(part(route, 0, route.length_m)), session)
+    assert matched.id == route.id
+    whole, _ = match(walk(part(route, 0, route.length_m - 3200)), session)
+    assert whole is None
+
+
+def test_loops_are_not_one_way():
+    square = [(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)]
+    assert TrailLine(square).is_one_way
+    assert not TrailLine([*square, (0, 0.001)]).is_one_way
+    line = from_shape(LineString(square), 4326)
+    assert is_one_way(CanonicalRoute(name="Ridge Trail", geometry=line))
+    assert not is_one_way(CanonicalRoute(name="Ridge Loop", geometry=line))
