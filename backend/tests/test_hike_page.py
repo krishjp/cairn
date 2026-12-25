@@ -140,6 +140,22 @@ def test_reviews_say_whether_their_hike_has_a_map(client, session, me, friend, t
     assert maps == {**expected, "Hand": False, "Strava": False}
 
 
+@pytest.mark.parametrize(
+    "points",
+    [[], [HOME, (5.02, 4.99)]],
+    ids=["an empty line", "a line nowhere near the trail"],
+)
+def test_no_map_icon_when_there_is_nothing_to_draw(client, session, me, trail, points):
+    other = add_person(session, "Other")
+    hike = review(session, other, trail, points=None, source="manual")
+    hike.source = "gpx"
+    hike.raw_polyline = from_shape(LineString(points), 4326)
+    session.commit()
+    found = client.get(f"{API}/ranking/route/{trail.id}").json()["reviews"]["global"]
+    assert [(r["activity_id"], r["has_map"]) for r in found] == [(str(hike.id), False)]
+    assert open_hike(client, hike).json()["line"] == []
+
+
 @pytest.mark.parametrize("why", ["private", "hidden", "unranked"])
 def test_hikes_that_cannot_be_opened(client, session, me, trail, why):
     other = add_person(session, "Other", is_private=why == "private")

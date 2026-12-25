@@ -3,8 +3,9 @@
 import uuid
 
 import numpy as np
+from geoalchemy2 import Geography
 from geoalchemy2.shape import to_shape
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, cast, func, or_
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
@@ -41,10 +42,22 @@ def _visible_hikes(viewer_id: uuid.UUID):
     is_ranked = UserRouteRating.user_id.is_not(None)
     # Strava doesn't let apps show its data to anyone but its owner
     has_details = or_(is_mine, recording.source != SOURCE_STRAVA)
-    has_map = and_(has_details, recording.raw_polyline.is_not(None))
+    # The map is only the part by the trail, which a recording may not have
+    has_map = and_(
+        has_details,
+        func.coalesce(
+            func.ST_DWithin(
+                cast(recording.raw_polyline, Geography),
+                cast(CanonicalRoute.geometry, Geography),
+                JOINS_WITHIN_M,
+            ),
+            False,
+        ),
+    )
     hikes = (
         select(Activity, User, UserRouteRating, recording, has_details)
         .join(User, User.id == Activity.user_id)
+        .join(CanonicalRoute, CanonicalRoute.id == Activity.canonical_route_id)
         .join(
             recording, recording.id == func.coalesce(Activity.part_of_id, Activity.id)
         )
@@ -155,7 +168,10 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
 
 
 def _on_trail(recording: Activity, trail: TrailLine) -> list:
-    points = np.asarray(to_shape(recording.raw_polyline).coords)[:, :2]
+    shape = to_shape(recording.raw_polyline)
+    if shape.is_empty:
+        return []
+    points = np.asarray(shape.coords)[:, :2]
     joins = np.flatnonzero(near_line(points, trail, JOINS_WITHIN_M))
     if not len(joins):
         return []
