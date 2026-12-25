@@ -54,6 +54,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Hard to lose**: Points are saved as they arrive. An unfinished recording carries on when the app is opened again, and says where nothing was saved.
 - **Pause**: Location is off while paused, and the time doesn't count as moving.
 - **Trim**: A finished recording can be shortened at both ends. A drive at the start or end is noticed and offered as a trim. The full track stays on the phone.
+- **Deleting**: A deleted or discarded recording can be brought back for 30 days, unless the hiker deletes it for good. No copies of a track are kept outside the recorder.
 - **Battery**: Three presets trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
 
 ### E. Immersive Trail Discovery

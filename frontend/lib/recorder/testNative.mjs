@@ -87,7 +87,7 @@ const STUBS = {
   'expo-sqlite': 'export const openDatabaseSync = () => globalThis.fakes.openDatabaseSync();',
   'expo-task-manager': 'export const defineTask = (_, task) => { globalThis.phone.task = task; };',
   'expo-battery': 'export const getBatteryLevelAsync = async () => 0.8, getBatteryStateAsync = async () => 1, isLowPowerModeEnabledAsync = async () => false;',
-  'expo-file-system': 'export class File {} export const Paths = {};',
+  'expo-file-system': 'export class File {} export class Directory { list() { return []; } } export const Paths = {};',
   'expo-sharing': 'export const shareAsync = async () => {};',
 };
 

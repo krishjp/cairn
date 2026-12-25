@@ -5,7 +5,7 @@ import { openNodeDb } from './testDb.mjs';
 
 const { exportFiles, keptPoints, stepIndex, totalMs, trackStats, uploadGpx } = await import('./export.ts');
 const { detectDrive } = await import('./drive.ts');
-const { Store, DB_VERSION } = await import('./store.ts');
+const { Store, DB_VERSION, daysLeft } = await import('./store.ts');
 const { formatElapsed, hasLostSignal, resumeAction, statusText } = await import('./summary.ts');
 
 const T0 = Date.UTC(2026, 0, 1, 12);
@@ -166,12 +166,30 @@ test('a database from the first release is upgraded with every recording intact'
   assert.deepEqual(store.list().map((s) => [s.id, s.points, s.endedAt, s.startPct]), [[2, 1, null, null], [1, 2, 5000, 90]]);
   assert.equal(store.battery(1).length, 1);
   const old = store.get(1);
-  for (const column of ['gapFrom', 'gapTo', 'addedAt', 'addedBy', 'routeId', 'pausedAt', 'trimFrom', 'trimTo', 'driveAnswered']) {
+  for (const column of ['gapFrom', 'gapTo', 'addedAt', 'addedBy', 'routeId', 'pausedAt', 'trimFrom', 'trimTo', 'driveAnswered', 'deletedAt']) {
     assert.equal(old[column], null, column);
   }
   assert.equal(store.active().pausedAt, null);
   store.append(2, [{ t: 8000, lat: 37, lon: -119, ele: null, acc: null }], 1);
   assert.equal(new Store(db).get(2).points, 2); // opening it again changes nothing
+});
+
+test('a deleted recording waits 30 days, and one deleted for good leaves nothing', () => {
+  const db = openNodeDb(':memory:');
+  db.execSync(VERSION_1);
+  const store = new Store(db);
+  const DAY = 24 * 3600 * 1000;
+  store.setDeleted(2, T0); // still recording, so it can't be
+  assert.equal(store.get(2).deletedAt, null);
+  store.setDeleted(1, T0);
+  assert.equal(daysLeft(T0, T0), 30);
+  assert.equal(daysLeft(T0, T0 + 29.5 * DAY), 1);
+  store.removeOldDeleted(T0 + 29.5 * DAY);
+  assert.equal(store.points(1).length, 2);
+  store.removeOldDeleted(T0 + 30 * DAY);
+  assert.equal(store.get(1), null);
+  assert.equal(store.points(1).length + store.battery(1).length, 0);
+  assert.equal(store.points(2).length, 1); // the other one is untouched
 });
 
 test('words about a recording', () => {

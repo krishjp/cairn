@@ -116,6 +116,8 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F4 | Finish after driving home | Offers to trim the drive; "Keep all" leaves it |
 | F5 | Trim both ends by hand | The hike is shorter; the full track stays on the phone |
 | F6 | Record in airplane mode, then add it once online | Nothing is lost, and adding it twice makes one hike |
+| F7 | Delete a recording, or discard one, then bring it back | It waits under recently deleted for 30 days, with its track |
+| F8 | Delete it for good | Gone from the phone at once, with no copy of its track left |
 
 ## G. When things go wrong
 

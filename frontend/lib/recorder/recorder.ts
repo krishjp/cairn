@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 import * as Sharing from 'expo-sharing';
 import { strToU8, zipSync } from 'fflate';
@@ -220,15 +220,18 @@ export const stopRecording = ({ discardUnsaved = false } = {}) =>
     notice = null;
   });
 
-/** Throw away the unfinished recording. */
+/** Stop, and move the unfinished recording to the deleted ones. */
 export const discardRecording = () =>
   serial(async () => {
     const store = getStore();
     const session = store.active();
     if (!session) return;
     await stopUpdates();
+    flushLive();
     endLive();
-    store.remove(session.id);
+    store.finish(session.id, store.get(session.id)?.lastPointAt ?? session.startedAt);
+    store.setPaused(session.id, null);
+    store.setDeleted(session.id, Date.now());
     notice = null;
   });
 
@@ -261,5 +264,22 @@ export async function exportRecording(sessionId: number) {
   const file = new File(Paths.cache, `cairn-${stamp}-${session.preset}-${session.id}.zip`);
   file.create({ overwrite: true });
   file.write(zip);
-  await Sharing.shareAsync(file.uri, { mimeType: 'application/zip', UTI: 'public.zip-archive' });
+  try {
+    await Sharing.shareAsync(file.uri, { mimeType: 'application/zip', UTI: 'public.zip-archive' });
+  } finally {
+    file.delete();
+  }
+}
+
+/**
+ * When the app opens: removes recordings deleted long ago, and copies of tracks that
+ * picked files, uploads and exports left behind.
+ */
+export function tidyUp() {
+  getStore().removeOldDeleted(Date.now());
+  for (const file of new Directory(Paths.cache).list()) {
+    if (file instanceof File && /^cairn-.*\.(gpx|zip)$/.test(file.name)) file.delete();
+  }
+  const picked = new Directory(Paths.cache, 'DocumentPicker');
+  if (picked.exists) picked.delete();
 }

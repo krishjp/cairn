@@ -201,11 +201,18 @@ test('leaving the app saves what is buffered', async () => {
   assert.equal(store.list()[0].points, 2);
 });
 
-test('discarding removes the recording and stops location updates', async () => {
+test('discarding stops location updates, and the recording can be brought back', async () => {
   const { recorder, store } = await launch();
   await recorder.startRecording('balanced', null);
   await walk(300);
+  const id = store.active().id;
   await recorder.discardRecording();
-  assert.equal(store.list().length, 0);
   assert.equal(phone.isUpdating, false);
+  assert.equal(store.active(), null);
+  const discarded = store.get(id);
+  assert.equal(discarded.deletedAt, phone.clock);
+  assert.ok(discarded.points > 20);
+  assert.equal(discarded.endedAt, discarded.lastPointAt);
+  store.setDeleted(id, null);
+  assert.equal(store.get(id).deletedAt, null);
 });

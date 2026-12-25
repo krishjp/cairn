@@ -26,12 +26,17 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
   const date = new Date(session.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const file = new File(Paths.cache, `cairn-hike-${session.id}.gpx`);
   file.create({ overwrite: true });
-  file.write(uploadGpx(`Hike on ${date}`, points));
-
-  const body = new FormData();
-  // React Native uploads a file from its uri.
-  body.append('file', { uri: file.uri, name: file.name, type: 'application/gpx+xml' } as any);
-  const result = await api('/activities/gpx', { method: 'POST', body });
+  let result: any;
+  try {
+    file.write(uploadGpx(`Hike on ${date}`, points));
+    const body = new FormData();
+    // React Native uploads a file from its uri.
+    body.append('file', { uri: file.uri, name: file.name, type: 'application/gpx+xml' } as any);
+    result = await api('/activities/gpx', { method: 'POST', body });
+  } finally {
+    // The recording is what stays on the phone, so that deleting it leaves no copy
+    file.delete();
+  }
   const routeId: number | null = result.route_id ?? null;
   store.markAdded(sessionId, userId, routeId, Date.now());
 

@@ -26,7 +26,7 @@ import {
   startRecording,
   stopRecording,
 } from '../lib/recorder/recorder';
-import type { SessionSummary, StoredPoint } from '../lib/recorder/store';
+import { KEEP_DELETED_DAYS, daysLeft, type SessionSummary, type StoredPoint } from '../lib/recorder/store';
 import { clock, formatElapsed, hasLostSignal, recordingState, saveProblemText, statusText } from '../lib/recorder/summary';
 import { flushLive, getStore, liveSessionId, liveSince, saveProblem } from '../lib/recorder/task';
 import { Added, addToHikes } from '../lib/recorder/upload';
@@ -37,6 +37,14 @@ const REFRESH_MS = 5000;
 function parsePct(text: string): number | null {
   const n = Number(text.replace(',', '.'));
   return text.trim() !== '' && n >= 0 && n <= 100 ? n : null;
+}
+
+const startText = (session: SessionSummary) =>
+  new Date(session.startedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function daysLeftText(deletedAt: number) {
+  const days = daysLeft(deletedAt, Date.now());
+  return `removed for good in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
 /** What has to be worked out from every point, kept until the points or the trim change. */
@@ -154,7 +162,7 @@ export default function Record() {
   };
 
   const handleDiscard = async () => {
-    if (await confirm('Discard this hike?', "The whole recording will be deleted from this phone. This can't be undone.", 'Discard')) {
+    if (await confirm('Discard this hike?', `Recording stops. You can bring it back for ${KEEP_DELETED_DAYS} days, under recently deleted.`, 'Discard')) {
       run('Could not discard', discardRecording);
     }
   };
@@ -173,11 +181,16 @@ export default function Record() {
     });
 
   const handleDelete = async (session: Recording) => {
-    const message =
-      session.addedAt === null
-        ? "It hasn't been added to your hikes. The track and its battery log will be deleted from this phone."
-        : 'It stays in your hikes. The track and battery log on this phone will be deleted.';
-    if (await confirm('Delete recording', message, 'Delete')) {
+    const start = session.addedAt === null ? "It hasn't been added to your hikes." : 'It stays in your hikes.';
+    if (await confirm('Delete recording?', `${start} You can bring the recording back for ${KEEP_DELETED_DAYS} days.`, 'Delete')) {
+      getStore().setDeleted(session.id, Date.now());
+      refresh();
+    }
+  };
+
+  const handleRemove = async (session: Recording) => {
+    const message = "The track and its battery log will be deleted from this phone now. This can't be undone.";
+    if (await confirm('Delete for good?', message, 'Delete for good')) {
       getStore().remove(session.id);
       refresh();
     }
@@ -185,7 +198,8 @@ export default function Record() {
 
   const active = recordings.find((s) => s.endedAt === null);
   const state = recordingState(active ?? null, liveSessionId());
-  const past = recordings.filter((s) => s.endedAt !== null);
+  const past = recordings.filter((s) => s.endedAt !== null && s.deletedAt === null);
+  const deleted = recordings.filter((s) => s.deletedAt !== null);
   const finished = active ? undefined : past.find((s) => s.id === finishedId);
   const battery = { isOpen: showBattery, onToggle: () => setShowBattery((open) => !open) };
 
@@ -307,6 +321,28 @@ export default function Record() {
 
           {past.some((s) => s !== finished) && <Text style={styles.listTitle} accessibilityRole="header">on this phone</Text>}
           {past.filter((s) => s !== finished).map(pastCard)}
+
+          {deleted.length > 0 && <Text style={styles.listTitle} accessibilityRole="header">recently deleted</Text>}
+          {deleted.map((s) => (
+            <View key={s.id} style={styles.card}>
+              <Text style={styles.cardTitle}>{startText(s)}</Text>
+              <Text style={styles.sub}>
+                {formatMiles(s.meters)} · {daysLeftText(s.deletedAt!)}
+              </Text>
+              <View style={styles.row}>
+                <Button
+                  label="Bring back"
+                  variant="quiet"
+                  disabled={isBusy}
+                  onPress={() => {
+                    getStore().setDeleted(s.id, null);
+                    refresh();
+                  }}
+                />
+                <Button label="Delete for good" variant="quiet" disabled={isBusy} onPress={() => handleRemove(s)} />
+              </View>
+            </View>
+          ))}
         </View>
       </ScrollView>
 
@@ -395,7 +431,7 @@ function PastRecording(props: {
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>
-        {new Date(session.startedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+        {startText(session)}
       </Text>
       <Stats time={session.hikingMs} meters={session.meters} total={totalMs(session, Date.now())} />
       {session.movingMs > 0 && <Text style={styles.sub}>Moving for {formatElapsed(session.movingMs)}</Text>}
