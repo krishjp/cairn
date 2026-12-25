@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailClimb, trailDistance, withArticle } from './sections.ts';
+import { byPopularity, byRating, hasParts, hikedLength, onTrail, pageFacts, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailClimb, trailDistance, withArticle } from './sections.ts';
 
 const MILE = 1609.34;
 
@@ -103,6 +103,17 @@ test('the climb is for the same hike as the distance', () => {
   assert.equal(trailClimb({ ...section, elevation: { up_m: 600, down_m: 500 } }), '2,000 ft up');
   assert.equal(trailClimb({ ...section, elevation: { up_m: 0, down_m: 760 } }), 'under 50 ft up, 2,500 ft the other way');
   assert.equal(trailClimb({ ...trail, is_one_way: false, elevation: { up_m: 520, down_m: 515 } }), '1,700 ft up');
+});
+
+test('a page says both ways to hike a short one-way trail', () => {
+  const trail = { length_m: 2.07 * MILE, is_one_way: true, elevation: { up_m: 600, down_m: 40 } };
+  assert.deepEqual(pageFacts(trail), ['4.1 mi round trip, 2,100 ft up', '2.1 mi one way']);
+  assert.deepEqual(pageFacts({ ...trail, elevation: null }), ['4.1 mi round trip', '2.1 mi one way']);
+  // A loop at the end leads back, so nobody hikes it through
+  assert.deepEqual(pageFacts({ ...trail, loop_m: MILE, elevation: null }), ['3.1 mi round trip']);
+  assert.deepEqual(pageFacts({ ...trail, length_m: 12 * MILE }), ['12.0 mi one way', '2,000 ft up, 150 ft the other way']);
+  assert.deepEqual(pageFacts({ ...trail, is_one_way: false }), ['2.1 mi', '2,000 ft up']);
+  assert.deepEqual(pageFacts({ length_m: null, is_one_way: true }), []);
 });
 
 test('the climb is rounded to what the map can tell', () => {

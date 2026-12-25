@@ -152,6 +152,18 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
   return `${roughFeet(up_m)} up${differs ? `, ${roughFeet(down_m)} the other way` : ''}`;
 }
 
+/**
+ * For a trail's page: its distance and climb. Which short trails people hike through, with a
+ * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft up"
+ * and "2.1 mi one way". The comma keeps the climb with the walk it is for.
+ */
+export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
+  const facts = [trailDistance(trail), trailClimb(trail)].filter((fact) => fact !== null);
+  if (!trail.length_m || howHiked(trail) !== 'round trip') return facts;
+  const roundTrip = facts.join(', ');
+  return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
+}
+
 /** Whether to ask which part of the trail was hiked. */
 export function hasParts(trail: TrailSummary): boolean {
   if (trail.parent) return false;
