@@ -1,5 +1,7 @@
 from typing import Optional
 from urllib.parse import urlencode
+
+import requests
 from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
@@ -258,7 +260,12 @@ def sync_activities(
             logger.info(f"Processing new activity {activity_id} ({act.get('type')})")
 
             # Fetch stream and process
-            stream_data = get_activity_stream(activity_id, access_token)
+            try:
+                stream_data = get_activity_stream(activity_id, access_token)
+            except requests.HTTPError as e:
+                if e.response is None or e.response.status_code != 404:
+                    raise
+                continue  # It has no track, as a hike typed into Strava
             wkt = stream_to_wkt(stream_data)
 
             if wkt:

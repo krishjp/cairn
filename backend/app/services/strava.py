@@ -131,7 +131,7 @@ def get_recent_activities(access_token: str, limit: int = 10):
 def stream_to_wkt(stream_data: dict) -> Optional[str]:
     """Convert Strava stream data to WKT LineString."""
     latlng = stream_data.get("latlng", {}).get("data")
-    if not latlng:
+    if not latlng or len(latlng) < 2:  # One point is no line
         return None
     # Strava returns [lat, lon], Shapely expects (lon, lat)
     line = LineString([(pt[1], pt[0]) for pt in latlng])
