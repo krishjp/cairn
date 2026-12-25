@@ -36,6 +36,7 @@ from app.services.approaches import (
 )
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_sections
+from app.services.trail_rules import is_vehicle_name
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     SAME_PATH_M,
@@ -122,7 +123,7 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ground, one of them is used, so the trail doesn't go out on one map and back on the
     other.
     """
-    pieces, source_of = [], {}
+    pieces, source_of, for_hikers = [], {}, set()
     for feature in features:
         about, shape = feature["properties"], feature["geometry"]
         name = (about.get("name") or "").strip()
@@ -137,6 +138,8 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         for line in [lines] if shape["type"] == "LineString" else lines:
             id = len(pieces) + 1
             source_of[id] = about.get("sourceoriginator") or "USGS"
+            if about.get("hikerpedestrian"):
+                for_hikers.add(id)
             points = [{"lon": round(p[0], 6), "lat": round(p[1], 6)} for p in line]
             pieces.append({"id": id, "tags": {"name": name}, "geometry": points})
     trails = []
@@ -151,6 +154,7 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         }
         sources = sorted(maps, key=lambda s: -sum(map(geodesic_length, maps[s])))
         ways = maps[sources[0]]
+        is_hike = any(member["ref"] in for_hikers for member in trail["members"])
         for source in sources[1:]:
             ways = ways + _only_on(maps[source], ways)
         trails.append(
@@ -158,6 +162,7 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "name": trail["tags"]["name"],
                 "source": sources[0],
                 "line": LineString(join_ways(ways)),
+                "is_hike": is_hike,
             }
         )
     return trails
@@ -245,10 +250,10 @@ def _missing_m(
     line: LineString,
     session: Session,
     ours: Optional[Dict[int, LineString]] = None,
-    closed: Iterable[LineString] = (),
+    left_out: Iterable[LineString] = (),
 ) -> float:
     """
-    How much of a line is on none of our trails, whatever they are called, nor `closed`.
+    How much of a line is on none of our trails, whatever they are called, nor `left_out`.
     `ours` has lines to use for some of our trails instead of the saved ones.
     """
     ours = ours or {}
@@ -263,7 +268,11 @@ def _missing_m(
     ).all()
     latitude = line.coords[0][1]
     left = in_metres(line, latitude)
-    for our_line in [*ours.values(), *(to_shape(r.geometry) for r in routes), *closed]:
+    for our_line in [
+        *ours.values(),
+        *(to_shape(r.geometry) for r in routes),
+        *left_out,
+    ]:
         left = left.difference(_around(in_metres(our_line, latitude), left))
     return left.length
 
@@ -275,19 +284,23 @@ def compare_official(
     session: Session,
     network: Optional[PathNetwork] = None,
     closed: Iterable[LineString] = (),
+    roads: Iterable[LineString] = (),
 ) -> None:
     """
     Asks an admin about official trails that differ from ours or are missing, unless one
     has decided already. `ours` has the name and line of each trail just imported, as OSM
     has it but with the way to its start. With a `network`, trails we don't have start
-    where people can reach them. The ground of `closed` trails isn't asked about.
+    where people can reach them. The ground of `closed` trails isn't asked about,
+    nor that of vehicle `roads` unless the agency says a trail there is for hikers.
     """
     south, west, north, east = (float(value) for value in bbox.split(","))
     area = shapely.box(west, south, east, north)
     whole_area = area.buffer(EDGE_DEGREES)
     trails = [t for t in join_official(features) if t["line"].intersects(area)]
     trails.sort(key=lambda t: -t["line"].length)
-    found = [_compare(trail, ours, whole_area, session, closed) for trail in trails]
+    found = [
+        _compare(trail, ours, whole_area, session, closed, roads) for trail in trails
+    ]
 
     # That takes a while, and an admin can answer meanwhile. So the questions are only
     # read now, and locked until they are saved.
@@ -337,6 +350,7 @@ def _compare(
     whole_area: shapely.Polygon,
     session: Session,
     closed: Iterable[LineString],
+    roads: Iterable[LineString],
 ) -> tuple[Optional[int], bool]:
     """The trail of ours that an official one is, if any, and whether to ask about it."""
     name, line = same_name(trail["name"]), trail["line"]
@@ -345,10 +359,13 @@ def _compare(
         for id, (our_name, our_line) in ours.items()
         if same_name(our_name) == name and _is_near(our_line, line)
     }
-    missing_m = _missing_m(line, session, same, closed)
+    # Along a road we left out, only if the agency says it's for hikers
+    left_out = closed if trail["is_hike"] else [*closed, *roads]
+    missing_m = _missing_m(line, session, same, left_out)
     if not same:
         length_m = in_metres(line, line.coords[0][1]).length
-        return None, missing_m > MAX_KNOWN_SHARE * length_m
+        is_road = not trail["is_hike"] and is_vehicle_name(trail["name"])
+        return None, not is_road and missing_m > MAX_KNOWN_SHARE * length_m
     # Trails nearby can share a name, so the one it has the most ground in common with
     route_id = max(same, key=lambda id: (_shared_m(same[id], line), same[id].length))
     our_line = same[route_id]

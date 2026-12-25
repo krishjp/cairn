@@ -157,3 +157,101 @@ def test_the_tags_of_a_route_s_ways_are_fetched(monkeypatch):
     assert "out tags" in sent[0]
     monkeypatch.setattr(osm, "_overpass", lambda query: None)
     assert osm.fetch_hiking_routes(BBOX) is None
+
+
+TRACK = {"highway": "track"}
+
+
+@pytest.mark.parametrize(
+    "name,tags",
+    [
+        ("Cox Drive", {}),
+        ("Forest Route 2S20", {}),
+        ("5S44B", {}),
+        ("Tenmile Grade", {"ref": "4S04"}),
+        ("Pine Valley ATV Trail", {}),
+        ("Star Lakes OHV Route", {}),
+        ("Dry Creek Road", {"motor_vehicle": "yes", "bicycle": "yes"}),
+        ("Prospects Road", {"foot": "yes", "ohv": "yes"}),
+        ("Rock Canyon Trail", {"motor_vehicle": "yes", "4wd_only": "yes"}),
+        ("Old Virginia Road", {"ohv": "designated"}),
+        ("Canyon Access", {"4wd_only": "yes"}),
+    ],
+)
+def test_roads_for_vehicles_are_not_imported(load, name, tags):
+    assert load(paths=[way(901, name, **{**TRACK, **tags})]) == []
+    # Unless hikers are meant to use them, or it's a path
+    for hiked in ({"foot": "designated"}, {"sac_scale": "hiking"}, {"hiking": "yes"}):
+        assert load(paths=[way(901, name, **{**TRACK, **tags, **hiked})]) == [name]
+
+
+@pytest.mark.parametrize(
+    "name,tags",
+    [
+        ("Cox Drive", {"highway": "path"}),
+        ("Wawona Meadow Loop", {}),
+        ("Cattle Mountain Trail", {"ref": "25E207"}),
+        ("Moss Canyon Truck Trail", {}),
+        ("Sentinel Dome Fire Road", {}),
+        ("Old Tioga Road", {}),
+        ("Hites Mine Road", {"motor_vehicle": "no"}),
+        ("Garnett Ridge Road (4WD)", {"motor_vehicle": "no"}),
+        ("Merced Grove Road", {"motor_vehicle": "permit"}),
+        ("Carlon Road", {"foot": "yes"}),
+        ("Broad Canyon", {}),
+        ("Cherry Lake No OHV-ATV", {}),
+    ],
+)
+def test_old_roads_that_people_hike_are_imported(load, name, tags):
+    assert load(paths=[way(901, name, **{**TRACK, **tags})]) == [name]
+
+
+def test_only_mostly_a_road_counts(load):
+    path, track = way(901, "Deer Road", LINE[:3]), way(902, "Deer Road", LINE[2:])
+    track["tags"]["highway"] = "track"
+    assert load(paths=[path, track]) == ["Deer Road"]
+
+
+def test_roads_on_a_hiking_route_are_imported(session, load):
+    road = way(901, "Canyon Road", **TRACK)
+    assert load(relation(road, name="Rim to Rim"), [road]) == ["Rim to Rim"]
+    # The road by itself wasn't left out either, but is the same trail
+    (trail,) = session.exec(select(CanonicalRoute)).all()
+    assert trail.aliases == "Canyon Road"
+
+
+def test_a_road_we_have_stays_as_it_is(session, load, caplog):
+    load(paths=[way(901, "Canyon Road")])
+    caplog.set_level(logging.WARNING)
+    assert load(paths=[way(901, "Canyon Road", **TRACK)]) == ["Canyon Road"]
+    assert "is a road or vehicle route" in caplog.text
+
+
+def test_vehicle_routes_are_not_suggested_from_the_official_map(session, load):
+    def at(x, name, hikers=None):
+        return feature(name, [(6.01 + x / 100, lat) for _, lat in LINE], hikers)
+
+    official = [
+        at(1, "PINECREST OHV 4X4"),
+        at(2, "Four Mile Road"),
+        at(3, "CHERRY LAKE NO OHV-ATV"),
+        at(4, "Deer Camp Road", "Yes"),
+        at(5, "Old Wawona Road"),
+        at(6, "BEASORE STOCK DRIVE"),
+    ]
+    load(paths=[way(901)], official=official)
+    assert sorted(suggested(session)) == [
+        "BEASORE STOCK DRIVE",
+        "CHERRY LAKE NO OHV-ATV",
+        "Deer Camp Road",
+        "Old Wawona Road",
+    ]
+
+
+@pytest.mark.parametrize("hikers,asked", [(None, []), ("Yes", ["Star Lakes"])])
+def test_the_ground_of_a_road_is_suggested_only_for_hikers(
+    session, load, hikers, asked
+):
+    road = way(901, "Star Lakes OHV Route", **TRACK)
+    load(paths=[road], official=[feature("Star Lakes", hikers=hikers)])
+    assert suggested(session) == asked

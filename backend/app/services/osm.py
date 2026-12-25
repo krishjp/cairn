@@ -38,7 +38,7 @@ from app.services.trail_line import (
     facing,
     geodesic_length,
 )
-from app.services.trail_rules import MIN_CLOSED_M, closed_part, why_left_out
+from app.services.trail_rules import CLOSED, MIN_CLOSED_M, closed_part, why_left_out
 from app.services.turning import turn_round
 
 logger = logging.getLogger(__name__)
@@ -622,9 +622,16 @@ def import_trails(
         id = abs(element["id"])
         return 0 if id in LEAD_IDS else 1 if id in APPROACHES else 2
 
+    # The paths of hiking routes, which are for hikers whatever they are called
+    on_routes = {
+        member.get("ref")
+        for element in elements
+        if element["type"] == "relation" and element["id"] > 0
+        for member in element.get("members", [])
+    }
     left_out = []
     for element in sorted(elements, key=order):
-        why = why_left_out(element)
+        why = why_left_out(element, on_routes)
         if why:
             left_out.append((element, why))
             continue
@@ -646,12 +653,14 @@ def import_trails(
                 line = join_way(approach.ways[0]["line"], line) or line
             lines[route.id] = (route.name, line)
         session.commit()
-    closed = []
+    closed, roads = [], []
     for element, why in left_out:
         route = _left_as_it_is(element, why, run, session)
         if route:
             lines.setdefault(route.id, (route.name, to_shape(route.geometry)))
-        closed.append(osm_element_to_line(element))
+        line = osm_element_to_line(element)
+        if line:
+            (closed if why == CLOSED else roads).append(line)
     # Last, since importing a trail replaces its aliases
     for route_id, names in run.other_names.items():
         route = session.get(CanonicalRoute, route_id)
@@ -662,8 +671,7 @@ def import_trails(
     session.commit()
     if official:
         features, bbox = official
-        closed = [line for line in closed if line]
-        compare_official(features, lines, bbox, session, network, closed)
+        compare_official(features, lines, bbox, session, network, closed, roads)
     # Hikes that matched nothing get checked against the new trails
     session.exec(delete(SectionSuggestion))
     session.commit()
