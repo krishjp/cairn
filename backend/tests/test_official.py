@@ -166,20 +166,20 @@ def test_a_missing_trail_in_pieces_that_we_have_now_is_asked_about_once(client, 
     assert item["ours"]["name"] == route.name
 
 
-@pytest.mark.parametrize("is_known", [True, False])
+@pytest.mark.parametrize("missing_m", [0, 2000])
 def test_an_answer_given_during_an_import_stays(
-    client, session, load, monkeypatch, is_known
+    client, session, load, monkeypatch, missing_m
 ):
     load(feature("Lake Trail", LAKE))
 
-    def answered_meanwhile(line, session):
+    def answered_meanwhile(*_):
         # As from another connection, so the session doesn't know
         session.connection().execute(
             text("UPDATE official_trails SET status = 'skipped'")
         )
-        return is_known
+        return missing_m
 
-    monkeypatch.setattr(official, "_is_known", answered_meanwhile)
+    monkeypatch.setattr(official, "_missing_m", answered_meanwhile)
     load(feature("Lake Trail", LAKE))
     query = select(OfficialTrail).execution_options(populate_existing=True)
     assert session.exec(query).one().status == "skipped"
@@ -195,6 +195,22 @@ def test_leave_out_a_missing_trail(client, load):
 def test_a_trail_we_have_under_another_name_is_not_missing(client, load):
     load(feature("Old Mill Trail", SHIFTED))
     assert waiting(client)["total"] == 0
+
+
+def test_a_trail_that_goes_on_along_our_others_is_not_asked_about(client, load):
+    ridge = way(907, "Ridge Trail", [VALLEY[-1], (6.0, 50.05)])
+    valley = way(901, "Valley Trail", VALLEY)
+    load(feature("Valley Trail", FURTHER), ways=[ridge, valley])
+    assert waiting(client)["total"] == 0
+
+
+def test_the_official_line_is_offered_for_the_trail_it_follows(client, load):
+    # The other one is longer, and 100 m to the side
+    long = way(908, "Valley Trail", [(6.0014, 49.98), (6.0014, 50.03)])
+    route = load(feature("Valley", FURTHER), ways=[long, way(901, "Valley", VALLEY)])
+    (item,) = waiting(client)["items"]
+    assert item["ours"]["length_m"] == pytest.approx(route.length_m)
+    assert answer(client, item, "use").json() == {"route_id": route.id}
 
 
 def test_a_trail_past_the_edge_is_not_compared(client, load):

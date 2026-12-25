@@ -185,19 +185,23 @@ def _only_on(ways: List[Line], others: List[Line]) -> List[Line]:
     return found
 
 
-def misses_part(ours: LineString, official: LineString) -> bool:
-    """
-    Whether the official line goes where ours doesn't, or measures the same ground
-    differently. Agencies often name less of a trail, so ours being longer is fine.
-    """
+def measures_differently(ours: LineString, official: LineString) -> bool:
+    """Whether the lines cover the same ground, but one is clearly longer."""
     latitude = official.coords[0][1]
     a, b = in_metres(ours, latitude), in_metres(official, latitude)
+    enough = _enough_m(ours, official)
+    is_same_ground = all(
+        one.difference(other.buffer(SAME_PATH_M)).length < enough
+        for one, other in ((a, b), (b, a))
+    )
     lengths = TrailLine.of(ours).length, TrailLine.of(official).length
-    enough = max(MIN_DIFFERENCE_M, MIN_DIFFERENCE_SHARE * max(lengths))
-    if b.difference(a.buffer(SAME_PATH_M)).length >= enough:
-        return True
-    is_same_ground = a.difference(b.buffer(SAME_PATH_M)).length < enough
     return is_same_ground and abs(lengths[0] - lengths[1]) >= enough
+
+
+def _enough_m(ours: LineString, official: LineString) -> float:
+    """How large a difference between these is worth asking about."""
+    longest = max(TrailLine.of(ours).length, TrailLine.of(official).length)
+    return max(MIN_DIFFERENCE_M, MIN_DIFFERENCE_SHARE * longest)
 
 
 def _shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
@@ -220,21 +224,41 @@ def _is_near(a: LineString, b: LineString) -> bool:
     return in_metres(a, latitude).dwithin(in_metres(b, latitude), SAME_TRAIL_M)
 
 
-def _is_known(line: LineString, session: Session) -> bool:
-    """Whether most of a line is on trails we have, whatever they are called."""
-    reach = SAME_PATH_M / METERS_PER_DEGREE * 2
+def _around(ours: LineString, official: shapely.Geometry) -> shapely.Geometry:
+    """
+    The ground along our line, in metres. Only near the official one, since ours can go
+    on for hundreds of miles.
+    """
+    if official.is_empty:
+        return shapely.Polygon()
+    margin = 2 * SAME_PATH_M
+    west, south, east, north = official.bounds
+    box = west - margin, south - margin, east + margin, north + margin
+    return shapely.clip_by_rect(ours, *box).buffer(SAME_PATH_M)
+
+
+def _missing_m(
+    line: LineString, session: Session, ours: Optional[Dict[int, LineString]] = None
+) -> float:
+    """
+    How much of a line is on none of our trails, whatever they are called. `ours` has
+    lines to use for some of them instead of the saved ones.
+    """
+    ours = ours or {}
+    bounds = shapely.box(*line.bounds).buffer(SAME_PATH_M / METERS_PER_DEGREE * 2)
     routes = session.exec(
         select(CanonicalRoute).where(
             CanonicalRoute.parent_id.is_(None),
-            func.ST_DWithin(CanonicalRoute.geometry, from_shape(line, 4326), reach),
+            CanonicalRoute.id.not_in(ours),
+            # Only compares bounds: exact distances to very long trails are slow
+            CanonicalRoute.geometry.intersects(from_shape(bounds, 4326)),
         )
     ).all()
     latitude = line.coords[0][1]
-    left = flat = in_metres(line, latitude)
-    for route in routes:
-        ours = in_metres(to_shape(route.geometry), latitude)
-        left = left.difference(ours.buffer(SAME_PATH_M))
-    return left.length <= (1 - MAX_KNOWN_SHARE) * flat.length
+    left = in_metres(line, latitude)
+    for our_line in [*ours.values(), *(to_shape(r.geometry) for r in routes)]:
+        left = left.difference(_around(in_metres(our_line, latitude), left))
+    return left.length
 
 
 def compare_official(
@@ -307,13 +331,26 @@ def _compare(
         for id, (our_name, our_line) in ours.items()
         if same_name(our_name) == name and _is_near(our_line, line)
     }
+    missing_m = _missing_m(line, session, same)
     if not same:
-        return None, not _is_known(line, session)
-    route_id = max(same, key=lambda id: same[id].length)
+        length_m = in_metres(line, line.coords[0][1]).length
+        return None, missing_m > MAX_KNOWN_SHARE * length_m
+    # Trails nearby can share a name, so the one it has the most ground in common with
+    route_id = max(same, key=lambda id: (_shared_m(same[id], line), same[id].length))
+    our_line = same[route_id]
     # Past the edge of the import, either could be incomplete
-    is_whole = whole_area.contains(shapely.union(same[route_id], line))
-    is_wanted = is_whole and all(misses_part(ours, line) for ours in same.values())
+    is_whole = whole_area.contains(shapely.union(our_line, line))
+    # Agencies often name less of a trail, so ours being longer is fine
+    is_wanted = is_whole and (
+        missing_m >= _enough_m(our_line, line) or measures_differently(our_line, line)
+    )
     return route_id, is_wanted
+
+
+def _shared_m(ours: LineString, official: LineString) -> float:
+    latitude = official.coords[0][1]
+    official = in_metres(official, latitude)
+    return official.intersection(_around(in_metres(ours, latitude), official)).length
 
 
 def _saved_rows(
