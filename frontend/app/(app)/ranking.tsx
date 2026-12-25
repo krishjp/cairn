@@ -489,10 +489,11 @@ function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`I preferred ${route.name}${route.is_closed ? ', closed now' : ''}`}
+      accessibilityLabel={['I preferred ' + route.name, route.area, route.is_closed && 'closed now'].filter(Boolean).join(', ')}
     >
       <View style={styles.cardContent}>
         <Text style={styles.trailName} numberOfLines={7}>{route.name}</Text>
+        {route.area && <Text style={styles.trailArea} numberOfLines={3}>{route.area}</Text>}
         {route.is_closed && <Text style={styles.metricText}>Closed now</Text>}
         {distance ? (
           <View style={styles.metric}>
@@ -525,6 +526,7 @@ const styles = StyleSheet.create({
   pair: { flexGrow: 1, flexDirection: 'row', gap: Spacing.gap, paddingHorizontal: Spacing.screen, minHeight: 280, maxHeight: 460 },
   choiceCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, overflow: 'hidden', backgroundColor: Colors.surface },
   trailName: { fontSize: 18, fontWeight: '800', color: Colors.text, textAlign: 'center', marginBottom: 16 },
+  trailArea: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: -12, marginBottom: 16 },
   vsOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
   vsBadge: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, justifyContent: 'center', alignItems: 'center' },
   skipButton: { alignSelf: 'center', padding: 16, marginTop: 16 },

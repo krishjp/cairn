@@ -116,6 +116,15 @@ There is no screen for managing them yet. Admins use the API, with a new `checke
 *   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
 *   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
 
+#### Parks
+An import also stores the park or forest each trail is in. For trails that were there before, or when an admin has changed a trail's line, run:
+
+```bash
+docker compose exec backend python -m app.add_areas
+```
+
+It asks OpenStreetMap for the parks around each group of trails, 15 or so requests for a few hundred trails, and takes a few minutes when the server is busy. Each group is saved when it's done. Running it again is safe: it checks every trail again, and those it gets no answer for keep what they had. It counts the trails left without a park. The rules for that are at the top of `services/areas.py`.
+
 #### Climb
 Trail pages show how much a trail climbs once its heights are stored. After an import, or when an admin has changed a trail's line, run:
 

@@ -13,8 +13,10 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
 - **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page.
 - **Climb**: on trail pages, from USGS heights.
+- **Parks**: the park or forest each trail is in, from its boundary in OpenStreetMap.
 
 ## Not Done Yet
+- **Parks of trails imported earlier**: run `python -m app.add_areas` once. See [DEVELOPMENT.md](DEVELOPMENT.md#parks).
 - **Climb is added by hand**: run `python -m app.add_elevation` after an import. See [DEVELOPMENT.md](DEVELOPMENT.md#climb).
 - **Notices are kept by hand**: nothing checks the official pages, and admins add notices through the API, without a screen.
 - **Hosting**: it has only run on a developer's machine. The [production setup](DEVELOPMENT.md#production) has been rehearsed there, except for the Cloudflare Tunnel and a real mail server.

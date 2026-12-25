@@ -181,6 +181,9 @@ class CanonicalRoute(SQLModel, table=True):
     length_m: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
     )
+    # The park or forest it is in, to tell trails with the same name apart. Empty when
+    # that isn't sure. See services.areas.
+    area: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     # A section is a route with a parent and its place along it, in metres from the
     # parent's start. Sections have no sections of their own.
     parent_id: Optional[int] = Field(

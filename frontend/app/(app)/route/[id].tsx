@@ -176,6 +176,7 @@ export default function RouteDetailScreen() {
             noun • {route.parent ? 'section' : 'trail'}
             {[trailDistance(route), trailClimb(route)].filter(Boolean).map((fact) => ` • ${fact}`)}
           </Text>
+          {route.area && <Text style={styles.area}>{route.area}</Text>}
           {route.parent && (
             <TouchableOpacity
               style={styles.parentLink}
@@ -425,6 +426,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 4,
     fontStyle: 'italic', // Part of speech style
+  },
+  area: {
+    color: Colors.textSecondary,
+    fontSize: 14,
+    marginTop: 4,
   },
   parentLink: {
     flexDirection: 'row',

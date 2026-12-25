@@ -27,6 +27,8 @@ export interface TrailSummary {
   /** The full trail, when this is a section of one. */
   parent?: { id: number; name: string } | null;
   section_count?: number;
+  /** The park or forest it is in. Null when that isn't sure. */
+  area?: string | null;
   /** A closure notice is in force. */
   is_closed?: boolean;
   /** Only on the trail's page. */

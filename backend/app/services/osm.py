@@ -20,6 +20,7 @@ from app.models.models import (
     TrailApproach,
     TrailPoint,
 )
+from app.services.areas import Area, areas_query, read_areas, set_areas
 from app.services.approaches import PathNetwork, join_way, suggest_approach
 from app.services.official import (
     added_before,
@@ -187,6 +188,12 @@ def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
     out;
     """
     return _overpass(query)
+
+
+def fetch_areas(bbox: str) -> Optional[List[Area]]:
+    """The parks and forests that touch a bounding box. None if that failed."""
+    elements = _overpass(areas_query(bbox))
+    return None if elements is None else read_areas(elements)
 
 
 def _is_inside(element: Dict[str, Any], bbox: str) -> bool:
@@ -565,8 +572,15 @@ def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     if features is None:
         logger.warning("Couldn't compare the trails with official ones.")
     official = (features, bbox) if features else None
+    areas = fetch_areas(bbox)
+    if areas is None:
+        logger.warning("Couldn't check which parks the trails are in.")
     with Session(engine) as session:
-        return import_trails(elements, context, session, network, official)
+        count = import_trails(elements, context, session, network, official)
+        if areas is not None:
+            set_areas(areas, bbox, session)
+            session.commit()
+        return count
 
 
 def seed_sample_trails() -> int:

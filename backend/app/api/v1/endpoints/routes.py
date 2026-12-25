@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, func, or_, select
+from sqlmodel import Session, and_, func, or_, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.models.models import Activity, Bookmark, CanonicalRoute, TrailPoint, User
@@ -47,7 +47,10 @@ def search_routes(
     session: Session = Depends(get_session),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
-    """Search trails and sections by name or alias. Trails come before sections."""
+    """
+    Search trails and sections by name or alias, then trails by the park they are in.
+    Trails come before sections.
+    """
     q = q.strip()
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
     section_count = (
@@ -59,16 +62,14 @@ def search_routes(
     # Aliases are one per line
     names = func.concat("\n", CanonicalRoute.name, "\n", CanonicalRoute.aliases, "\n")
     is_exact = names.icontains(f"\n{q}\n", autoescape=True)
+    is_named = names.icontains(q, autoescape=True)
+    in_park = CanonicalRoute.area.icontains(q, autoescape=True)
     stmt = (
         select(CanonicalRoute, parent.name, section_count)
         .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
-        .where(
-            or_(
-                CanonicalRoute.name.icontains(q, autoescape=True),
-                CanonicalRoute.aliases.icontains(q, autoescape=True),
-            )
-        )
+        .where(or_(is_named, and_(in_park, CanonicalRoute.parent_id.is_(None))))
         .order_by(
+            is_named.desc(),
             CanonicalRoute.parent_id.is_not(None),
             is_exact.desc(),
             CanonicalRoute.name,
@@ -85,6 +86,7 @@ def search_routes(
         {
             "id": r.id,
             "name": r.name,
+            "area": r.area,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "is_closed": r.id in closed,
             "length_m": r.length_m,

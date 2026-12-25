@@ -167,6 +167,7 @@ def get_or_create_section(
         name=(name or "").strip() or default_name(trail, start_m, end_m, session),
         geometry=from_shape(line.slice(start_m, end_m), srid=4326),
         length_m=end_m - start_m,
+        area=trail.area,
         parent_id=trail.id,
         start_m=start_m,
         end_m=end_m,
