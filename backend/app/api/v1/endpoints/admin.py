@@ -13,6 +13,7 @@ from app.services.approaches import (
     start_at,
     waiting_approaches,
 )
+from app.services.ends import end_at_place, keep_whole, waiting_ends
 from app.services.notices import (
     NoticeError,
     NoticeFields,
@@ -134,6 +135,44 @@ def keep_trail(
     """Leave the trail as it is, and don't ask again."""
     try:
         keep_as_is(route_id, session)
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+@router.get("/ends")
+def get_ends(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Trails that go on past the place they are named after, and how many there are."""
+    return waiting_ends(limit, session)
+
+
+@router.post("/ends/{route_id}/end")
+def choose_end(
+    route_id: int,
+    start: StartingPlace,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """End the trail at the place it is named after, starting from this end of it."""
+    try:
+        return {"length_m": end_at_place(route_id, start.at, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/ends/{route_id}/keep")
+def keep_end(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Leave the trail as it is, and don't ask again."""
+    try:
+        keep_whole(route_id, session)
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}

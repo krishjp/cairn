@@ -441,6 +441,42 @@ class TrailApproach(SQLModel, table=True):
     )
 
 
+class TrailEnd(SQLModel, table=True):
+    """
+    A trail that goes on past the place it is named after, for an admin to answer.
+    `ended` trails stop there, and `kept` ones are fine as they were.
+    """
+
+    __tablename__ = "trail_ends"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'ended', 'kept')", name="ck_trail_ends_status"
+        ),
+    )
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    status: str = Field(
+        default="pending", sa_column=Column(Text, index=True, nullable=False)
+    )
+    # The peak or lake, and where the trail passes it, as [longitude, latitude]
+    place: str = Field(sa_column=Column(Text, nullable=False))
+    at: list = Field(sa_column=Column(JSON, nullable=False))
+    # The ends people can set out from, with a name if known. Only the chosen one once
+    # ended
+    starts: list = Field(sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )
+
+
 class OfficialTrail(SQLModel, table=True):
     """
     A government agency's line of a trail, for an admin to answer. It either differs

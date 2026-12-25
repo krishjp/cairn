@@ -126,7 +126,7 @@ export default function Dashboard() {
       setSentCount(friends.sent?.length || 0);
       if (user?.isAdmin) {
         const waiting = await Promise.all(
-          ['/admin/proposals', '/admin/approaches', '/admin/official'].map((path) => api(path, { query: { limit: 0 } }))
+          ['/admin/proposals', '/admin/approaches', '/admin/ends', '/admin/official'].map((path) => api(path, { query: { limit: 0 } }))
         );
         setNewRouteCount(waiting.reduce((sum, { total }) => sum + total, 0));
         const [closures, notices] = await Promise.all([

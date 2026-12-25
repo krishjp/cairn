@@ -66,6 +66,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B39 | Run the command after the park has reopened the trail | The notice stays until the admin ends it |
 | B40 | Run the command without a connection | It says that it couldn't check and that nothing was changed |
 | B41 | As an admin, open trail notices when one was checked 30 days ago, and press "I checked the page today" | It moves from "Not checked for a while" to "Showing now", with today as its day |
+| B42 | Import Yosemite, then answer for Clouds Rest Trail as an admin in New routes | The map follows the pick. Ending it at Clouds Rest keeps its hikes, ratings and sections, and importing again keeps the answer |
 
 ## C. Ranking
 

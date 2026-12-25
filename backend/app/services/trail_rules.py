@@ -110,3 +110,10 @@ def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optiona
     if road_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways):
         return "is a road or vehicle route"
     return None
+
+
+def same_name(name: str) -> str:
+    """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
+    words = re.sub(r"['’.]", "", name.casefold())
+    words = re.sub(r"\W+", " ", words).strip()
+    return re.sub(r"^the | (trail|path|route)$", "", words)

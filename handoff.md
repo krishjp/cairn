@@ -12,6 +12,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Accounts**: sign-in by emailed link or code, data export, account deletion, and signing out every device.
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
 - **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page. Admins manage them on a page of their own.
+- **Trails that go on past their lake or peak**: an import asks an admin whether they end there. Other trails whose line isn't the hike people mean by the name aren't found, such as Yosemite Valley Loop Trail.
 - **Closures from parks**: suggested to admins from Yosemite's and Great Smoky Mountains' own data.
 - **Climb**: on trail pages, from USGS heights.
 - **Parks**: the park or forest each trail is in, from its boundary in OpenStreetMap.

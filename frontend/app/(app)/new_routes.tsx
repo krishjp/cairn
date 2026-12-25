@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { EndReview, LongTrail } from '../../components/EndReview';
 import { LineMap } from '../../components/LineMap';
 import { LoadError } from '../../components/LoadError';
 import { PeopleHeader, peopleStyles } from '../../components/People';
@@ -38,6 +39,7 @@ export default function NewRoutesScreen() {
   const [routes, setRoutes] = useState<NewRoute[] | null>(null);
   const [total, setTotal] = useState(0);
   const [flagged, setFlagged] = useState<{ total: number; items: FlaggedTrail[] }>({ total: 0, items: [] });
+  const [long, setLong] = useState<{ total: number; items: LongTrail[] }>({ total: 0, items: [] });
   const [official, setOfficial] = useState<{ total: number; items: OfficialTrail[] }>({ total: 0, items: [] });
   const [hasError, setHasError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -47,12 +49,14 @@ export default function NewRoutesScreen() {
       Promise.all([
         api<{ total: number; items: NewRoute[] }>('/admin/proposals'),
         api<{ total: number; items: FlaggedTrail[] }>('/admin/approaches', { query: { limit: 1 } }),
+        api<{ total: number; items: LongTrail[] }>('/admin/ends', { query: { limit: 1 } }),
         api<{ total: number; items: OfficialTrail[] }>('/admin/official', { query: { limit: 1 } }),
       ])
-        .then(([named, imported, compared]) => {
+        .then(([named, imported, passing, compared]) => {
           setRoutes(named.items);
           setTotal(named.total);
           setFlagged(imported);
+          setLong(passing);
           setOfficial(compared);
           setHasError(false);
         })
@@ -70,8 +74,9 @@ export default function NewRoutesScreen() {
   // One at a time: each has a map, and phones only draw a few of those at once
   const route = routes?.[0];
   const trail = flagged.items[0];
+  const longer = long.items[0];
   const other = official.items[0];
-  const scroller = useTopOnChange([route?.activity_id, trail?.route_id, other?.id].join());
+  const scroller = useTopOnChange([route?.activity_id, trail?.route_id, longer?.route_id, other?.id].join());
 
   if (!user?.isAdmin) return <Redirect href="/dashboard" />;
 
@@ -82,7 +87,7 @@ export default function NewRoutesScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="new routes" definition={route || !(trail || other) ? 'named by hikers' : 'imported trails'} />
+      <PeopleHeader word="new routes" definition={route || !(trail || longer || other) ? 'named by hikers' : 'imported trails'} />
       <ScrollView
         ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
@@ -97,6 +102,11 @@ export default function NewRoutesScreen() {
           <>
             {flagged.total > 1 && <Text style={sheetStyles.sub}>{flagged.total} imported trails to check. This one is missing the most.</Text>}
             <StartReview key={trail.route_id} trail={trail} onDone={load} />
+          </>
+        ) : !route && longer ? (
+          <>
+            {long.total > 1 && <Text style={sheetStyles.sub}>{long.total} trails go on past the place they are named after.</Text>}
+            <EndReview key={longer.route_id} trail={longer} onDone={load} />
           </>
         ) : !route && other ? (
           <>

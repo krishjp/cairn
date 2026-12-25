@@ -22,12 +22,12 @@ from app.models.models import (
 )
 from app.services.areas import Area, areas_query, read_areas, set_areas
 from app.services.approaches import PathNetwork, join_way, suggest_approach
+from app.services.ends import chosen_end, end_line, suggest_end
 from app.services.official import (
     added_before,
     compare_official,
     fetch_official_trails,
     overlap,
-    same_name,
     shares,
     used_line,
 )
@@ -39,7 +39,13 @@ from app.services.trail_line import (
     facing,
     geodesic_length,
 )
-from app.services.trail_rules import CLOSED, MIN_CLOSED_M, closed_part, why_left_out
+from app.services.trail_rules import (
+    CLOSED,
+    MIN_CLOSED_M,
+    closed_part,
+    same_name,
+    why_left_out,
+)
 from app.services.turning import turn_round
 
 logger = logging.getLogger(__name__)
@@ -280,6 +286,8 @@ def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:
     node(w.w)->.n;
     way(bn.n)["highway"~"^(path|footway|track|steps|bridleway)$"]["name"];
     out geom;
+    nwr(around.w:200)["name"]["natural"="water"];
+    out center;
     """
     return _overpass(query)
 
@@ -576,6 +584,12 @@ def import_trail(
             return route
         missing_share = way["length_m"] / trail.length
         line, trail = whole, TrailLine.of(whole)
+    elif end := chosen_end(route, session):
+        line = end_line(line, end.starts[0]["at"], end.at)
+        if line is None:
+            logger.warning(f"Kept the old line of {name} ({osm_id}): it moved.")
+            return route
+        trail = TrailLine.of(line)
     else:
         line = _from_trailhead(line, route, run.network, session)
         trail = TrailLine.of(line)
@@ -625,7 +639,8 @@ def import_trails(
 ) -> int:
     """
     With a `network`, trails start where people can reach them, and an admin is asked
-    about those nobody can start on. With `official` trails and their bbox, an admin is
+    about those nobody can start on, and with `context` also about those that go on past
+    the place they are named after. With `official` trails and their bbox, an admin is
     also asked about those that differ or are missing.
     """
     count, lines, run = 0, {}, ImportRun(network)
@@ -660,7 +675,10 @@ def import_trails(
             run.done.add(route.id)
             line = osm_element_to_line(element)
             if network and not used_line(route, session):
-                suggest_approach(route, line, network, session)
+                if not chosen_end(route, session):
+                    suggest_approach(route, line, network, session)
+                if context is not None:
+                    suggest_end(route, line, context, network, session)
             approach = session.get(TrailApproach, route.id)
             if approach and approach.status == "joined":
                 line = join_way(approach.ways[0]["line"], line) or line

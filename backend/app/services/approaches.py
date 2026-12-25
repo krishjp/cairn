@@ -201,6 +201,15 @@ class PathNetwork:
         starts_with_loop = trail.end_loop is not None and trail.end_loop[0] == 0
         return starts_with_loop and last < first
 
+    def starts_of(self, line: LineString) -> list[dict]:
+        """The ends of a line that people can reach, and what is there if it has a name."""
+        ends = dict.fromkeys(tuple(line.coords[i][:2]) for i in (0, -1))
+        return [
+            {"at": list(end), "name": self._name_of(end)}
+            for end in ends
+            if self._walk_to(end) is not None
+        ]
+
     def can_start_on(self, line: LineString) -> bool:
         """Whether people can get onto a trail itself without hiking there."""
         reach = ACCESS_REACH_M / METERS_PER_DEGREE

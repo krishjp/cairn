@@ -34,9 +34,10 @@ from app.services.approaches import (
     PathNetwork,
     join_way,
 )
+from app.services.ends import chosen_end, end_line
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_sections
-from app.services.trail_rules import is_vehicle_name
+from app.services.trail_rules import is_vehicle_name, same_name
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     SAME_PATH_M,
@@ -108,13 +109,6 @@ def fetch_official_trails(bbox: str) -> Optional[List[Dict[str, Any]]]:
             return found
     logger.error("The National Map has too many trails here. Import a smaller area.")
     return None
-
-
-def same_name(name: str) -> str:
-    """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
-    words = re.sub(r"['’.]", "", name.casefold())
-    words = re.sub(r"\W+", " ", words).strip()
-    return re.sub(r"^the | (trail|path|route)$", "", words)
 
 
 def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -444,11 +438,13 @@ def added_before(
 def _with_way(route: CanonicalRoute, line: LineString, session: Session):
     """
     An official line in our trail's direction, with the way to its start if we added one
-    and the line doesn't have it.
+    and the line doesn't have it, and only up to where we ended the trail.
     """
     approach = session.get(TrailApproach, route.id)
     if approach and approach.status == "joined":
         return join_way(approach.ways[0]["line"], line)
+    if end := chosen_end(route, session):
+        return end_line(line, end.starts[0]["at"], end.at)
     start = to_shape(route.geometry).coords[0]
     ends = [geodesic_length([start, line.coords[i]]) for i in (0, -1)]
     return line if ends[0] <= ends[1] else line.reverse()
