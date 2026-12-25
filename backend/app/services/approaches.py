@@ -15,9 +15,14 @@ from typing import Any, Dict, List, Optional
 import shapely
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point
-from sqlmodel import Session, func, select
+from sqlmodel import Session, delete, func, select
 
-from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
+from app.models.models import (
+    CanonicalRoute,
+    SectionSuggestion,
+    TrailApproach,
+    TrailPoint,
+)
 from app.services.sections import move_sections, trail_length
 from app.services.trail_line import (
     METERS_PER_DEGREE,
@@ -330,5 +335,9 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
     route.length_m = new.length
     approach.status, approach.ways = "joined", [way]
     approach.decided_at = datetime.utcnow()
+    session.commit()
+    # Suggested parts are measured from the old start, and hikes that matched nothing
+    # can be on the way there. After the commit, so they are found on the new line.
+    session.exec(delete(SectionSuggestion))
     session.commit()
     return new.length

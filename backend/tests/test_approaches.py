@@ -1,13 +1,20 @@
 """Imported trails that start partway along another one, and an admin's answer."""
 
 import pytest
-from geoalchemy2.shape import to_shape
+from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
 from sqlmodel import select
 
 from app.api.deps import get_current_admin_user
 from app.main import app
-from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
+from app.models.models import (
+    Activity,
+    CanonicalRoute,
+    SectionSuggestion,
+    TrailApproach,
+    TrailPoint,
+    User,
+)
 from app.services import osm
 from app.services.approaches import PathNetwork, join_way
 from app.services.trail_line import TrailLine
@@ -110,6 +117,23 @@ def test_the_admin_picks_where_it_starts(client, session, load, which):
     route = load()
     assert route.length_m == pytest.approx(length, abs=1)
     assert waiting(client)["total"] == 0
+
+
+def test_suggested_parts_are_found_again_when_the_start_changes(client, session, load):
+    route = load()
+    user = User(display_name="Hiker", username="hiker")
+    session.add(user)
+    session.flush()
+    for on in (route.id, None):
+        track = from_shape(LineString(SUMMIT), srid=4326)
+        hike = Activity(user_id=user.id, source="gpx", raw_polyline=track)
+        session.add(hike)
+        session.flush()
+        part = {"start_m": 0, "end_m": 500} if on else {}
+        session.add(SectionSuggestion(activity_id=hike.id, route_id=on, **part))
+    session.commit()
+    answer(client, route, "start", at=[*VALLEY[0]])
+    assert session.exec(select(SectionSuggestion)).all() == []
 
 
 def test_a_trail_mapped_from_its_far_end(client, session, load):
