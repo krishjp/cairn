@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiError, ApiOptions, apiRequest } from '../lib/api';
+import { ApiError, ApiOptions, apiRequest, canReachCairn } from '../lib/api';
 import { storage } from '../lib/storage';
 
 const SESSION_KEY = 'cairn.session';
@@ -67,6 +67,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const restore = async () => {
       let saved: User | null = null;
       try {
+        // First, so that without a connection the app opens right away. The requests after it then fail at once.
+        await canReachCairn();
         saved = JSON.parse((await storage.get(SESSION_KEY)) ?? 'null');
         if (saved?.token) {
           const profile = await apiRequest('/users/me', { token: saved.token, timeoutMs: RESTORE_TIMEOUT_MS });

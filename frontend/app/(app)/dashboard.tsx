@@ -14,6 +14,7 @@ import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../components/Screen
 import { StravaLogo } from '../../components/StravaLogo';
 import { TrailFacts } from '../../components/TrailFacts';
 import { useGpxUpload } from '../../hooks/useGpxUpload';
+import { useIsOffline } from '../../hooks/useIsOffline';
 import { useMatchActivity } from '../../hooks/useMatchActivity';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
@@ -57,6 +58,7 @@ export default function Dashboard() {
   // The loading bar only shows until a view first loads; later refreshes happen in place
   const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: !!firstFeed, mylist: false });
   const [hasError, setHasError] = useState(false);
+  const isOffline = useIsOffline();
   const [requestCount, setRequestCount] = useState(0);
   // Routes named by hikers, and imported trails, that wait for an admin
   const [newRouteCount, setNewRouteCount] = useState(0);
@@ -133,8 +135,13 @@ export default function Dashboard() {
     useCallback(() => {
       loadView(viewMode);
       loadSocialCounts();
-    }, [viewMode, loadView, loadSocialCounts])
+      // Also when the connection is back
+    }, [viewMode, loadView, loadSocialCounts, isOffline])
   );
+
+  // Offline, what was already loaded stays
+  const hasContent = viewMode === 'feed' ? activities.length > 0 : userRankings.length + unmatchedActivities.length > 0;
+  const isErrorShown = hasError && !(isOffline && hasContent);
 
   const refresh = async () => {
     setIsRefreshing(true);
@@ -375,7 +382,7 @@ export default function Dashboard() {
           {/* Content View */}
           {!loadedViews[viewMode] ? (
             <LoadingBar style={{ marginTop: 40 }} />
-          ) : hasError ? (
+          ) : isErrorShown ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyText}>{viewMode === 'feed' ? "Couldn't load the trail feed." : "Couldn't load your hikes."}</Text>
               <TouchableOpacity onPress={() => loadView(viewMode)} style={styles.retryButton} accessibilityRole="button">

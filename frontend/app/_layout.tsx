@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { OfflineNote } from '../components/OfflineNote';
 import { ResumeRecording } from '../components/ResumeRecording';
 import { Colors } from '../constants/Colors';
 import { AuthProvider } from '../context/AuthContext';
@@ -37,6 +38,7 @@ export default function RootLayout() {
           <Stack.Screen name="auth/strava" options={{ title: 'Connect Strava' }} />
           <Stack.Screen name="(app)" options={{ headerShown: false }} />
         </Stack>
+        <OfflineNote />
       </SafeAreaProvider>
     </AuthProvider>
   );
