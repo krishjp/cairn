@@ -172,6 +172,30 @@ def test_names():
     assert len(join_official([feature("Road to Nowhere", LAKE)])) == 1
 
 
+FOREST = {"sourceoriginator": "U.S. Forest Service"}
+
+
+def test_two_agencies_maps_of_a_trail_are_not_joined_end_to_end():
+    # The other map is 20 m to the side, a little shorter, and meets it at the top
+    other = [(6.0003, 50.002), (6.0003, 50.02), (6.0, 50.03)]
+    (trail,) = join_official(
+        [feature("Mule Pass", other, **FOREST), feature("Mule Pass", VALLEY)]
+    )
+    assert trail["source"] == "National Park Service"
+    assert list(trail["line"].coords) == VALLEY
+
+
+@pytest.mark.parametrize("start", [50.03, 50.025])  # Where one ends, or before that
+def test_a_trail_that_goes_on_in_another_agencys_land_is_one(start):
+    beyond = [(6.0001, start), (6.0001, 50.04), (6.0001, 50.05)]
+    (trail,) = join_official(
+        [feature("Mule Pass", beyond, **FOREST), feature("Mule Pass", VALLEY)]
+    )
+    assert TrailLine.of(trail["line"]).length == pytest.approx(5562, abs=30)
+    ends = {trail["line"].coords[0], trail["line"].coords[-1]}
+    assert ends == {VALLEY[0], beyond[-1]}
+
+
 def test_fetches_every_page_or_nothing(monkeypatch):
     asked = []
 

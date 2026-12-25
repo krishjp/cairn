@@ -8,6 +8,7 @@ whether to add trails that we don't have.
 
 import logging
 import re
+from collections import defaultdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -32,7 +33,7 @@ from app.services.approaches import (
     ApproachError,
     join_way,
 )
-from app.services.osm_lines import join_ways, main_ways, named_trails
+from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_sections
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
 
@@ -108,7 +109,11 @@ def same_name(name: str) -> str:
 
 
 def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The official trails, each put together from its pieces."""
+    """
+    The official trails, each put together from its pieces. Where agencies map the same
+    ground, one of them is used, so the trail doesn't go out on one map and back on the
+    other.
+    """
     pieces, source_of = [], {}
     for feature in features:
         about, shape = feature["properties"], feature["geometry"]
@@ -126,20 +131,60 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             source_of[id] = about.get("sourceoriginator") or "USGS"
             points = [{"lon": round(p[0], 6), "lat": round(p[1], 6)} for p in line]
             pieces.append({"id": id, "tags": {"name": name}, "geometry": points})
-    return [
-        {
-            "name": trail["tags"]["name"],
-            "source": source_of[-trail["id"]],
-            "line": LineString(join_ways(main_ways(trail))),
+    trails = []
+    for trail in named_trails(pieces, []):
+        by_source = defaultdict(list)
+        for member in trail["members"]:
+            by_source[source_of[member["ref"]]].append(member)
+        # The agency with most of the trail first, and what only others have after it
+        maps = {
+            source: main_ways({"members": members})
+            for source, members in by_source.items()
         }
-        for trail in named_trails(pieces, [])
-    ]
+        sources = sorted(maps, key=lambda s: -sum(map(geodesic_length, maps[s])))
+        ways = maps[sources[0]]
+        for source in sources[1:]:
+            ways = ways + _only_on(maps[source], ways)
+        trails.append(
+            {
+                "name": trail["tags"]["name"],
+                "source": sources[0],
+                "line": LineString(join_ways(ways)),
+            }
+        )
+    return trails
+
+
+def _only_on(ways: List[Line], others: List[Line]) -> List[Line]:
+    """The parts of one agency's ways that go somewhere another agency's don't."""
+    scale = _metres_per_degree(others[0][0][1])
+    lines = [LineString(np.asarray(way) * scale) for way in others]
+    same_path = shapely.union_all([line.buffer(SAME_PATH_M) for line in lines])
+    nearby = shapely.union_all([line.buffer(MAX_GAP_M) for line in lines])
+    found = []
+    for way in ways:
+        line = LineString(np.asarray(way) * scale)
+        if line.within(nearby):  # Another drawing of the same path
+            continue
+        if line.intersection(same_path).length <= MAX_GAP_M:  # They only meet
+            found.append(way)
+            continue
+        parts = shapely.get_parts(line.difference(same_path))
+        found += [
+            [tuple(point) for point in np.round(shapely.get_coordinates(p) / scale, 6)]
+            for p in parts
+            if not p.within(nearby)
+        ]
+    return found
+
+
+def _metres_per_degree(latitude: float) -> np.ndarray:
+    return METERS_PER_DEGREE * np.array([np.cos(np.radians(latitude)), 1.0])
 
 
 def _flat(line: LineString, latitude: float) -> LineString:
     """In metres, near this latitude."""
-    scale = [METERS_PER_DEGREE * np.cos(np.radians(latitude)), METERS_PER_DEGREE]
-    return LineString(np.asarray(line.coords)[:, :2] * scale)
+    return LineString(np.asarray(line.coords)[:, :2] * _metres_per_degree(latitude))
 
 
 def misses_part(ours: LineString, official: LineString) -> bool:
