@@ -1,6 +1,10 @@
 """Rankings for everyone or only for friends, and deleting them."""
 
+from datetime import datetime
+
 import pytest
+from geoalchemy2.shape import from_shape
+from shapely.geometry import LineString
 from sqlmodel import select
 
 from app.models.models import Activity, Comparison, Follow, UserRouteRating
@@ -160,3 +164,72 @@ def test_deleting_leaves_other_peoples_rankings(client, session, ranked):
     as_user(viewer)
     client.delete(f"{API}/ranking/route/{route.id}")
     assert session.get(UserRouteRating, (hiker.id, route.id))
+
+
+def go(client, person, is_private):
+    as_user(person)
+    res = client.patch(f"{API}/users/me", json={"is_private": is_private})
+    assert res.status_code == 200
+
+
+def test_going_private_makes_unapproved_followers_ask_again(client, session, ranked):
+    viewer, hiker, route = ranked
+    friend = person(session, "friend")
+    for one, other in ((viewer, hiker), (friend, hiker), (hiker, friend)):
+        follow(session, one, other)
+    go(client, hiker, True)
+    assert not any(where_it_shows(client, viewer, hiker, route).values())
+    assert where_it_shows(client, friend, hiker, route)["hike page"]
+
+    as_user(hiker)
+    asked = client.get(f"{API}/users/requests").json()
+    assert [r["follower_id"] for r in asked] == [str(viewer.id)]
+    client.post(f"{API}/users/requests/{viewer.id}/approve")
+    assert all(where_it_shows(client, viewer, hiker, route).values())
+    go(client, hiker, True)  # Already private: the approval stays
+    assert all(where_it_shows(client, viewer, hiker, route).values())
+
+
+def test_going_public_and_private_again_approves_nobody(client, session, ranked):
+    viewer, hiker, route = ranked
+    go(client, hiker, True)
+    as_user(viewer)
+    follow_url = f"{API}/users/follow/{hiker.id}"
+    assert client.post(follow_url).json()["status"] == "pending"
+    go(client, hiker, False)
+    go(client, hiker, True)
+    assert not any(where_it_shows(client, viewer, hiker, route).values())
+
+
+@pytest.mark.parametrize("source", ["gpx", "strava", "part of strava"])
+def test_lists_say_no_more_than_the_hikes_page(client, session, ranked, source):
+    viewer, hiker, route = ranked
+    follow(session, viewer, hiker)
+    follow(session, hiker, viewer)
+    hike = hiker.activities[0]
+    hike.name, hike.notes = "From my house on Elm St", "Key under the mat"
+    hike.start_date = datetime(2026, 5, 1, 7, 12)
+    hike.distance, hike.moving_time = 6600, 7000
+    hike.on_trail_m, hike.on_trail_s = 1100, 900
+    line = from_shape(LineString([(5.0, 5.0), (5.0, 5.01)]), 4326)
+    if source == "part of strava":
+        whole = Activity(user_id=hiker.id, source="strava", raw_polyline=line)
+        session.add(whole)
+        session.flush()
+        hike.source, hike.part_of_id = "manual", whole.id
+    else:
+        hike.source, hike.raw_polyline, hike.strava_activity_id = source, line, 987654
+    session.commit()
+
+    as_user(viewer)
+    page = client.get(f"{API}/activities/{hike.id}").json()
+    feed = client.get(f"{API}/strava/feed").json()["activities"]
+    url = f"{API}/strava/activities"
+    theirs = client.get(url, params={"user_id": str(hiker.id)}).json()
+    for item in (next(a for a in feed if a["id"] == str(hike.id)), theirs[0]):
+        assert not {"name", "notes", "strava_activity_id"} & item.keys()
+        for field in ("start_date", "distance", "moving_time"):
+            assert item[field] == page[field], field
+        assert (item["distance"] is None) == ("strava" in source)
+    as_user(hiker)
+    assert client.get(url).json()[0]["name"] == "From my house on Elm St"

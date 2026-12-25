@@ -80,9 +80,9 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
 
       <View style={styles.cardMetadata}>
         <Text style={styles.userName} numberOfLines={1}>{item.user_name || userName || 'Explorer'}</Text>
-        <Text style={styles.dotSeparator}> • </Text>
+        {/* Friends get no date for a hike from Strava */}
         <Text style={styles.dateText}>
-          {item.start_date ? new Date(item.start_date).toLocaleDateString() : 'recent'}
+          {item.start_date ? ` • ${new Date(item.start_date).toLocaleDateString()}` : ''}
           {item.is_private ? ' • Friends only' : ''}
         </Text>
         {isStaging && (
@@ -232,7 +232,6 @@ const styles = StyleSheet.create({
   ratingLabelText: { color: Colors.primary, fontSize: 10, fontWeight: '600', textTransform: 'uppercase' },
   cardMetadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 6, marginBottom: 12 },
   userName: { flexShrink: 1, fontSize: 12, color: Colors.primary, fontWeight: '700' },
-  dotSeparator: { fontSize: 12, color: Colors.textSecondary, marginHorizontal: 4 },
   dateText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '300' },
   pendingBadge: { marginLeft: 8, backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control },
   pendingText: { fontSize: 10, color: Colors.textSecondary, fontWeight: '800', textTransform: 'uppercase' },

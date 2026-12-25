@@ -101,6 +101,16 @@ export default function Settings() {
     ) {
       return;
     }
+    if (
+      !goesPublic &&
+      !(await confirm(
+        'Make your account private?',
+        "Followers you don't follow back will have to ask again, and won't see your friends-only rankings until you approve them. What you ranked for everyone stays public.",
+        'Make private'
+      ))
+    ) {
+      return;
+    }
     setIsPrivate(newValue);
     try {
       const profile = await api('/users/me', { method: 'PATCH', body: { is_private: newValue } });

@@ -14,6 +14,7 @@ from app.models.models import (
     CanonicalRoute,
     User,
     UserRouteRating,
+    activity_fields,
     as_utc,
     hiked_on_trail,
     start_of,
@@ -59,6 +60,42 @@ def _visible_hikes(viewer_id: uuid.UUID):
         )
     )
     return hikes, has_map
+
+
+# What others get of a hike in lists. Its own name can say where someone lives, and its
+# Strava id leads to the rest.
+SHOWN_TO_OTHERS = (
+    "id",
+    "user_id",
+    "canonical_route_id",
+    "start_date",
+    "distance",
+    "moving_time",
+)
+
+
+def hikes_for(viewer: User, activities: list[Activity], session: Session) -> list[dict]:
+    """
+    Hikes this person may see, as lists send them. Of other people's, only what the
+    hike's own page shows as well.
+    """
+    parents = {a.part_of_id for a in activities if a.part_of_id}
+    from_strava = set(
+        session.exec(
+            select(Activity.id).where(
+                Activity.id.in_(parents), Activity.source == SOURCE_STRAVA
+            )
+        ).all()
+    )
+    result = []
+    for activity in activities:
+        fields = {**activity_fields(activity), **hiked_on_trail(activity)}
+        if activity.user_id != viewer.id:
+            if activity.source == SOURCE_STRAVA or activity.part_of_id in from_strava:
+                fields.update(start_date=None, distance=None, moving_time=None)
+            fields = {k: fields[k] for k in SHOWN_TO_OTHERS}
+        result.append(fields)
+    return result
 
 
 def reviewed_hikes(

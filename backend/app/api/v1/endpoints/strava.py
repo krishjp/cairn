@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, stream_to_wkt
+from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
 from app.services.matching import match_activity_to_route
 from app.services.ranking_service import hikes_until_scores, visible_to
@@ -20,7 +21,6 @@ from app.models.models import (
     CanonicalRoute,
     UserRouteRating,
     activity_fields,
-    hiked_on_trail,
 )
 from app.api.deps import get_current_user
 import uuid
@@ -324,9 +324,12 @@ def get_user_activities(
     activities = session.exec(stmt).all()
 
     result = []
-    for act in activities:
-        act_dict = activity_fields(act, exclude=() if is_own else ("notes",))
-
+    shown = (
+        [activity_fields(act) for act in activities]
+        if is_own
+        else hikes_for(current_user, activities, session)
+    )
+    for act, act_dict in zip(activities, shown):
         if act.canonical_route:
             act_dict["trail_name"] = act.canonical_route.name
         result.append(act_dict)
@@ -406,13 +409,8 @@ def get_social_feed(
         ratings_dict = {(r.user_id, r.canonical_route_id): r for r in ratings}
 
     result = []
-    for act in activities:
-        act_dict = {**activity_fields(act), **hiked_on_trail(act)}
-
-        # Privacy: Remove Strava notes from public feed
-        if "notes" in act_dict:
-            del act_dict["notes"]
-
+    for act, act_dict in zip(activities, hikes_for(current_user, activities, session)):
+        act_dict.pop("notes", None)
         act_dict["user_name"] = act.user.display_name
 
         # Get public comment from pre-fetched ratings

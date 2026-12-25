@@ -3,7 +3,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from sqlmodel import Session, select
+from sqlmodel import Session, select, update
 from typing import List, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,6 +57,7 @@ async def update_my_profile(
     changes = user_update.model_dump(exclude_unset=True)
     if changes.get("is_private") is None:
         changes.pop("is_private", None)
+    goes_private = changes.get("is_private") and not current_user.is_private
     for key, value in changes.items():
         setattr(current_user, key, value)
     if changes.get("is_private") is False:  # Nobody needs approval any more
@@ -67,11 +68,35 @@ async def update_my_profile(
         ).all():
             follow.status = "accepted"
             session.add(follow)
+    if goes_private:
+        _ask_again_about_followers(current_user, session)
 
     session.add(current_user)
     session.commit()
     session.refresh(current_user)
     return own_profile(current_user, session)
+
+
+def _ask_again_about_followers(user: User, session: Session) -> None:
+    """
+    Anyone could follow the account while it was public, so nobody approved these
+    followers. They become requests, except the ones this person follows back.
+    """
+    session.add(user)
+    session.flush()  # Locks the account, so nobody can follow it as public meanwhile
+    followed = select(Follow.followed_id).where(
+        Follow.follower_id == user.id, Follow.status == "accepted"
+    )
+    session.exec(
+        update(Follow)
+        .where(
+            Follow.followed_id == user.id,
+            Follow.status == "accepted",
+            Follow.follower_id.not_in(followed),
+        )
+        .values(status="pending")
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 async def _read_body(request: Request) -> bytes:
@@ -160,7 +185,13 @@ async def follow_user(
     if user_id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot follow yourself.")
 
-    target_user = session.get(User, user_id)
+    # Locked, so that it can't go private between this check and the follow
+    target_user = session.exec(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    ).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found.")
 

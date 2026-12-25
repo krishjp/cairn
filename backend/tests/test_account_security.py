@@ -276,8 +276,8 @@ def test_other_users_activities(
         assert res.status_code == 403
         return
     assert res.status_code == 200
-    assert [a["name"] for a in res.json()] == ["matched"]
-    assert "notes" not in res.json()[0]
+    assert [a["id"] for a in res.json()] == [str(matched.id)]
+    assert not {"name", "notes"} & res.json()[0].keys()
 
     # Hikes for friends only, and those not ranked yet, are left out
     if not is_private:

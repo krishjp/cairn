@@ -81,13 +81,13 @@ Ana and Ben each rank the same trail. Both have ranked 5 hikes, for everyone to 
 | D6 | Ben is private and ranks for friends only, Ana's request is pending | Only Ana's hike | Empty | Doesn't reveal Ben's score | Ben's review hidden |
 | D7 | Ben approves | Both hikes | Ben's score | | Ben's review visible |
 | D8 | Ben rejects, or removes Ana | Only Ana's hike | Empty | | Ben's review hidden |
-| D9 | Ben turns his account private | What he ranked before stays as it was | | Unchanged | New rankings start as friends only |
+| D9 | Ben turns his account private | Ana, whom he doesn't follow back, has to ask again. His friends-only rankings stay hidden from her | Empty until he approves | Unchanged | What he ranked for everyone stays public. New rankings start as friends only |
 | D10 | Ana has ranked fewer than 5 | Both hikes, no scores | Hidden | Hidden | Text without scores |
 | D11 | Ben changes his score by voting | Ben's new score shows | New score | Moves by half the change | |
 | D12 | Ana and Ben rank different sections of one trail | Sections appear as separate hikes | Separate | Separate; parent trail unchanged | |
 | D13 | Third hiker ranks the trail, followed by nobody | Not in the feed | Unchanged | Average of three | Global only |
 | D14 | Fewer than 3 ratings, one for friends only | | | Public ratings only, or no score | |
-| D15 | Ana opens Ben's review, or his hike in her feed | His hike's page | | | With his date, distance, time and map. Hikes from Strava show only the review |
+| D15 | Ana opens Ben's review, or his hike in her feed | His hike's page | | | With his date, distance, time and map. Hikes from Strava show only the review, also in the feed |
 | D16 | Ben ranks for friends only; Ana follows his public account, he doesn't follow her | Only Ana's hike | Empty | Counts from 3 ratings | Ben's review and hike hidden |
 | D17 | Ben follows Ana back | Both hikes | Ben's score | Unchanged | Ben under Circle only, marked Friends only |
 | D18 | Ben's review of a recorded hike, and of one logged by hand | | | | Only the recorded one has a map icon, and only for those who may see it |
