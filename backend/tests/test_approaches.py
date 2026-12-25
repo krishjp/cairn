@@ -1,11 +1,16 @@
 """Imported trails that start partway along another one, and an admin's answer."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
-from sqlmodel import select
+from sqlalchemy import text
+from sqlmodel import Session, delete, select
 
 from app.api.deps import get_current_admin_user
+from app.core.db import engine
 from app.main import app
 from app.models.models import (
     Activity,
@@ -16,7 +21,7 @@ from app.models.models import (
     User,
 )
 from app.services import osm
-from app.services.approaches import PathNetwork, join_way
+from app.services.approaches import PathNetwork, join_way, keep_as_is, start_at
 from app.services.trail_line import TrailLine
 
 API = "/api/v1"
@@ -208,6 +213,58 @@ def test_ways_that_add_little_are_not_asked_about(client, load):
 def test_without_access_nothing_is_asked(client, session):
     osm.import_trails(ways(), [], session)
     assert waiting(client)["total"] == 0
+
+
+@pytest.mark.parametrize("action", ["start", "keep"])
+def test_an_answer_during_an_import_waits_without_blocking_it(action):
+    """Needs real commits, so it cleans up after itself."""
+    line = LineString([(-140.0, 10.0), (-140.0, 10.1)])
+    way_there = [[-140.0, 9.9], [-140.0, 10.0]]
+    with Session(engine) as session:
+        trail = CanonicalRoute(name="Race", geometry=from_shape(line, srid=4326))
+        session.add(trail)
+        session.flush()
+        trail_id = trail.id
+        joined = {"start": None, "via": None, "length_m": 11057, "line": way_there}
+        approach = TrailApproach(route_id=trail_id, ways=[joined], missing_share=1)
+        session.add(approach)
+        session.commit()
+
+    def give_answer():
+        with Session(engine) as session:
+            if action == "keep":
+                return keep_as_is(trail_id, session)
+            return start_at(trail_id, tuple(way_there[0]), session)
+
+    trails = select(CanonicalRoute).where(CanonicalRoute.id == trail_id)
+    questions = select(TrailApproach).where(TrailApproach.route_id == trail_id)
+    waits = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+    )
+    try:
+        with ThreadPoolExecutor(1) as pool, Session(engine) as importing:
+            importing.exec(trails.with_for_update()).one()
+            answered = pool.submit(give_answer)
+            with engine.connect() as other:
+                for _ in range(100):
+                    if other.execute(waits).scalar():
+                        break
+                    other.rollback()
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("The answer didn't wait for the import")
+            try:
+                importing.exec(questions.with_for_update(nowait=True)).one()
+            finally:
+                importing.rollback()
+            answered.result(timeout=10)
+        with Session(engine) as session:
+            assert session.exec(questions).one().status != "pending"
+    finally:
+        with Session(engine) as session:
+            session.exec(delete(CanonicalRoute).where(CanonicalRoute.id == trail_id))
+            session.commit()
 
 
 @pytest.mark.parametrize("action", ["start", "keep"])

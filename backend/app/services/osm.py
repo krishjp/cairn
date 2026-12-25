@@ -440,7 +440,9 @@ def import_trail(
             route.osm_id = osm_id
     line = used_line(route, session) or line
     trail = TrailLine.of(line)
-    approach = session.get(TrailApproach, route.id) if route else None
+    approach = None
+    if route:  # Read again now that it's locked, since an admin may have answered
+        approach = session.get(TrailApproach, route.id, populate_existing=True)
     new_way = None
     if not approach or approach.status == "pending":
         ids = [osm_id, -osm_id, route.osm_id if route else None]

@@ -283,7 +283,19 @@ def waiting_approaches(limit: int, session: Session) -> dict:
     return {"total": total.one(), "items": items}
 
 
-def _lock_pending(route_id: int, session: Session) -> TrailApproach:
+def _lock_pending(
+    route_id: int, session: Session
+) -> tuple[TrailApproach, CanonicalRoute]:
+    """
+    A waiting trail and its question. The trail is locked first, as in an import, or the
+    two could each wait for what the other has locked.
+    """
+    route = session.exec(
+        select(CanonicalRoute)
+        .where(CanonicalRoute.id == route_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
     approach = session.exec(
         select(TrailApproach)
         .where(TrailApproach.route_id == route_id)
@@ -294,12 +306,12 @@ def _lock_pending(route_id: int, session: Session) -> TrailApproach:
         raise ApproachError("This trail isn't waiting for an answer.", 404)
     if approach.status != "pending":
         raise ApproachError("This trail was already answered.")
-    return approach
+    return approach, route
 
 
 def keep_as_is(route_id: int, session: Session) -> None:
     """The trail is a side trail. Later imports don't ask again."""
-    approach = _lock_pending(route_id, session)
+    approach, _ = _lock_pending(route_id, session)
     approach.status, approach.ways = "kept", []
     approach.decided_at = datetime.utcnow()
     session.commit()
@@ -310,16 +322,10 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
     Makes the trail start at one of the suggested places, and returns its new length.
     Its hikes and ratings stay, and later imports add the same way there.
     """
-    approach = _lock_pending(route_id, session)
+    approach, route = _lock_pending(route_id, session)
     way = next((way for way in approach.ways if tuple(way["line"][0]) == at), None)
     if not way:  # Imported again since the admin's page was loaded
         raise ApproachError("The places to start have changed. Please pick again.")
-    route = session.exec(
-        select(CanonicalRoute)
-        .where(CanonicalRoute.id == route_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
     line = join_way(way["line"], to_shape(route.geometry))
     if line is None:
         raise ApproachError("The trail has moved. Please import it again.")
