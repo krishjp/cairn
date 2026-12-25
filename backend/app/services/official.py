@@ -186,16 +186,19 @@ def _only_on(ways: List[Line], others: List[Line]) -> List[Line]:
 
 
 def measures_differently(ours: LineString, official: LineString) -> bool:
-    """Whether the lines cover the same ground, but one is clearly longer."""
+    """
+    Whether the lines cover the same ground, but one is clearly longer. Not if ours only
+    goes a little further, since agencies often name less of a trail.
+    """
     latitude = official.coords[0][1]
     a, b = in_metres(ours, latitude), in_metres(official, latitude)
+    only_ours = a.difference(b.buffer(SAME_PATH_M)).length
+    only_official = b.difference(_around(a, b)).length
     enough = _enough_m(ours, official)
-    is_same_ground = all(
-        one.difference(other.buffer(SAME_PATH_M)).length < enough
-        for one, other in ((a, b), (b, a))
-    )
-    lengths = TrailLine.of(ours).length, TrailLine.of(official).length
-    return is_same_ground and abs(lengths[0] - lengths[1]) >= enough
+    if max(only_ours, only_official) >= enough:
+        return False
+    longer_m = TrailLine.of(ours).length - TrailLine.of(official).length
+    return longer_m - only_ours >= enough or -longer_m >= enough
 
 
 def _enough_m(ours: LineString, official: LineString) -> float:
@@ -340,7 +343,6 @@ def _compare(
     our_line = same[route_id]
     # Past the edge of the import, either could be incomplete
     is_whole = whole_area.contains(shapely.union(our_line, line))
-    # Agencies often name less of a trail, so ours being longer is fine
     is_wanted = is_whole and (
         missing_m >= _enough_m(our_line, line) or measures_differently(our_line, line)
     )

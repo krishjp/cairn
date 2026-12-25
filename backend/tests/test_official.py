@@ -63,6 +63,22 @@ def test_trails_that_agree_or_are_named_for_less_are_not_asked_about(
     assert waiting(client) == {"total": 0, "items": []}
 
 
+def test_ours_going_a_little_further_is_not_asked_about(client, load):
+    # 330 m further, of which 290 m is over 40 m from the official line's end
+    ours = [way(901, "Valley Trail", VALLEY[:3])]
+    load(feature("Valley", [*SHIFTED[:2], (6.0001, 50.01703)]), ways=ours)
+    assert waiting(client)["total"] == 0
+
+
+@pytest.mark.parametrize("is_ours", [True, False])
+def test_the_same_ground_measured_differently_is_asked_about(client, load, is_ours):
+    # Switchbacks 30 m wide, which the other map draws as a straight line
+    turns = [(6.0 + i % 2 * 0.0004, 50.0 + i * 0.0002) for i in range(151)]
+    lines = [turns, VALLEY] if is_ours else [VALLEY, turns]
+    load(feature("Valley", lines[1]), ways=[way(901, "Valley Trail", lines[0])])
+    assert waiting(client)["total"] == 1
+
+
 def test_use_the_official_line(client, session, load):
     # In two pieces that run the other way
     pieces = FURTHER[2:][::-1], FURTHER[:3][::-1]
