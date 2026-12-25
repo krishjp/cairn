@@ -1,14 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiError, ApiOptions, apiRequest, canReachCairn } from '../lib/api';
+import { ApiOptions } from '../lib/api';
+import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
-
-const SESSION_KEY = 'cairn.session';
-/** The app shows nothing until the saved session is checked, so don't wait long for that. */
-const RESTORE_TIMEOUT_MS = 8000;
-
-/** True when `/users/me` says the saved session is no good: expired, revoked or its account deleted. */
-const isSessionGone = (e: unknown) =>
-  e instanceof ApiError && (e.isSessionExpired || (e.status === 404 && e.message === 'User not found'));
 
 interface User {
   id: string;
@@ -25,7 +18,10 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   signIn: (userData: User) => void;
+  /** Does nothing if this session has been replaced since the screen read it, so a late answer can't. */
   signOut: () => void;
+  /** Takes the signed-in hiker's changed profile, unless their session is over by then. */
+  updateUser: (profile: any) => void;
   token: string | null;
   /** Authenticated API call. Signs the user out if their session has expired. */
   api: <T = any>(path: string, options?: Omit<ApiOptions, 'token'>) => Promise<T>;
@@ -51,55 +47,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const token = user?.token ?? null;
+  const [session] = useState(() => createSession<User>({ storage, show: setUser, toUser: toSessionUser }));
+  const { signIn } = session;
+  // These are for the session on screen now, and do nothing once it has been replaced
+  const signOut = useCallback(() => session.signOutOf(token), [session, token]);
+  const updateUser = useCallback((profile: any) => session.update(token, profile), [session, token]);
 
-  const signIn = useCallback((userData: User) => {
-    setUser(userData);
-    storage.set(SESSION_KEY, JSON.stringify(userData)).catch((e) => console.error('Failed to save session:', e));
-  }, []);
-
-  const signOut = useCallback(() => {
-    setUser(null);
-    storage.remove(SESSION_KEY).catch((e) => console.error('Failed to clear session:', e));
-  }, []);
-
-  // Restore the previous session, so a reload or app restart doesn't sign the user out.
+  // The app shows nothing until the saved session is read
   useEffect(() => {
-    const restore = async () => {
-      let saved: User | null = null;
-      try {
-        // First, so that without a connection the app opens right away. The requests after it then fail at once.
-        await canReachCairn();
-        saved = JSON.parse((await storage.get(SESSION_KEY)) ?? 'null');
-        if (saved?.token) {
-          const profile = await apiRequest('/users/me', { token: saved.token, timeoutMs: RESTORE_TIMEOUT_MS });
-          signIn(toSessionUser(profile, saved.token));
-        }
-      } catch (e) {
-        if (isSessionGone(e)) signOut();
-        // No signal or a failing server says nothing about the session: keep it and let screens offer a retry.
-        else if (saved?.token) setUser(saved);
-        else console.error('Failed to restore session:', e);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    restore();
-  }, [signIn, signOut]);
+    session.restore().finally(() => setIsLoading(false));
+  }, [session]);
 
   const api = useCallback(
-    async <T,>(path: string, options: Omit<ApiOptions, 'token'> = {}): Promise<T> => {
-      try {
-        return await apiRequest<T>(path, { ...options, token });
-      } catch (e) {
-        if (e instanceof ApiError && e.isSessionExpired) signOut();
-        throw e;
-      }
-    },
-    [token, signOut]
+    <T,>(path: string, options?: Omit<ApiOptions, 'token'>): Promise<T> => session.request<T>(token, path, options),
+    [session, token]
   );
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut, api }}>
+    <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut, updateUser, api }}>
       {children}
     </AuthContext.Provider>
   );

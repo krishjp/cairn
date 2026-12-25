@@ -17,12 +17,14 @@ import { useGpxUpload } from '../../hooks/useGpxUpload';
 import { useIsOffline } from '../../hooks/useIsOffline';
 import { useMatchActivity } from '../../hooks/useMatchActivity';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
 import { confirm, notify } from '../../lib/dialogs';
+import type { AdminNotice } from '../../lib/notices';
 import { hiddenScoresText } from '../../lib/scores';
 import type { TrailSummary } from '../../lib/sections';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Radius, Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { AVATAR_SCALE, HEADING_SCALE } from '../../constants/Layout';
@@ -60,8 +62,11 @@ export default function Dashboard() {
   const [hasError, setHasError] = useState(false);
   const isOffline = useIsOffline();
   const [requestCount, setRequestCount] = useState(0);
+  const [hasCountsError, setHasCountsError] = useState(false);
   // Routes named by hikers, and imported trails, that wait for an admin
   const [newRouteCount, setNewRouteCount] = useState(0);
+  // Closures from parks to answer, and notices to check again
+  const [noticeCount, setNoticeCount] = useState(0);
   const [mockName, setMockName] = useState('');
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
@@ -121,12 +126,19 @@ export default function Dashboard() {
       setSentCount(friends.sent?.length || 0);
       if (user?.isAdmin) {
         const waiting = await Promise.all(
-          ['/admin/proposals', '/admin/approaches', '/admin/official'].map((path) => api(path, { query: { limit: 0 } }))
+          ['/admin/proposals', '/admin/approaches', '/admin/ends', '/admin/official'].map((path) => api(path, { query: { limit: 0 } }))
         );
         setNewRouteCount(waiting.reduce((sum, { total }) => sum + total, 0));
+        const [closures, notices] = await Promise.all([
+          api<{ total: number }>('/admin/closures', { query: { limit: 0 } }),
+          api<AdminNotice[]>('/admin/notices'),
+        ]);
+        setNoticeCount(closures.total + notices.filter((notice) => notice.is_due).length);
       }
+      setHasCountsError(false);
     } catch (err) {
       console.error('Failed to fetch social stats:', err);
+      setHasCountsError(true);
     }
   }, [api, user?.isAdmin]);
 
@@ -135,9 +147,10 @@ export default function Dashboard() {
     useCallback(() => {
       loadView(viewMode);
       loadSocialCounts();
-      // Also when the connection is back
-    }, [viewMode, loadView, loadSocialCounts, isOffline])
+    }, [viewMode, loadView, loadSocialCounts])
   );
+  useReloadWhenBack(hasError, () => loadView(viewMode));
+  useReloadWhenBack(hasCountsError, loadSocialCounts);
 
   // Offline, what was already loaded stays
   const hasContent = viewMode === 'feed' ? activities.length > 0 : userRankings.length + unmatchedActivities.length > 0;
@@ -215,7 +228,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/settings' | '/record') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/settings' | '/record') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -248,7 +261,7 @@ export default function Dashboard() {
             >
               <View style={styles.avatarMini}>
                 <Text style={styles.avatarTextMini} maxFontSizeMultiplier={AVATAR_SCALE}>{user?.name?.[0] || 'U'}</Text>
-                {requestCount + newRouteCount > 0 && <View style={styles.notificationDot} />}
+                {requestCount + newRouteCount + noticeCount > 0 && <View style={styles.notificationDot} />}
               </View>
             </TouchableOpacity>
           </View>
@@ -260,7 +273,7 @@ export default function Dashboard() {
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={DISMISS_KEYBOARD}
           automaticallyAdjustKeyboardInsets
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
         >
@@ -564,6 +577,21 @@ export default function Dashboard() {
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>new routes</Text>
                     <Text style={styles.menuItemSub}>{newRouteCount === 0 ? 'None waiting' : `${newRouteCount} waiting for approval`}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+                </TouchableOpacity>
+              )}
+              {user?.isAdmin && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Trail notices, ${noticeCount} to check`}
+                  onPress={() => openFromProfile('/trail_notices')}
+                >
+                  <Ionicons name="alert-circle-outline" size={22} color={Colors.primary} />
+                  <View style={styles.menuItemContent}>
+                    <Text style={styles.menuItemTitle}>trail notices</Text>
+                    <Text style={styles.menuItemSub}>{noticeCount === 0 ? 'None to check' : `${noticeCount} to check`}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>

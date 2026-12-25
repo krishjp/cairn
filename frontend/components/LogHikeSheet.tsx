@@ -8,8 +8,8 @@ import { useFocusBorder } from '../hooks/useFocusBorder';
 import { useOneAtATime } from '../hooks/useOneAtATime';
 import { usePartRoute } from '../hooks/usePartRoute';
 import { daysAgo, monthGrid } from '../lib/date';
-import { formatMiles, toSeconds } from '../lib/format';
-import { hasParts, Part, TrailSummary, withArticle } from '../lib/sections';
+import { toSeconds } from '../lib/format';
+import { hasParts, Part, trailDistance, TrailSummary, withArticle } from '../lib/sections';
 import { PartPicker } from './PartPicker';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
 import { Radius } from '../constants/Layout';
@@ -83,12 +83,18 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
   const isWhole = 'id' in part && part.id === trail.id;
   // A section opened from its own page belongs to its parent; one picked here belongs to this trail
   const fullTrail = isWhole ? trail.parent?.name : trail.name;
+  // As the trail's own page says it. A stretch nobody has made a section of yet ends elsewhere than it starts
+  const distance = trailDistance(
+    isWhole
+      ? { length_m: part.length_m, is_one_way: trail.is_one_way, loop_m: trail.loop_m, parent: trail.parent }
+      : { length_m: part.length_m, is_one_way: part.is_one_way ?? true, parent: trail }
+  );
 
   return (
     <Sheet visible title="I hiked this" onClose={onClose} onBack={asksPart ? () => setStep('id' in part ? 'list' : 'range') : undefined}>
       <Text style={styles.trailName}>{part.name}</Text>
       <Text style={sheetStyles.sub}>
-        {[part.length_m ? formatMiles(part.length_m) : null, fullTrail && `part of ${withArticle(fullTrail)}`].filter(Boolean).join(' • ')}
+        {[distance, fullTrail && `part of ${withArticle(fullTrail)}`].filter(Boolean).join(' • ')}
       </Text>
       <View style={styles.choices}>
         {choices.map((choice) => (

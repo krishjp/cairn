@@ -12,7 +12,9 @@ import { loadFirstFeed } from '../lib/firstFeed';
 import { LoadError } from '../components/LoadError';
 import { RecordingBanner } from '../components/RecordingBanner';
 import { Radius, Spacing } from '../constants/Layout';
+import { useIsOffline } from '../hooks/useIsOffline';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../constants/Layout';
 
@@ -28,6 +30,7 @@ export default function Home() {
   const [isNextPageReady, setIsNextPageReady] = useState(false);
   const { user, isLoading, api } = useAuth();
   const insets = useSafeAreaInsets();
+  const isOffline = useIsOffline();
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const progress = useRef(new Animated.Value(0)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
@@ -58,7 +61,8 @@ export default function Home() {
     // The session can turn out to have expired meanwhile
   }, [isLoading, user?.id]);
 
-  const isDone = hasSeenIntro && isNextPageReady && !isLoading;
+  // Without a connection, or on a very slow one, the next page is better off showing that itself
+  const isDone = hasSeenIntro && (isNextPageReady || isOffline) && !isLoading;
   useEffect(() => {
     if (!isDone) return;
     Animated.sequence([
@@ -79,6 +83,8 @@ export default function Home() {
       setIsTrendingLoading(false);
     }
   };
+
+  useReloadWhenBack(hasTrendingError && !user, () => fetchTrending());
 
   if (showSplash) {
     return (

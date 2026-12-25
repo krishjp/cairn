@@ -92,7 +92,21 @@ It prints four hikers to [sign in](#signing-in) as. Running it again starts the 
 
 Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
 
-Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
+##### Look before you import
+Add `--dry-run` to see what an import would change, without changing anything:
+
+```bash
+docker compose exec backend python -m app.seed_osm --park yosemite --dry-run
+```
+
+It fetches the same map data, runs the real import on a temporary copy of the trails, and prints what would be added, get another length, start at the other end, be renamed or be left out, with how many ratings and hikes each trail has. Add `--names` to list every trail. Hikers can use the site meanwhile: the real tables are only read for a moment, to copy them, and [the database refuses any other change](backend/app/services/preview.py). The map can change before the real import, which fetches it again.
+
+##### Importing again
+Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so. A trail that starts at its far end is turned round, with its sections, places and climb, and the log lists those too.
+
+Each trail is saved when it's done. If an import is stopped, by Ctrl+C, a restart of the database or a map service that is down, no trail is left half changed, and running the same command again does the rest. Only one import, `seed_demo` or `add_areas` runs at a time: a second one says so and does nothing. `add_elevation` can run beside them.
+
+Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]
 > Trails seeded before sections were added have wrong shapes and lengths. After running the migration, seed the same areas again to repair them.
@@ -100,6 +114,57 @@ Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ra
 Trail data is © OpenStreetMap contributors, under the [ODbL](https://www.openstreetmap.org/copyright). That includes `backend/app/sample_data/`, part of which the tests use. Anything that shows it to people needs that credit.
 
 An import also fetches the USGS's trails for the area, which are in the public domain, to [compare them](backend/app/services/official.py) with ours. USGS asks to be credited. Lines from it end up in the same table as OpenStreetMap's, so treat the whole table as under the ODbL when sharing it.
+
+#### Trail notices
+Permits, closures and cautions show on a trail's page. To add the few in `backend/app/sample_data/trail_notices.json`, after importing their trails:
+
+```bash
+docker compose exec backend python -m app.load_notices
+```
+
+Each was read on the official page it links to, on its `checked_on` day. It finds trails by `osm_id`, with either sign, and part of the name. Running it again is safe: a trail that ever had a notice of that kind is left as it is, also if an admin ended it.
+
+Admins manage them under **trail notices** in the profile menu. A notice that nobody has checked for 30 days is listed first there. A notice for a season, such as the Half Dome permit, has a first and last day and shows only between them. Half Dome's starts on March 1, when the first permit lottery opens. Afterwards it is listed as past its last day, so that an admin can set next year's.
+
+The same can be done through the API, with a new `checked_on` only after reading the page again:
+
+*   `GET /api/v1/admin/notices` lists them, those checked longest ago first.
+*   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
+*   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
+*   `POST /api/v1/admin/notices/{id}/checked` says that its page was read today and it still holds.
+
+#### Closures from parks
+Yosemite and Great Smoky Mountains publish which trails are closed. To ask them, and save suggestions for an admin to answer under **trail notices**:
+
+```bash
+docker compose exec backend alembic upgrade head  # Once, for the table
+docker compose exec backend python -m app.check_closures
+```
+
+It makes three or four requests, needs no key and never changes a notice. Nothing runs it by itself yet: once a day is enough. Running it again is safe. If a park can't be read, it says so, changes nothing for that park and ends with status 1. What each park's data holds, and why Rocky Mountain's isn't used, is at the top of `services/park_closures.py`.
+
+#### Parks
+An import also stores the park or forest each trail is in. For trails that were there before, or when an admin has changed a trail's line, run:
+
+```bash
+docker compose exec backend python -m app.add_areas
+```
+
+It asks OpenStreetMap for the parks around each group of trails, 15 or so requests for a few hundred trails, and takes a few minutes when the server is busy. Each group is saved when it's done. Running it again is safe: it checks every trail again, and those it gets no answer for keep what they had. It counts the trails left without a park. The rules for that are at the top of `services/areas.py`.
+
+#### Climb
+Trail pages show how much a trail climbs once its heights are stored. After an import, or when an admin has changed a trail's line, run:
+
+```bash
+docker compose exec backend python -m app.add_elevation
+```
+
+It asks the USGS's [3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which needs no key, for the height every 30 metres of each trail that has none or whose line has changed. That takes a few seconds to a minute per trail. Each one is saved when it's done, so it can be stopped and run again. If the USGS doesn't answer for three trails in a row, it stops.
+
+*   Trails that the USGS doesn't have all of, such as most abroad, are left out. They are asked for again each time.
+*   A trail whose line has changed shows no climb until this has run.
+*   The numbers that turn heights into a climb are at the top of `services/elevation.py`. Raise `RECIPE` when changing them, so every trail is worked out again.
+*   The data is in the public domain. USGS asks for the credit that `MapCredit` shows.
 
 ### 5. Trail Sections
 A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `end_m` along the parent, so it can be ranked, reviewed and bookmarked like a trail. A section can't have sections.

@@ -2,14 +2,16 @@ import time
 import uuid
 import requests
 import polyline
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
+from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session
 from app.core.config import settings
 from app.models.models import Activity, StravaAccount
 from app.services import strava_mock
+from app.services.gpx import GpxError, GpxTrack, make_track
 
 # Refresh this long before Strava's stated expiry.
 TOKEN_EXPIRY_MARGIN_SECONDS = 5 * 60
@@ -90,12 +92,12 @@ def decode_polyline_to_wkt(encoded_polyline: str) -> str:
 
 
 def get_activity_stream(activity_id: int, access_token: str):
-    """Fetch activity stream (lat/lng) from Strava."""
+    """Fetch where someone was, and when, from Strava."""
     if settings.STRAVA_MOCK:
         return strava_mock.get_activity_stream(activity_id, access_token)
     url = f"https://www.strava.com/api/v3/activities/{activity_id}/streams"
     headers = {"Authorization": f"Bearer {access_token}"}
-    params = {"keys": "latlng", "key_by_type": "true"}
+    params = {"keys": "latlng,time", "key_by_type": "true"}
     response = requests.get(
         url, headers=headers, params=params, timeout=TIMEOUT_SECONDS
     )
@@ -128,18 +130,31 @@ def get_recent_activities(access_token: str, limit: int = 10):
     return response.json()
 
 
-def stream_to_wkt(stream_data: dict) -> Optional[str]:
-    """Convert Strava stream data to WKT LineString."""
+def read_stream(stream_data: dict) -> Optional[GpxTrack]:
+    """
+    A Strava stream as a track. Strava's times show where the recording stopped, was
+    wrong or was in a car, which a line alone doesn't.
+    """
     latlng = stream_data.get("latlng", {}).get("data")
-    if not latlng:
+    if not latlng or len(latlng) < 2:  # One point is no line
         return None
+    seconds = stream_data.get("time", {}).get("data") or []
+    if len(seconds) != len(latlng):
+        seconds = [None] * len(latlng)
+    # Only the time between points matters: the activity says when it started
+    times = [
+        None if s is None else datetime.min + timedelta(seconds=s) for s in seconds
+    ]
     # Strava returns [lat, lon], Shapely expects (lon, lat)
-    line = LineString([(pt[1], pt[0]) for pt in latlng])
-    return line.wkt
+    points = [(pt[1], pt[0], at) for pt, at in zip(latlng, times)]
+    try:
+        return make_track([points])
+    except GpxError:  # It never moved
+        return None
 
 
 def add_activity(
-    session: Session, user_id: uuid.UUID, data: dict, activity_id: int, wkt: str
+    session: Session, user_id: uuid.UUID, data: dict, activity_id: int, track: GpxTrack
 ) -> Optional[uuid.UUID]:
     """
     Save a Strava hike and return its id, or None if this person already has it: a
@@ -156,7 +171,9 @@ def add_activity(
     activity = Activity(
         user_id=user_id,
         strava_activity_id=activity_id,
-        raw_polyline=wkt,
+        raw_polyline=from_shape(track.line, srid=4326),
+        track_breaks=track.breaks or None,
+        track_times=track.times,
         name=data.get("name"),
         sport_type=data.get("sport_type") or data.get("type"),
         distance=data.get("distance"),

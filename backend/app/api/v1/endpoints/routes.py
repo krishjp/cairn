@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, func, or_, select
+from sqlmodel import Session, and_, func, or_, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.models.models import Activity, Bookmark, CanonicalRoute, TrailPoint, User
@@ -11,13 +11,14 @@ from app.api.deps import (
     get_optional_user,
 )
 from app.services.geometry import trim_linestring_by_meters, simplify_geometry
-from app.services.ranking_service import can_see_scores, public_ratings
+from app.services.notices import closed_routes
+from app.services.ranking_service import can_see_scores, lock_user, public_ratings
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
     get_or_create_section,
     section_summary,
-    is_one_way,
+    line_facts,
     trail_length,
 )
 from app.services.trail_line import TrailLine
@@ -46,7 +47,10 @@ def search_routes(
     session: Session = Depends(get_session),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
-    """Search trails and sections by name or alias. Trails come before sections."""
+    """
+    Search trails and sections by name or alias, then trails by the park they are in.
+    Trails come before sections.
+    """
     q = q.strip()
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
     section_count = (
@@ -58,16 +62,14 @@ def search_routes(
     # Aliases are one per line
     names = func.concat("\n", CanonicalRoute.name, "\n", CanonicalRoute.aliases, "\n")
     is_exact = names.icontains(f"\n{q}\n", autoescape=True)
+    is_named = names.icontains(q, autoescape=True)
+    in_park = CanonicalRoute.area.icontains(q, autoescape=True)
     stmt = (
         select(CanonicalRoute, parent.name, section_count)
         .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
-        .where(
-            or_(
-                CanonicalRoute.name.icontains(q, autoescape=True),
-                CanonicalRoute.aliases.icontains(q, autoescape=True),
-            )
-        )
+        .where(or_(is_named, and_(in_park, CanonicalRoute.parent_id.is_(None))))
         .order_by(
+            is_named.desc(),
             CanonicalRoute.parent_id.is_not(None),
             is_exact.desc(),
             CanonicalRoute.name,
@@ -79,13 +81,16 @@ def search_routes(
     ratings = {}
     if current_user and can_see_scores(current_user, session):
         ratings = public_ratings([r.id for r, _, _ in rows], session)
+    closed = closed_routes([r for r, _, _ in rows], session)
     return [
         {
             "id": r.id,
             "name": r.name,
+            "area": r.area,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
+            "is_closed": r.id in closed,
             "length_m": r.length_m,
-            "is_one_way": is_one_way(r),
+            **line_facts(r),
             "parent": {"id": r.parent_id, "name": parent_name} if r.parent_id else None,
             "section_count": sections,
         }
@@ -124,7 +129,12 @@ def get_sections(
         return (-rating if show_scores else 0, section.start_m, section.end_m)
 
     return {
-        "trail": {"id": trail.id, "name": trail.name, "length_m": trail_length(trail)},
+        "trail": {
+            "id": trail.id,
+            "name": trail.name,
+            "length_m": trail_length(trail),
+            **line_facts(trail),
+        },
         "sections": [
             section_summary(s, ratings, show_scores) for s in sorted(sections, key=rank)
         ],
@@ -175,6 +185,7 @@ def toggle_bookmark(
     """Toggle a bookmark for a trail."""
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Trail not found")
+    lock_user(current_user, session)  # So that a double tap takes turns
     stmt = select(Bookmark).where(
         Bookmark.user_id == current_user.id, Bookmark.canonical_route_id == route_id
     )

@@ -19,7 +19,6 @@ from sqlmodel import Session, delete, func, select
 
 from app.api.v1.endpoints.ranking import initialize_with_bucket, post_vote
 from app.core.config import settings
-from app.core.db import engine
 from app.models.models import (
     SOURCE_GPX,
     SOURCE_MANUAL,
@@ -33,7 +32,8 @@ from app.models.models import (
     User,
     UserRouteRating,
 )
-from app.services.osm import SAMPLE_FILE, import_trails, seed_sample_trails
+from app.services.osm import SAMPLE_FILE, import_sample, import_trails
+from app.services.trail_lock import TrailsBusy, changing_trails
 from app.services.trail_line import TrailLine
 
 PARKS_FILE = SAMPLE_FILE.with_name("park_trails.json")
@@ -149,7 +149,7 @@ def seed_parks(session: Session) -> dict[str, list[CanonicalRoute]]:
     parks = json.loads(PARKS_FILE.read_text())["parks"]
     for park in parks:
         import_trails(park["elements"], park["context"], session)
-    seed_sample_trails()
+    import_sample(session)
     sample = json.loads(SAMPLE_FILE.read_text())
     parks.append({"name": YOSEMITE, "elements": sample["elements"]})
 
@@ -356,7 +356,10 @@ def add_unfinished(
 
 def seed_demo() -> None:
     rng = random.Random(2026)  # The same hikers do the same hikes every time
-    with Session(engine, expire_on_commit=False) as session:
+    with (
+        changing_trails() as connection,
+        Session(connection, expire_on_commit=False) as session,
+    ):
         parks = seed_parks(session)
         hikers = reset_hikers(session)
         add_follows(hikers, rng, session)
@@ -418,7 +421,10 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING)
     if not settings.is_development:
         raise SystemExit("This adds made-up hikers, so it only runs in development.")
-    seed_demo()
+    try:
+        seed_demo()
+    except TrailsBusy as e:
+        raise SystemExit(str(e))
 
 
 if __name__ == "__main__":

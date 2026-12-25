@@ -1,5 +1,6 @@
 import { File, Paths } from 'expo-file-system';
 import type { ApiOptions } from '../api';
+import type { OffTrail } from '../sections';
 import { keptPoints, trackMeters, uploadGpx } from './export';
 import { getStore } from './task';
 
@@ -10,11 +11,16 @@ export interface Added {
   routeId: number | null;
   trailName: string | null;
   alreadyLogged: boolean;
+  /** The hike was there, and now has this track. */
+  updated: boolean;
+  /** Trails it stays on because they are ranked, although the track doesn't follow them any more. */
+  offTrail: OffTrail[];
 }
 
 /**
  * Add a finished recording to the signed-in user's hikes. The recording stays on the phone.
- * Trying again is safe: the server recognises a track it already has.
+ * Trying again is safe, also after trimming: the server knows the recording by its id and
+ * updates the hike.
  */
 export async function addToHikes(sessionId: number, userId: string, api: Api): Promise<Added> {
   const store = getStore();
@@ -30,6 +36,7 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
   try {
     file.write(uploadGpx(`Hike on ${date}`, points));
     const body = new FormData();
+    body.append('recording_id', session.recordingId);
     // React Native uploads a file from its uri.
     body.append('file', { uri: file.uri, name: file.name, type: 'application/gpx+xml' } as any);
     result = await api('/activities/gpx', { method: 'POST', body });
@@ -42,5 +49,5 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
 
   // Only for the message, so not worth failing over
   const trail = routeId === null ? null : await api(`/ranking/route/${routeId}`).catch(() => null);
-  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged };
+  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged, updated: result.updated ?? false, offTrail: result.off_trail ?? [] };
 }

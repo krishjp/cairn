@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 import { Spacing } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { HikedTrail, hikedLength } from '../lib/sections';
 import { LoadError } from './LoadError';
 import { SheetButton, sheetStyles } from './Sheet';
@@ -39,6 +40,7 @@ export function HikedTrails({ activityId, disabled, onChoose, onLoaded }: Props)
       isCurrent = false;
     };
   }, [api, activityId, attempt]);
+  useReloadWhenBack(hasError, () => setAttempt((n) => n + 1));
 
   if (hasError) return <LoadError message="Couldn't check which trails you were on." onRetry={() => setAttempt((n) => n + 1)} />;
   if (!trails) return <ActivityIndicator color={Colors.primary} style={styles.loading} accessibilityLabel="Looking for trails" />;

@@ -1,18 +1,25 @@
 from typing import Optional
 from urllib.parse import urlencode
+
+import requests
 from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import joinedload
 from sqlmodel import Session, select
 from app.core.db import get_session
 from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
-from app.services.strava import get_activity_stream, stream_to_wkt
+from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
-from app.services.matching import match_activity_to_route
-from app.services.ranking_service import hikes_until_scores, visible_to
+from app.services.matching import (
+    leave_out_drive,
+    match_activity_to_route,
+    measure_on_trail,
+)
+from app.services.ranking_service import hikes_until_scores, lock_user, visible_to
 from app.models.models import (
     User,
     Activity,
@@ -247,23 +254,32 @@ def sync_activities(
                 existing.reactions_count = act.get("kudos_count", 0)
                 existing.comments_count = act.get("comment_count", 0)
                 session.add(existing)
+                session.commit()  # Nothing stays locked while Strava is asked for more
 
                 # If it exists but hasn't matched a trail yet, and it's not ignored, try matching again
-                if not existing.canonical_route_id and not existing.is_ignored:
-                    if existing.sport_type in ["Hike", "Walk"]:
+                if existing.sport_type in ["Hike", "Walk"]:
+                    # Its hiker may just have put it on a trail
+                    session.refresh(existing, with_for_update=True)
+                    if not existing.canonical_route_id and not existing.is_ignored:
                         logger.info(f"Re-attempting match for activity {activity_id}")
                         match_activity_to_route(existing.id, session=session)
+                    session.commit()
                 continue
 
             logger.info(f"Processing new activity {activity_id} ({act.get('type')})")
 
             # Fetch stream and process
-            stream_data = get_activity_stream(activity_id, access_token)
-            wkt = stream_to_wkt(stream_data)
+            try:
+                stream_data = get_activity_stream(activity_id, access_token)
+            except requests.HTTPError as e:
+                if e.response is None or e.response.status_code != 404:
+                    raise
+                continue  # It has no track, as a hike typed into Strava
+            track = read_stream(stream_data)
 
-            if wkt:
+            if track:
                 new_id = strava_service.add_activity(
-                    session, current_user.id, act, int(activity_id), wkt
+                    session, current_user.id, act, int(activity_id), track
                 )
                 if not new_id:
                     continue
@@ -271,6 +287,7 @@ def sync_activities(
                 # Only attempt matching for hiking activities
                 if (act.get("sport_type") or act.get("type")) in ["Hike", "Walk"]:
                     match_activity_to_route(new_id, session=session)
+                session.commit()
 
                 synced_count += 1
 
@@ -305,6 +322,7 @@ def get_user_activities(
         only_matched = True
     stmt = (
         select(Activity)
+        .options(joinedload(Activity.canonical_route))
         .where(Activity.user_id == target_user_id)
         .where(Activity.is_ignored.is_(False))
     )
@@ -319,7 +337,9 @@ def get_user_activities(
     if only_matched:
         stmt = stmt.where(Activity.canonical_route_id.is_not(None))
 
-    stmt = stmt.order_by(Activity.start_date.desc()).limit(limit)
+    stmt = stmt.order_by(Activity.start_date.desc().nulls_last(), Activity.id).limit(
+        limit
+    )
 
     activities = session.exec(stmt).all()
 
@@ -344,7 +364,6 @@ def get_social_feed(
     current_user: User = Depends(get_current_user),
 ):
     """Fetch a social feed for the user, including their own and friends' activities."""
-    from sqlalchemy.orm import joinedload
 
     # Calibration Check: Does current user see scores?
     remaining = hikes_until_scores(current_user, session)
@@ -385,6 +404,7 @@ def get_social_feed(
         .order_by(
             UserRouteRating.last_ranked_at.desc().nulls_last(),
             Activity.start_date.desc(),
+            Activity.id,
         )
         .limit(limit)
     )
@@ -447,16 +467,42 @@ def promote_activity_to_route(
     current_user: User = Depends(get_current_user),
 ):
     """Manually match an activity to a canonical route."""
-    activity = session.get(Activity, activity_id)
-    if not activity or activity.user_id != current_user.id:
+    # In the same order as an upload, which can be changing this hike's track and trail
+    lock_user(current_user, session)
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
 
     route = session.get(CanonicalRoute, route_id)
     if not route:
         raise HTTPException(status_code=404, detail="Trail not found")
 
+    # One recording can be on several trails, but not on one of them twice
+    recording = activity.part_of_id or activity.id
+    taken = session.exec(
+        select(Activity.id).where(
+            (Activity.id == recording) | (Activity.part_of_id == recording),
+            Activity.id != activity.id,
+            Activity.canonical_route_id == route_id,
+        )
+    ).first()
+    if taken:
+        raise HTTPException(
+            status_code=409, detail="This hike is already on that trail."
+        )
+
     activity.canonical_route_id = route_id
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
+    activity.is_off_trail = False
+    leave_out_drive(activity, route)
+    if activity.part_of_id:  # It only has what was on its trail
+        whole = session.get(Activity, recording)
+        activity.distance, activity.moving_time = measure_on_trail(whole, route)
     session.add(activity)
     session.commit()
     return {"status": "success"}
@@ -503,7 +549,7 @@ def get_ignored_activities(
         .where(Activity.user_id == current_user.id)
         .where(Activity.is_ignored.is_(True))
         .where(Activity.part_of_id.is_(None))  # These come back with their recording
-        .order_by(Activity.start_date.desc())
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
     )
     activities = session.exec(stmt).all()
     result = []
@@ -567,10 +613,10 @@ def webhook_listener(event: WebhookEvent, session: Session = Depends(get_session
         access_token = strava_service.get_valid_access_token(strava_acc, session)
         act_data = strava_service.get_activity(event.object_id, access_token)
         stream_data = get_activity_stream(event.object_id, access_token)
-        wkt = stream_to_wkt(stream_data)
-        if wkt:
+        track = read_stream(stream_data)
+        if track:
             new_id = strava_service.add_activity(
-                session, user_id, act_data, event.object_id, wkt
+                session, user_id, act_data, event.object_id, track
             )
             sport = act_data.get("sport_type") or act_data.get("type")
             if new_id and sport in ["Hike", "Walk"]:

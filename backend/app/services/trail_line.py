@@ -1,6 +1,7 @@
 """Positions along a trail, in real metres."""
 
 from functools import cached_property
+from typing import Optional
 
 import numpy as np
 import pyproj
@@ -18,6 +19,8 @@ MAX_ADDED_POINTS = 100_000
 SIMPLIFY_M = 5.0
 # A trail whose ends are this close comes back to where it starts
 LOOP_ENDS_M = 200.0
+# Two maps of one path are usually this close
+SAME_PATH_M = 40.0
 
 
 def geodesic_length(coords) -> float:
@@ -28,11 +31,35 @@ def geodesic_length(coords) -> float:
     return float(GEOD.line_length(lons, lats))
 
 
+def metres_per_degree(latitude: float) -> np.ndarray:
+    return METERS_PER_DEGREE * np.array([np.cos(np.radians(latitude)), 1.0])
+
+
+def in_metres(line: LineString, latitude: float) -> LineString:
+    """The line on a flat map in metres, near this latitude."""
+    return LineString(np.asarray(line.coords)[:, :2] * metres_per_degree(latitude))
+
+
+def facing(line: LineString, other: LineString) -> LineString:
+    """The line in the direction of another one of the same trail. Loops stay as is."""
+    if line.is_closed or other.is_closed:
+        return line
+    (start, end), (first, last) = (
+        (each.coords[0][:2], each.coords[-1][:2]) for each in (line, other)
+    )
+    same = geodesic_length([start, first]) + geodesic_length([end, last])
+    turned = geodesic_length([start, last]) + geodesic_length([end, first])
+    return line if same <= turned else line.reverse()
+
+
 class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 
     def __init__(self, coords, breaks=None):
-        """`breaks` are vertices reached by a gap in a recording, which has no length."""
+        """
+        `breaks` are vertices that weren't reached on foot, as after a gap in a
+        recording. The way there has no length.
+        """
         points = np.asarray(coords, dtype=float)[:, :2]
         steps = GEOD.inv(points[:-1, 0], points[:-1, 1], points[1:, 0], points[1:, 1])[
             2
@@ -40,7 +67,10 @@ class TrailLine:
         if breaks:
             steps = np.array(steps)
             steps[np.asarray(breaks) - 1] = 0.0
-        # Where the vertices given are, before any are added below
+        # The vertices given and where they are, before any are added below
+        self.vertices = points
+        self.gaps = list(breaks or [])
+        self.has_drive = False
         self.vertices_at = np.concatenate([[0.0], np.cumsum(steps)])
         longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
         parts = np.maximum(np.ceil(steps / longest), 1).astype(int)
@@ -80,6 +110,19 @@ class TrailLine:
         """Whether it ends somewhere else than it starts, so its length is one way."""
         ends = [*self.points[0], *self.points[-1]]
         return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
+
+    @cached_property
+    def end_loop(self) -> Optional[tuple[float, float]]:
+        """
+        Where the loop at one of its ends starts and stops, on a line that is a path to
+        a loop: that end is a place the line passes elsewhere too. None without one.
+        """
+        loops = []
+        for end in (self.points[0], self.points[-1]):
+            passes = self.at[(self.points == end).all(axis=1)]
+            loops.append((float(passes[0]), float(passes[-1])))
+        start, stop = max(loops, key=lambda loop: loop[1] - loop[0])
+        return (start, stop) if self.is_one_way and stop > start else None
 
     def point_at(self, distance_m: float) -> tuple[float, float]:
         return (

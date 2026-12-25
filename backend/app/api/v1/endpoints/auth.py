@@ -9,6 +9,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select, update
 from app.core.client_ip import client_ip
+from app.core.config import settings
 from app.core.db import get_session
 from app.models.models import AuthIdentity, User
 from app.core.redirects import require_allowed_redirect
@@ -201,6 +202,8 @@ def mock_login(
     Creates a user if it doesn't exist and returns a JWT token.
     'display_name' is used as the username.
     """
+    if not settings.is_development:  # An admin would be able to read anyone's hikes
+        raise HTTPException(status_code=404, detail="Not Found")
     uname = display_name.lower().replace(" ", "")
     if uname.startswith("@"):
         uname = uname[1:]

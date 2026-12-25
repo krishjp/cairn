@@ -14,10 +14,12 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | A4 | Reload, or close and reopen the app | Still signed in |
 | A5 | Sign out, then open a signed-in page | Back at the welcome or sign-in screen |
 | A6 | Saved session is no longer valid | Signed out cleanly, never stuck on a blank or loading screen |
-| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. After 8 seconds it goes on without the feed |
+| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. With a slow signal it goes on after 8 seconds without the feed, which keeps loading |
 | A8 | Tap the intro | It goes on as soon as the feed is there |
-| A9 | Open the app while Cairn can't be reached, or doesn't answer | Known within 2 seconds. The intro is not held up, an "Offline" label shows, and the feed offers "Try again". Still signed in |
-| A10 | Lose the connection while using the app, then get it back | What the feed or rankings had loaded stays, with the "Offline" label. Within about 15 seconds of the connection coming back, the label goes and the page loads again |
+| A9 | Open the app while Cairn can't be reached, or doesn't answer | The intro is not held up, an "Offline" label shows within 2 seconds, and you are still signed in. A refused connection shows "Try again" at once; silence does after about 8 seconds |
+| A10 | Lose the connection or stop the server while using the app, then get it back | What had loaded stays, with the "Offline" label. Within about 15 seconds of coming back, the label goes, and whatever had failed to load does so by itself: the feed, rankings, a trail or a hike, lists of people, a search, hidden activities, parts of a trail. What you were typing stays |
+| A11 | Use the app on a very slow signal, where Cairn takes a few seconds to answer | "Offline" can show while you wait, and goes when the answer comes. Pages still load, each given up to 20 seconds |
+| A12 | On a slow signal, sign out or switch account while something is still loading | Nothing that arrives for the earlier sign-in signs you out, signs that hiker in again, or shows what was theirs |
 
 ## B. Logging a hike
 
@@ -40,12 +42,34 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B15 | Upload a hike on no known trail and name it | Shows "Being checked"; nobody else can find it |
 | B16 | As an admin, rename and approve it | Hiker can rank it under the new name; others can find it |
 | B17 | As an admin, decline it with a note | Hiker sees the note and can send it in again |
-| B18 | Search for Angels Landing and Half Dome | 4.1 mi and 16.4 mi round trip, from the trailhead. The John Muir Trail stays one way |
+| B18 | Search for Angels Landing and Half Dome | 4.1 mi and 16.4 mi round trip, from the trailhead. The John Muir Trail stays one way. The "I hiked this" sheet and the comparison cards say the same |
 | B19 | As an admin, open New routes after importing a park | Trails that start partway along another one, the most incomplete first |
 | B20 | Pick another place to start, and save | The map and lengths follow the pick; the trail's page shows the new length; importing again keeps it |
 | B21 | Keep a side trail as it is | Nothing changes, and it isn't asked about again |
 | B22 | As an admin, answer a trail that the official map shows differently | The map follows the pick. The official line keeps hikes, ratings and sections; importing again keeps the answer |
 | B23 | Add a trail that only the official map has, or leave it out | An added one can be searched and hiked under the name given; neither is asked about again |
+| B24 | Import a park whose trails are already there under another id or name | Each stays one trail with its hikes and ratings, and search finds it by its other name |
+| B25 | Open a trail that needs a permit or is closed, and one of its sections | A notice near the top says so, with the day it was checked and a link to the official page. A screen reader reads all of it |
+| B26 | Search for a closed trail, and compare it with another | Both say "Closed now" |
+| B27 | As an admin, open trail notices from the profile menu, then add, edit and end one | The trail's page follows. Outside its dates, or once ended, it doesn't show. Other hikers don't see the menu item, and the page's address sends them to the feed |
+| B28 | After running `app.add_elevation`, open a trail, one of its sections and a trail in Europe | The climb is beside the distance: there and back for a round trip, one way for the section. The trail in Europe shows none |
+| B29 | Search for a loop, a path that leads to a loop, and a trail called a loop whose line ends elsewhere | "3.0 mi", "9.5 mi round trip" with the loop counted once, and "1.2 mi round trip" |
+| B30 | Open a trail that people hike through, such as Franconia Ridge or Panorama | "9.0 mi round trip" with the climb right after it, then "4.5 mi one way". Search and the comparison cards say only the round trip |
+| B31 | After running `app.add_areas`, search for a name that several trails have, open one, and compare it | Its park or forest is a line of its own in all three. A trail across a park's edge and a route named by a hiker show none |
+| B32 | Look at a long trail's sections on its page, in "Which part?" and when matching a hike | Each says once that lengths are one way, not on every section. The whole trail says what its page does |
+| B33 | Search for a park | Trails with that in their name, then the others in that park |
+| B34 | Import a park again that has a trail starting at its far end, with a section | The trail starts at the road, and its section, places and climb are where they were on the ground. Importing once more changes nothing |
+| B35 | Import a park again after a trail in it has closed on OpenStreetMap | It stays as it was, with its hikes and ratings, and the log names it. In a new database it isn't added |
+| B36 | Import Yosemite, then search for Forest Route 2S20 and Old Tioga Road | Only Old Tioga Road is there |
+| B37 | Run `app.check_closures`, then open trail notices as an admin | A closure from a park, with the park's words, its page and the closed part by mile or place. Hikers see nothing yet |
+| B38 | Change its text or dates and publish it, or dismiss it, then run the command again | The trail's page follows the answer. It isn't asked about again |
+| B39 | Run the command after the park has reopened the trail | The notice stays until the admin ends it |
+| B40 | Run the command without a connection | It says that it couldn't check and that nothing was changed |
+| B41 | As an admin, open trail notices when one was checked 30 days ago, and press "I checked the page today" | It moves from "Not checked for a while" to "Showing now", with today as its day |
+| B42 | Import Yosemite, then answer for Clouds Rest Trail as an admin in New routes | The map follows the pick. Ending it at Clouds Rest keeps its hikes, ratings and sections, and importing again keeps the answer |
+| B43 | Upload a file from a tracker that saves a point every few minutes, on a trail with switchbacks | Matched like any other |
+| B44 | Upload a hike with a drive home at the end | "Found a trail", without the drive. Once ranked, its distance and time are those on the trail |
+| B45 | Name a hike on no known trail that has a drive home at the end, then look at it as an admin | The map and the length are of the walk only |
 
 ## C. Ranking
 
@@ -118,6 +142,9 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F6 | Record in airplane mode, then add it once online | Nothing is lost, and adding it twice makes one hike |
 | F7 | Delete a recording, or discard one, then bring it back | It waits under recently deleted for 30 days, with its track |
 | F8 | Delete it for good | Gone from the phone at once, with no copy of its track left |
+| F9 | Add a hike, lose the connection before the answer, trim it, then add it again | One hike, with the trimmed track, distance and time |
+| F10 | Like F9, but rank the hike on the web before trimming off part of its trail and adding it again | Says that the track doesn't cover the whole trail any more, on the recorder and on the hike's page, until answered |
+| F11 | Answer it: keep it, pick another trail, or delete the ranking | Kept as it was; moved, and the old ranking is hidden; or the ranking is gone, and the hike is on the trail it follows or waits in My Rankings |
 
 ## G. When things go wrong
 

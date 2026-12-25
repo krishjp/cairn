@@ -10,13 +10,15 @@ import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
+import { TrailNotices } from '../../../components/TrailNotices';
 import { ApiError } from '../../../lib/api';
 import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import { hiddenScoresText } from '../../../lib/scores';
-import { byRating, Section, toMileText, trailDistance, TrailSections, TrailSummary } from '../../../lib/sections';
+import { byRating, pageFacts, Section, toMileText, TrailSections, TrailSummary } from '../../../lib/sections';
 import { Radius, Spacing } from '../../../constants/Layout';
 import { usePageTitle } from '../../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { HEADING_SCALE } from '../../../constants/Layout';
 import { LoadingBar } from '../../../components/LoadingBar';
 
@@ -71,6 +73,8 @@ export default function RouteDetailScreen() {
       isCurrent = false;
     };
   }, [id, api, attempt]));
+  const isMissingSomething = (!!error && error !== 'Trail not found.') || sections === 'error';
+  useReloadWhenBack(isMissingSomething, () => setAttempt((n) => n + 1));
 
   if (loading) {
     return (
@@ -170,8 +174,9 @@ export default function RouteDetailScreen() {
           </Text>
           <Text style={styles.titleSub}>
             noun • {route.parent ? 'section' : 'trail'}
-            {route.length_m ? ` • ${trailDistance(route)}` : ''}
+            {pageFacts(route).map((fact) => ` • ${fact}`)}
           </Text>
+          {route.area && <Text style={styles.area}>{route.area}</Text>}
           {route.parent && (
             <TouchableOpacity
               style={styles.parentLink}
@@ -198,6 +203,7 @@ export default function RouteDetailScreen() {
         )}
 
         <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.screen }]}>
+          <TrailNotices notices={route.notices ?? []} />
           <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
             <Ionicons name="checkmark" size={20} color={Colors.onPrimary} />
             <Text style={styles.logButtonText}>{route.times_hiked > 0 ? 'I hiked this again' : 'I hiked this'}</Text>
@@ -249,6 +255,7 @@ export default function RouteDetailScreen() {
           {sections && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Sections</Text>
+              {sections !== 'error' && <Text style={styles.sectionNote}>Lengths are one way.</Text>}
               {sections === 'error' ? (
                 <Text style={styles.descriptionText}>Couldn't load the sections of this trail.</Text>
               ) : (
@@ -421,6 +428,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontStyle: 'italic', // Part of speech style
   },
+  area: {
+    color: Colors.textSecondary,
+    fontSize: 14,
+    marginTop: 4,
+  },
   parentLink: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -436,6 +448,11 @@ const styles = StyleSheet.create({
   parentName: {
     color: Colors.primary,
     fontWeight: '600',
+  },
+  sectionNote: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    marginTop: -8,
   },
   sectionRow: {
     flexDirection: 'row',

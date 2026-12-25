@@ -1,13 +1,32 @@
 import argparse
 import logging
+from sqlalchemy.exc import OperationalError
 from app.core.constants import PARKS, DEFAULT_SEED_BBOX
-from app.services.osm import OverpassError, seed_canonical_routes, seed_sample_trails
+from app.services.osm import (
+    OverpassError,
+    fetch_map_data,
+    seed_canonical_routes,
+    seed_sample_trails,
+)
+from app.services.preview import preview_import, summary
+from app.services.trail_lock import TrailsBusy, changing_trails
 from app.enrich_routes import enrich
 
-logging.basicConfig(level=logging.INFO)
+
+def preview(bbox: str, all_names: bool) -> None:
+    logging.getLogger().setLevel(logging.ERROR)  # The summary has what matters
+    with changing_trails():  # Says so now, not after minutes of fetching
+        pass
+    print("Fetching the map, which takes a few minutes...", flush=True)
+    data = fetch_map_data(bbox)
+    print("Trying the import on a copy of your trails...", flush=True)
+    found = summary(preview_import(data), all_names)
+    print(f"\nPREVIEW. Nothing was changed. An import now would do this:\n\n{found}")
+    print("\nDescriptions and photos, which it adds afterwards, aren't in this list.")
 
 
 def main():
+    logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(
         description="Seed canonical routes from OSM Overpass API."
     )
@@ -26,9 +45,42 @@ def main():
         action="store_true",
         help="Seed a few Yosemite trails with sections from a file, without the network",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Only say what an import would change",
+    )
+    parser.add_argument(
+        "--names", action="store_true", help="With --dry-run, list every trail"
+    )
 
     args = parser.parse_args()
+    if args.dry_run and args.sample:
+        parser.error("--dry-run needs --park or --bbox")
+    if args.names and not args.dry_run:
+        parser.error("--names goes with --dry-run")
 
+    try:
+        run(args)
+    except OverpassError as e:
+        raise SystemExit(f"{e} Please try again in a few minutes.")
+    except TrailsBusy as e:
+        raise SystemExit(str(e))
+    except (KeyboardInterrupt, OperationalError) as e:
+        why = (
+            "Stopped"
+            if isinstance(e, KeyboardInterrupt)
+            else "The database stopped answering"
+        )
+        if args.dry_run:
+            raise SystemExit(f"\n{why}. Nothing was changed.")
+        raise SystemExit(
+            f"\n{why}. Trails that were done are saved, and the others are as they "
+            "were. Run the same command again to finish."
+        )
+
+
+def run(args: argparse.Namespace) -> None:
     if args.sample:
         count = seed_sample_trails()
         print(f"Done! Seeded {count} sample trails (© OpenStreetMap contributors).")
@@ -44,11 +96,11 @@ def main():
         bbox = DEFAULT_SEED_BBOX
         print(f"No bbox or park specified, defaulting to San Francisco: {bbox}")
 
+    if args.dry_run:
+        preview(bbox, args.names)
+        return
     print(f"Starting OSM seeding for bbox: {bbox}...")
-    try:
-        count = seed_canonical_routes(bbox)
-    except OverpassError as e:
-        raise SystemExit(f"{e} Please try again in a few minutes.")
+    count = seed_canonical_routes(bbox)
     print(f"Done! Seeded {count} routes.")
 
     print("Starting automated enrichment (Wikipedia/Wikimedia)...")

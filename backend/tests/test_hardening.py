@@ -86,6 +86,23 @@ def test_big_bodies_are_refused(client):
     assert "too large" in chunked.json()["detail"]
 
 
+def test_api_answers_are_not_kept(client, session):
+    """Browsers and proxies mustn't store what may be personal."""
+    person(session)
+    answers = [
+        client.get(f"{API}/users/me"),
+        client.get(f"{API}/users/me/export"),
+        client.get(f"{API}/routes/search", params={"q": "limit"}),
+        client.get(f"{API}/activities/not-an-id"),  # A refusal
+        client.post(f"{API}/auth/email/verify", content=b"x" * 70_000),  # An early one
+        client.get(
+            f"{API}/strava/callback",
+            params={"code": "x", "state": "https://elsewhere.test"},
+        ),
+    ]
+    assert [a.headers.get("cache-control") for a in answers] == ["no-store"] * 6
+
+
 def test_small_chunked_bodies_still_arrive(client, session):
     person(session)
     body = iter([b'{"display_name": ', b'"Chunked"}'])
@@ -390,3 +407,15 @@ def test_tokens_are_not_part_of_the_profile(client, session):
 
     assert "token_version" not in client.get(f"{API}/users/me").json()
     assert session.exec(select(User.token_version)).first() == 0
+
+
+def test_a_display_name_cannot_be_blanked(client, session):
+    person(session)
+    for blank in ("", "   "):
+        res = client.patch(f"{API}/users/me", json={"display_name": blank})
+        assert res.status_code == 422
+
+    res = client.patch(f"{API}/users/me", json={"display_name": None})
+    assert res.json()["display_name"] == "hard"
+    res = client.patch(f"{API}/users/me", json={"display_name": "  Ana   B "})
+    assert res.json()["display_name"] == "Ana B"

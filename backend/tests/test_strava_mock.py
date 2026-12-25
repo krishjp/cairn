@@ -51,7 +51,7 @@ def test_unmatched_activity_has_a_track(mock_mode):
     activity = strava.get_recent_activities("t", limit=50)[-1]
     assert activity["id"] == strava_mock.ACTIVITY_ID_BASE
     stream = strava.get_activity_stream(activity["id"], "t")
-    assert strava.stream_to_wkt(stream).startswith("LINESTRING")
+    assert len(strava.read_stream(stream).line.coords) == 3
 
 
 def test_new_activity_with_wkt_track_is_matched(session):
