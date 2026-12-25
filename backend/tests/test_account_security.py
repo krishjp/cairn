@@ -8,6 +8,7 @@ import requests
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from app.core.config import settings
 from app.models.models import (
     Activity,
     CanonicalRoute,
@@ -376,3 +377,21 @@ def test_webhook_refreshes_expired_token(client: TestClient, session: Session):
     get_stream.assert_called_once_with(5, "new-access")
     session.refresh(account)
     assert account.refresh_token == "new-refresh"
+
+
+@pytest.mark.parametrize(
+    "environment,status", [("development", 200), ("production", 404)]
+)
+def test_admins_can_sign_in_as_others_only_in_development(
+    client, session, monkeypatch, environment, status
+):
+    add_user(session, "me", is_admin=True)
+    other = add_user(session, "other")
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+
+    res = client.post("/api/v1/auth/mock-login", params={"display_name": "other"})
+
+    assert res.status_code == status
+    assert (res.json().get("user") or {}).get("id") == (
+        str(other.id) if status == 200 else None
+    )
