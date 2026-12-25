@@ -19,7 +19,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| B1 | Search a short trail, "I hiked this", today | Goes straight to ranking |
+| B1 | Search a short trail, "I hiked this", today, 2 hr 30 min | Goes straight to ranking, and the time shows on its card in My Rankings. Without a time, the card shows none |
 | B2 | Same, for an earlier day | The chosen day is saved; future days can't be picked |
 | B3 | Long trail, pick an existing section | Section is logged, not the whole trail |
 | B4 | Long trail, choose start and end from the list | New section with a sensible name and length |

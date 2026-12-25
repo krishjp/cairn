@@ -47,6 +47,8 @@ from app.services.sections import (
 router = APIRouter()
 
 EARLIEST_HIKE = date(1900, 1, 1)
+# Longer than any thru-hike, and than the app's fields can say
+MAX_MOVING_TIME_S = 1200 * 60 * 60
 # About 100 m
 SAME_PLACE_DEGREES = 0.001
 # Allows only for rounding on the way through the database
@@ -58,6 +60,7 @@ MULTIPART_OVERHEAD_BYTES = 10 * 1024
 class ManualLog(BaseModel):
     route_id: int
     hiked_on: date
+    moving_time: Optional[int] = Field(default=None, ge=60, le=MAX_MOVING_TIME_S)
 
 
 class SectionChoice(BaseModel):
@@ -110,7 +113,8 @@ def log_hike(
         raise HTTPException(status_code=404, detail="Trail not found")
 
     start_date = datetime.combine(log.hiked_on, time.min)
-    # Logging the same trail and day again (e.g. a double tap) changes nothing.
+    # Logging the same trail and day again (e.g. a double tap) keeps one hike, and
+    # only a new time changes it.
     lock_user(current_user, session)
     existing = session.exec(
         select(Activity).where(
@@ -122,6 +126,11 @@ def log_hike(
     ).first()
     if existing:
         _unhide(existing, session)
+        if log.moving_time:
+            existing.moving_time = log.moving_time
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
         return _result(existing, already_logged=True)
 
     activity = Activity(
@@ -130,6 +139,7 @@ def log_hike(
         name=route.name,
         sport_type="Hike",
         start_date=start_date,
+        moving_time=log.moving_time,
         canonical_route_id=route.id,
     )
     session.add(activity)

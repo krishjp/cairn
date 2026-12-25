@@ -92,6 +92,25 @@ def test_logging_twice_keeps_one(client, session, me, trail):
     assert len(session.exec(select(Activity)).all()) == 2
 
 
+def test_log_with_a_time(client, session, me, trail):
+    def log_time(seconds):
+        body = {"route_id": trail.id, "hiked_on": "2026-05-01", "moving_time": seconds}
+        return client.post("/api/v1/activities/manual", json=body)
+
+    def shown():
+        board = client.get("/api/v1/ranking/personal-leaderboard").json()
+        return [r["moving_time"] for r in board["routes"]]
+
+    for impossible in (0, -60, 10**9):
+        assert log_time(impossible).status_code == 422
+    assert log(client, trail).json()["activity"]["moving_time"] is None
+    # The same hike again adds or corrects its time, and leaving it out keeps it
+    assert log_time(9000).json()["already_logged"] is True
+    assert shown() == [9000]
+    log(client, trail)
+    assert shown() == [9000]
+
+
 def test_log_rejects_bad_input(client, session, me, trail):
     future = (date.today() + timedelta(days=3)).isoformat()
     assert log(client, trail, future).status_code == 400

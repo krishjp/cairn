@@ -9,6 +9,11 @@ export function formatMile(meters: number): string {
   return `mile ${(meters / METERS_PER_MILE).toFixed(1)}`;
 }
 
+/** Seconds from typed hours and minutes, or null if both are blank or zero. */
+export function toSeconds(hours: string, minutes: string): number | null {
+  return (Number(hours) * 60 + Number(minutes)) * 60 || null;
+}
+
 export function formatDuration(seconds?: number | null): string {
   if (!seconds) return '—';
   const minutes = Math.round(seconds / 60);

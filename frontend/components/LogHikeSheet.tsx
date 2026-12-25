@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
+import { useFocusBorder } from '../hooks/useFocusBorder';
 import { useOneAtATime } from '../hooks/useOneAtATime';
 import { usePartRoute } from '../hooks/usePartRoute';
 import { daysAgo, monthGrid } from '../lib/date';
-import { formatMiles } from '../lib/format';
+import { formatMiles, toSeconds } from '../lib/format';
 import { hasParts, Part, TrailSummary, withArticle } from '../lib/sections';
 import { PartPicker } from './PartPicker';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
@@ -21,7 +22,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** "I hiked this": say which part if the trail is a long one, pick a day, then go straight to ranking the hike. */
+/** "I hiked this": say which part if the trail is a long one, pick a day and maybe a time, then go straight to ranking the hike. */
 export function LogHikeSheet({ trail, onClose }: Props) {
   // Mounted per trail, so every opening starts from the first step
   return trail && <LogHike key={trail.id} trail={trail} onClose={onClose} />;
@@ -36,6 +37,8 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
   const [part, setPart] = useState<Part>(trail);
   const [day, setDay] = useState(daysAgo(0));
   const [showCalendar, setShowCalendar] = useState(false);
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const save = () =>
@@ -43,7 +46,10 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
       setError(null);
       try {
         const routeId = await getPartRoute(trail.id, part);
-        await api('/activities/manual', { method: 'POST', body: { route_id: routeId, hiked_on: day } });
+        await api('/activities/manual', {
+          method: 'POST',
+          body: { route_id: routeId, hiked_on: day, moving_time: toSeconds(hours, minutes) },
+        });
         onClose();
         router.push(`/ranking?fixed_id=${routeId}&logged=1`);
       } catch (e: any) {
@@ -98,9 +104,43 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
         ))}
       </View>
       {showCalendar && <Calendar value={day} onChange={setDay} />}
+      <Text style={styles.timeLabel}>Time hiking (optional)</Text>
+      <View style={styles.time}>
+        <TimeField unit="hr" label="Hours hiking" value={hours} onChange={setHours} />
+        <TimeField unit="min" label="Minutes hiking" value={minutes} onChange={setMinutes} />
+      </View>
       {error && <Text style={sheetStyles.error}>{error}</Text>}
       <SheetButton label="Log and rank" onPress={save} disabled={isBusy} />
     </Sheet>
+  );
+}
+
+interface TimeFieldProps {
+  unit: string;
+  label: string;
+  value: string;
+  onChange: (digits: string) => void;
+}
+
+function TimeField({ unit, label, value, onChange }: TimeFieldProps) {
+  const { focusStyle, focusProps } = useFocusBorder();
+  return (
+    <View style={[styles.timeField, focusStyle]}>
+      <TextInput
+        style={[styles.timeInput, { outlineStyle: 'none' } as any]}
+        value={value}
+        onChangeText={(text) => onChange(text.replace(/\D/g, ''))}
+        {...focusProps}
+        placeholder="0"
+        placeholderTextColor={Colors.textSecondary}
+        keyboardType="number-pad"
+        maxLength={3}
+        selectTextOnFocus
+        selectionColor={Colors.primary}
+        accessibilityLabel={label}
+      />
+      <Text style={styles.timeUnit} aria-hidden>{unit}</Text>
+    </View>
   );
 }
 
@@ -182,6 +222,11 @@ const styles = StyleSheet.create({
   choiceSelected: { borderColor: Colors.primary },
   choiceText: { fontSize: 14, color: Colors.textSecondary },
   choiceTextSelected: { color: Colors.text, fontWeight: '700' },
+  timeLabel: { fontSize: 14, color: Colors.textSecondary, marginBottom: 8 },
+  time: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  timeField: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: Radius.control, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
+  timeInput: { flex: 1, minWidth: 0, minHeight: 46, color: Colors.text, fontSize: 16 },
+  timeUnit: { color: Colors.textSecondary, fontSize: 14 },
   // Wider than the rest of the sheet, so seven days stay wide enough to tap
   calendar: { marginBottom: 16, marginHorizontal: -8 },
   monthRow: { flexDirection: 'row', alignItems: 'center' },
