@@ -85,22 +85,25 @@ def _samples(line: TrailLine, segments, flat, step: float):
     return points, position, line.steps[segment] / np.repeat(counts, counts)
 
 
-def _near(points, segments_from, segments_to, buffer_m: float):
+def _tree(segments_from, segments_to) -> shapely.STRtree:
+    lines = np.stack([segments_from, segments_to], axis=1)
+    return shapely.STRtree(shapely.linestrings(lines))
+
+
+def _near(points, segments: shapely.STRtree, buffer_m: float):
     """Which points are within the buffer of any of the segments."""
-    tree = shapely.STRtree(
-        shapely.linestrings(np.stack([segments_from, segments_to], axis=1))
-    )
     near = np.zeros(len(points), dtype=bool)
-    near[tree.query(shapely.points(points), "dwithin", buffer_m)[0]] = True
+    near[segments.query(points, "dwithin", buffer_m)[0]] = True
     return near
 
 
-def _segments_near(hike_flat, trail: TrailLine, trail_flat, buffer_m: float):
-    """The trail's segments that could be near the hike. No others matter."""
-    low, high = hike_flat.min(axis=0) - buffer_m, hike_flat.max(axis=0) + buffer_m
+def _segments_near(low, high, trail: TrailLine, trail_flat, buffer_m: float):
+    """The trail's segments that are near the box around a hike."""
     a, b = trail_flat[:-1], trail_flat[1:]
     return np.flatnonzero(
-        ((np.maximum(a, b) >= low) & (np.minimum(a, b) <= high)).all(axis=1)
+        (
+            (np.maximum(a, b) >= low - buffer_m) & (np.minimum(a, b) <= high + buffer_m)
+        ).all(axis=1)
         & (trail.steps > 0)
     )
 
@@ -109,7 +112,7 @@ def near_line(points, line: TrailLine, buffer_m: float):
     """Which (lon, lat) points are within the buffer of the line."""
     local = _Local(line)
     flat = local(line.points)
-    return _near(local(points), flat[:-1], flat[1:], buffer_m)
+    return _near(shapely.points(local(points)), _tree(flat[:-1], flat[1:]), buffer_m)
 
 
 def measure_on_trail(
@@ -119,58 +122,80 @@ def measure_on_trail(
     Metres and moving seconds of a recording that were on a trail, both ways if it
     was walked both ways. No seconds if the recording has no times.
     """
-    hike, trail = hike_line(activity), TrailLine.of(route.geometry)
+    line, trail = hike_line(activity), TrailLine.of(route.geometry)
     buffer_m = settings.MATCH_BUFFER_METERS
-    local = _Local(hike)
-    hike_flat, trail_flat = local(hike.points), local(trail.points)
-    nearby = _segments_near(hike_flat, trail, trail_flat, buffer_m)
-    if not len(nearby) or hike.length == 0:
+    if line.length == 0:
         return 0.0, None
-    step = max(SAMPLE_STEP_M, hike.length / MAX_SAMPLES)
-    points, position, weight = _samples(
-        hike, np.flatnonzero(hike.steps > 0), hike_flat, step
-    )
-    on = _near(points, trail_flat[nearby], trail_flat[nearby + 1], buffer_m)
+    hike = _Hike(line)
+    trail_flat = hike.local(trail.points)
+    nearby = hike.near(trail, trail_flat, buffer_m)
+    if not len(nearby):
+        return 0.0, None
+    position, weight = hike.position, hike.weight
+    on = _near(hike.points, _tree(trail_flat[nearby], trail_flat[nearby + 1]), buffer_m)
     metres = round(float(weight[on].sum()), 1)
     if not activity.track_times:
         return metres, None
 
     def time_at(at):
-        return np.interp(at, hike.vertices_at, activity.track_times)
+        return np.interp(at, line.vertices_at, activity.track_times)
 
     position, half = position[on], weight[on] / 2
     seconds = (time_at(position + half) - time_at(position - half)).sum()
     return metres, round(float(seconds)) or None
 
 
+class _Hike:
+    """A hike's line, ready to compare with one trail after another."""
+
+    def __init__(self, line: TrailLine):
+        self.line = line
+        self.local = _Local(line)
+        self.step = max(SAMPLE_STEP_M, line.length / MAX_SAMPLES)
+        flat = self.local(line.points)
+        self.low, self.high = flat.min(axis=0), flat.max(axis=0)
+        moving = np.flatnonzero(line.steps > 0)
+        points, self.position, self.weight = _samples(line, moving, flat, self.step)
+        self.points = shapely.points(points)
+        self.tree = _tree(flat[moving], flat[moving + 1])
+
+    def near(self, trail: TrailLine, trail_flat, buffer_m: float):
+        """The trail's segments that are near the hike. No others matter."""
+        segments = _segments_near(self.low, self.high, trail, trail_flat, buffer_m)
+        lines = np.stack([trail_flat[segments], trail_flat[segments + 1]], axis=1)
+        found = self.tree.query(shapely.linestrings(lines), "dwithin", buffer_m)[0]
+        return segments[np.unique(found)]
+
+
 def fit_hike(
-    hike: TrailLine, trail: TrailLine, buffer_m: float = settings.MATCH_BUFFER_METERS
+    line: TrailLine, trail: TrailLine, buffer_m: float = settings.MATCH_BUFFER_METERS
 ) -> Optional[Fit]:
     """Compare both ways: hike along trail, and trail along hike. None if they never meet."""
-    if hike.length == 0 or trail.length == 0:
-        return None
-    local = _Local(hike)
-    hike_flat, trail_flat = local(hike.points), local(trail.points)
+    return _fit(_Hike(line), trail, buffer_m) if line.length > 0 else None
 
-    a, b = trail_flat[:-1], trail_flat[1:]
-    nearby = _segments_near(hike_flat, trail, trail_flat, buffer_m)
+
+def _fit(
+    hike: _Hike, trail: TrailLine, buffer_m: float = settings.MATCH_BUFFER_METERS
+) -> Optional[Fit]:
+    if trail.length == 0:
+        return None
+    trail_flat = hike.local(trail.points)
+    nearby = hike.near(trail, trail_flat, buffer_m)
     if not len(nearby):
         return None
 
-    step = max(SAMPLE_STEP_M, hike.length / MAX_SAMPLES)
-    moving = np.flatnonzero(hike.steps > 0)
-    points, _, weight = _samples(hike, moving, hike_flat, step)
-    on = _near(points, a[nearby], b[nearby], buffer_m)
-    on_trail = float(weight[on].sum() / weight.sum())
+    line, step = hike.line, hike.step
+    on = _near(hike.points, _tree(trail_flat[nearby], trail_flat[nearby + 1]), buffer_m)
+    on_trail = float(hike.weight[on].sum() / hike.weight.sum())
 
     points, position, weight = _samples(trail, nearby, trail_flat, step)
-    hiked = _near(points, hike_flat[:-1][moving], hike_flat[1:][moving], buffer_m)
+    hiked = _near(shapely.points(points), hike.tree, buffer_m)
     if not hiked.any():
         return None
     position, weight = position[hiked], weight[hiked]
 
     # The hike may also touch the trail elsewhere, so keep its main continuous part.
-    longest_break = max(MAX_BREAK_M, MAX_BREAK_SHARE * hike.length)
+    longest_break = max(MAX_BREAK_M, MAX_BREAK_SHARE * line.length)
     breaks = np.flatnonzero(np.diff(position) > longest_break) + 1
     parts = [
         (float(w.sum()), max(float(p[0] - w[0] / 2), 0.0), float(p[-1] + w[-1] / 2))
@@ -248,9 +273,12 @@ def find_match(
     leaves. At most one of the two is set.
     """
     matches, partial, mixed = [], [], []
+    if hike.length == 0:
+        return None, None
+    prepared = _Hike(hike)
     for trail in _nearby_trails(hike, session):
         line = TrailLine.of(trail.geometry)
-        fit = fit_hike(hike, line)
+        fit = _fit(prepared, line)
         if not fit or not fit.is_hiked:
             continue
         if not fit.is_solid:
@@ -292,10 +320,13 @@ def trails_on_hike(
     if activity.raw_polyline is None:
         return []
     hike = hike_line(activity)
+    if hike.length == 0:
+        return []
+    prepared = _Hike(hike)
     found = []
     for trail in _nearby_trails(hike, session):
         line = TrailLine.of(trail.geometry)
-        fit = fit_hike(hike, line)
+        fit = _fit(prepared, line)
         # Short stretches are where the hike only crossed or shared a trail
         if not fit or not fit.is_hiked or fit.wraps or fit.covered_m < MIN_SECTION_M:
             continue
