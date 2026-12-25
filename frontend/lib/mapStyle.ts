@@ -85,6 +85,7 @@ const trail = { source: TRAIL_SOURCE } as const;
 export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] = [
   { id: 'trail-line', type: 'line', ...trail, filter: hasRole('trail'), layout: round, paint: { 'line-color': Colors.textSecondary, 'line-width': 2.5 } },
   { id: 'trail-part', type: 'line', ...trail, filter: hasRole('part'), layout: round, paint: { 'line-color': Colors.primary, 'line-width': 6 } },
+  { id: 'trail-route', type: 'line', ...trail, filter: hasRole('route'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } },
   {
     id: 'trail-places',
     type: 'circle',
@@ -99,6 +100,7 @@ export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] 
     },
   },
   { id: 'trail-start', type: 'circle', ...trail, filter: hasRole('start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': Colors.primary, 'circle-stroke-width': 4 } },
+  { id: 'trail-route-start', type: 'circle', ...trail, filter: hasRole('route-start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 4 } },
   { id: 'trail-end', type: 'circle', ...trail, filter: hasRole('end'), paint: { 'circle-color': Colors.primary, 'circle-radius': 8, 'circle-stroke-color': Colors.text, 'circle-stroke-width': 2.5 } },
 ];
 

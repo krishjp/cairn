@@ -93,3 +93,13 @@ test('a paused recording is drawn with a gap where it jumped', () => {
   assert.deepEqual(trail.geometry, { type: 'MultiLineString', coordinates: [[at(0), at(1000)], [at(5000), at(6000)]] });
   assert.deepEqual(part.geometry.coordinates.map((piece) => piece.length), [2, 2]);
 });
+
+test('routes shown together colour only each way there, and all fit on screen', () => {
+  const detour = [[...at(0, 500), 0], [...at(1000), 1000], [...at(3000), 3000]];
+  const routes = [{ line, own: 1000, color: 'a' }, { line: detour, own: 1000, color: 'b' }];
+  const { features } = trailFeatures({ line, places: [], start: 0, end: 3000, routes });
+  const ways = features.filter((f) => f.properties.role === 'route');
+  assert.deepEqual(ways.map((f) => f.properties.color), ['a', 'b']);
+  assert.equal(features.filter((f) => f.properties.role === 'part').length, 0);
+  close(boundsOf(line, 0, 3000, routes)[3] * DEGREE, 500);
+});

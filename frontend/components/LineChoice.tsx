@@ -1,7 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors } from '../constants/Colors';
+import { Colors, ROUTE_COLORS } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { formatMiles } from '../lib/format';
 import type { LinePoint } from '../lib/trailMap';
@@ -12,6 +12,8 @@ export interface LineOption {
   detail: string;
   length_m: number;
   line: LinePoint[];
+  /** Metres of the line that only this option has: the way there. */
+  way_m?: number;
 }
 
 interface Props {
@@ -25,12 +27,20 @@ interface Props {
   disabled: boolean;
 }
 
+const colorOf = (i: number) => ROUTE_COLORS[i % ROUTE_COLORS.length];
+
 /** Lines a trail could have, to pick one, with a map of the chosen one. */
 export function LineChoice({ label, options, chosen, picked, onChoose, disabled }: Props) {
+  // Each picked way, in the colour of its tick
+  const routes = picked?.flatMap((i) => {
+    const { line, way_m } = options[i];
+    return way_m === undefined ? [] : [{ line, own: way_m, color: colorOf(i) }];
+  });
+
   return (
     <>
       {/* The map only finds its area once */}
-      <LineMap key={chosen} line={options[chosen].line} />
+      <LineMap key={routes?.length ? [...picked!].sort().join() : chosen} line={options[chosen].line} routes={routes?.length ? routes : undefined} />
       <Text style={styles.label}>{label}</Text>
       <View accessibilityRole={picked ? undefined : 'radiogroup'} accessibilityLabel={label} style={styles.options}>
         {options.map((option, i) => {
@@ -38,14 +48,14 @@ export function LineChoice({ label, options, chosen, picked, onChoose, disabled 
           return (
             <TouchableOpacity
               key={i}
-              style={[styles.option, isChosen && styles.optionChosen]}
+              style={[styles.option, isChosen && styles.optionChosen, isChosen && picked && option.way_m !== undefined && { borderColor: colorOf(i) }]}
               onPress={() => onChoose(i)}
               disabled={disabled}
               accessibilityRole={picked ? 'checkbox' : 'radio'}
               accessibilityState={{ checked: isChosen }}
               aria-checked={isChosen}
             >
-              {picked && <Ionicons name={isChosen ? 'checkbox' : 'square-outline'} size={20} color={isChosen ? Colors.primary : Colors.textSecondary} />}
+              {picked && <Ionicons name={isChosen ? 'checkbox' : 'square-outline'} size={20} color={!isChosen ? Colors.textSecondary : option.way_m === undefined ? Colors.primary : colorOf(i)} />}
               <View style={styles.optionText}>
                 <Text style={styles.optionTitle}>{option.title}</Text>
                 <Text style={styles.optionDetail}>{option.detail}</Text>

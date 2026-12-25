@@ -8,7 +8,7 @@ import { ZoomButtons } from './ZoomButtons';
 
 /** The map in browsers. TrailMap.tsx is the one for phones. */
 export default function TrailMap(props: TrailMapProps) {
-  const { line, places, start, end } = props;
+  const { line, places, start, end, routes } = props;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   // The map outlives renders, so its handlers read the latest props from here
@@ -27,7 +27,7 @@ export default function TrailMap(props: TrailMapProps) {
           sources: { ...mapStyle.sources, [TRAIL_SOURCE]: trail, [NAMES_SOURCE]: trail },
           layers: [...mapStyle.layers, ...trailLayers, nameLayer],
         } as maplibregl.StyleSpecification,
-        bounds: boundsOf(line, latest.current.start, latest.current.end),
+        bounds: boundsOf(line, latest.current.start, latest.current.end, latest.current.routes),
         fitBoundsOptions: { padding: MAP_PADDING },
         // PartMap shows the credit in full
         attributionControl: false,
@@ -65,10 +65,10 @@ export default function TrailMap(props: TrailMapProps) {
   }, [line]);
 
   useEffect(() => {
-    const update = () => map.current?.getSource<maplibregl.GeoJSONSource>(TRAIL_SOURCE)?.setData(trailFeatures({ line, places, start, end }));
+    const update = () => map.current?.getSource<maplibregl.GeoJSONSource>(TRAIL_SOURCE)?.setData(trailFeatures({ line, places, start, end, routes }));
     if (map.current?.getSource(TRAIL_SOURCE)) update();
     else map.current?.once('styledata', update);
-  }, [line, places, start, end]);
+  }, [line, places, start, end, routes]);
 
   return (
     <View style={styles.fill}>
