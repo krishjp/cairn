@@ -4,7 +4,9 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Iterable, Literal, Optional
 
 from pydantic import BaseModel, HttpUrl, StringConstraints, model_validator
-from sqlmodel import Session, or_, select
+from sqlalchemy import DateTime, cast, literal
+from sqlalchemy import Date as SqlDate
+from sqlmodel import Session, func, or_, select
 
 from app.models.models import CanonicalRoute, TrailNotice
 
@@ -51,19 +53,26 @@ def _now() -> datetime:
     return datetime.utcnow()
 
 
+def _day_at_trail(hours_back: int = 0):
+    """
+    The day it is where a trail starts, by the sun, for a query that has the trail. That
+    is within about two hours of the clocks there, and needs no map of time zones.
+    """
+    longitude = func.ST_X(func.ST_StartPoint(CanonicalRoute.geometry))
+    now = literal(_now() - timedelta(hours=hours_back), DateTime)
+    # 15 degrees are an hour
+    return cast(now + func.make_interval(0, 0, 0, 0, 0, 0, longitude * 240), SqlDate)
+
+
 def _in_force():
     """
-    Dates are days where the trail is, so a last day counts until it is over in every
-    time zone. A closure must not go away the evening before it ends.
+    For a query that has the notice's trail. A last day gets an hour more, for places
+    where the clocks are behind the sun: a closure must not go away before it ends.
     """
-    now = _now()
     return (
         TrailNotice.ended_at.is_(None),
-        or_(TrailNotice.start_on.is_(None), TrailNotice.start_on <= now.date()),
-        or_(
-            TrailNotice.end_on.is_(None),
-            TrailNotice.end_on >= (now - timedelta(hours=12)).date(),
-        ),
+        or_(TrailNotice.start_on.is_(None), TrailNotice.start_on <= _day_at_trail()),
+        or_(TrailNotice.end_on.is_(None), TrailNotice.end_on >= _day_at_trail(1)),
     )
 
 
@@ -78,9 +87,9 @@ def notices_for(route: CanonicalRoute, session: Session) -> list[dict]:
     """
     order = ["closure", "permit", "caution"]
     notices = session.exec(
-        select(TrailNotice).where(
-            TrailNotice.route_id.in_([route.id, route.parent_id]), *_in_force()
-        )
+        select(TrailNotice)
+        .join(CanonicalRoute, CanonicalRoute.id == TrailNotice.route_id)
+        .where(TrailNotice.route_id.in_([route.id, route.parent_id]), *_in_force())
     ).all()
     notices = sorted(notices, key=lambda n: (order.index(n.kind), n.id))
     return [notice_fields(n) for n in notices]
@@ -92,7 +101,9 @@ def closed_routes(routes: Iterable[CanonicalRoute], session: Session) -> set[int
     ids = {id for r in routes for id in (r.id, r.parent_id) if id}
     closed = set(
         session.exec(
-            select(TrailNotice.route_id).where(
+            select(TrailNotice.route_id)
+            .join(CanonicalRoute, CanonicalRoute.id == TrailNotice.route_id)
+            .where(
                 TrailNotice.route_id.in_(ids),
                 TrailNotice.kind == "closure",
                 *_in_force(),

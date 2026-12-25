@@ -42,8 +42,8 @@ def trail(session):
     return add_trail(session, "Notice Test Trail")
 
 
-def add_trail(session, name, **fields):
-    line = from_shape(LineString([(6, 50), (6, 50.05)]), srid=4326)
+def add_trail(session, name, lon=6, **fields):
+    line = from_shape(LineString([(lon, 50), (lon, 50.05)]), srid=4326)
     route = CanonicalRoute(name=name, geometry=line, length_m=5560, **fields)
     session.add(route)
     session.flush()
@@ -95,12 +95,26 @@ def test_only_notices_in_force_are_shown(client, trail, start, end, is_shown):
     assert len(client.get(f"{API}/admin/notices").json()) == 1  # Admins see it anyway
 
 
-def test_a_closure_lasts_until_its_last_day_is_over_at_the_trail(client, trail, now):
-    add(client, trail, end_on="2026-07-04")
-    now(datetime(2026, 7, 5, 6))  # 11 pm on the 4th in California
-    assert shown(client, trail)
-    now(datetime(2026, 7, 5, 12))
-    assert not shown(client, trail)
+def test_the_first_and_last_day_are_those_where_the_trail_is(client, session, now):
+    session.add(User(display_name="Ana", username="ana", is_admin=True))
+    california = add_trail(session, "Notice Test West", lon=-119.5)
+    japan = add_trail(session, "Notice Test East", lon=139.7)
+    for route in (california, japan):
+        add(client, route, start_on="2026-07-04", end_on="2026-07-04")
+
+    def closed_at(*moment):
+        now(datetime(2026, 7, *moment))
+        for route in (california, japan):
+            assert bool(shown(client, route)) == found(client)[route.name]
+        return [name for name, is_closed in found(client).items() if is_closed]
+
+    assert closed_at(3, 14) == []  # 11 pm on the 3rd in Japan
+    assert closed_at(3, 16) == ["Notice Test East"]
+    assert closed_at(4, 5) == ["Notice Test East"]  # 10 pm on the 3rd in California
+    # 9 am on the 4th in California, and 1 am on the 5th in Japan
+    assert closed_at(4, 16, 30) == ["Notice Test West"]
+    assert closed_at(5, 6) == ["Notice Test West"]  # 11 pm on the 4th
+    assert closed_at(5, 10) == []
 
 
 def test_a_section_has_the_notices_of_its_trail(client, session, trail):
