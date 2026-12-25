@@ -6,3 +6,4 @@ venv
 .env*
 tests
 pytest.ini
+map_data

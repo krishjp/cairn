@@ -14,3 +14,4 @@ __pycache__
 backend/venv/
 .pytest_cache
 .ruff_cache
+backend/map_data/

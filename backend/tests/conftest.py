@@ -34,6 +34,13 @@ def session_fixture():
     connection.close()
 
 
+@pytest.fixture(autouse=True)
+def no_map_files(monkeypatch, tmp_path):
+    """Or imports in tests would read the maps that you downloaded."""
+    monkeypatch.setattr(osm_files, "MAPS", tmp_path / "maps")
+
+
+from app.services import osm_files
 from app.api.deps import get_current_user, get_current_admin_user, get_optional_user
 from app.models.models import SOURCE_MANUAL, Activity, User
 

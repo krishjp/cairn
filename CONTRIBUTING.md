@@ -84,7 +84,9 @@ fix: keep the welcome screen from staying blank on slow launches
 ```
 
 ### Before You Commit
-- Keep each commit to one purpose. Put an unrelated fix in its own commit.
+- Prefer a few larger commits over many small ones. One commit can hold several features and fixes: name the main one in the title, and give the others a bullet each.
+- Fix something that isn't pushed yet in the commit that added it, not in a new one.
+- Use a separate commit for what may have to be undone by itself, such as a security fix or a risky migration.
 - Run the tests, and include any tests and documentation that belong with the change.
 - Check `git diff --staged` for secrets, real GPS data and leftover debugging code.
 - Work on a branch with a short descriptive name, such as `strava-optional-and-recorder`, rather than on `main`.
