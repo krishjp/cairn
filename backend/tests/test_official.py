@@ -3,6 +3,7 @@
 import pytest
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString
+from sqlalchemy import text
 from sqlmodel import select
 
 from app.api.deps import get_current_admin_user
@@ -163,6 +164,25 @@ def test_a_missing_trail_in_pieces_that_we_have_now_is_asked_about_once(client, 
     route = load(*pieces, ways=ours)
     (item,) = waiting(client)["items"]
     assert item["ours"]["name"] == route.name
+
+
+@pytest.mark.parametrize("is_known", [True, False])
+def test_an_answer_given_during_an_import_stays(
+    client, session, load, monkeypatch, is_known
+):
+    load(feature("Lake Trail", LAKE))
+
+    def answered_meanwhile(line, session):
+        # As from another connection, so the session doesn't know
+        session.connection().execute(
+            text("UPDATE official_trails SET status = 'skipped'")
+        )
+        return is_known
+
+    monkeypatch.setattr(official, "_is_known", answered_meanwhile)
+    load(feature("Lake Trail", LAKE))
+    query = select(OfficialTrail).execution_options(populate_existing=True)
+    assert session.exec(query).one().status == "skipped"
 
 
 def test_leave_out_a_missing_trail(client, load):

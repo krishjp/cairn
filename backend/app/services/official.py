@@ -256,28 +256,22 @@ def compare_official(
     whole_area = area.buffer(EDGE_DEGREES)
     trails = [t for t in join_official(features) if t["line"].intersects(area)]
     trails.sort(key=lambda t: -t["line"].length)
-    rows = session.exec(select(OfficialTrail).order_by(OfficialTrail.id)).all()
+    found = [_compare(trail, ours, whole_area, session) for trail in trails]
+
+    # That takes a while, and an admin can answer meanwhile. So the questions are only
+    # read now, and locked until they are saved.
+    rows = session.exec(
+        select(OfficialTrail)
+        .order_by(OfficialTrail.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
     done = {row.route_id for row in rows if row.status != "pending"}
     saved, stale = _saved_rows(trails, rows)
     asked = set()
-    for i, trail in enumerate(trails):
-        name, line = same_name(trail["name"]), trail["line"]
-        same = {
-            id: our_line
-            for id, (our_name, our_line) in ours.items()
-            if same_name(our_name) == name and _is_near(our_line, line)
-        }
-        if same:
-            route_id = max(same, key=lambda id: same[id].length)
-            if route_id in done:  # Answered, or another part of it is asked about
-                continue
-            # Past the edge of the import, either could be incomplete
-            is_wanted = whole_area.contains(
-                shapely.union(same[route_id], line)
-            ) and all(misses_part(our_line, line) for our_line in same.values())
-        else:
-            route_id = None
-            is_wanted = not _is_known(line, session)
+    for i, (trail, (route_id, is_wanted)) in enumerate(zip(trails, found)):
+        if route_id and route_id in done:  # Answered, or asked about another part of it
+            continue
         row = next((r for r in rows if route_id and r.route_id == route_id), None)
         if row:  # A trail has one row at most
             stale.add(row.id)
@@ -289,8 +283,9 @@ def compare_official(
             if not row or row.id in asked:
                 row = OfficialTrail()
             row.route_id, row.name = route_id, trail["name"]
-            row.source, row.length_m = trail["source"], TrailLine.of(line).length
-            row.line = [list(point) for point in line.coords]
+            row.source = trail["source"]
+            row.length_m = TrailLine.of(trail["line"]).length
+            row.line = [list(point) for point in trail["line"].coords]
             session.add(row)
             session.flush()
             asked.add(row.id)
@@ -300,6 +295,28 @@ def compare_official(
         if row.id in stale - asked and row.status == "pending":
             session.delete(row)
     session.commit()
+
+
+def _compare(
+    trail: Dict[str, Any],
+    ours: Dict[int, tuple[str, LineString]],
+    whole_area: shapely.Polygon,
+    session: Session,
+) -> tuple[Optional[int], bool]:
+    """The trail of ours that an official one is, if any, and whether to ask about it."""
+    name, line = same_name(trail["name"]), trail["line"]
+    same = {
+        id: our_line
+        for id, (our_name, our_line) in ours.items()
+        if same_name(our_name) == name and _is_near(our_line, line)
+    }
+    if not same:
+        return None, not _is_known(line, session)
+    route_id = max(same, key=lambda id: same[id].length)
+    # Past the edge of the import, either could be incomplete
+    is_whole = whole_area.contains(shapely.union(same[route_id], line))
+    is_wanted = is_whole and all(misses_part(ours, line) for ours in same.values())
+    return route_id, is_wanted
 
 
 def _saved_rows(
