@@ -117,3 +117,8 @@ def same_name(name: str) -> str:
     words = re.sub(r"['’.]", "", name.casefold())
     words = re.sub(r"\W+", " ", words).strip()
     return re.sub(r"^the | (trail|path|route)$", "", words)
+
+
+def have_same_name(a: str, b: str) -> bool:
+    """Also when only one of them has a space, as in "Flat Top" and "Flattop"."""
+    return same_name(a).replace(" ", "") == same_name(b).replace(" ", "")

@@ -54,6 +54,15 @@ def test_a_route_and_its_paths_with_nearly_the_same_name_are_one_trail(load):
         assert (trail.osm_id, trail.name, trail.aliases) == (77, "Rim", "Rim Trail")
 
 
+def test_a_space_in_a_name_does_not_make_another_trail(load):
+    # Rocky Mountain's Flattop Mountain Trail is also a route called Flat Top Mountain
+    old = load(way(901, "Flattop Trail", RIM))[901].id
+    longer = relation(77, "Flat Top Trail", [*RIM, (6.0, 50.045)])
+    for _ in range(2):  # The same when imported again
+        (trail,) = load(longer, way(901, "Flattop Trail", RIM)).values()
+        assert (trail.osm_id, trail.id, trail.aliases) == (77, old, "Flattop Trail")
+
+
 def test_the_same_path_under_another_name_keeps_the_name_it_has(load):
     load(way(901, "Rim Trail", RIM))
     (trail,) = load(

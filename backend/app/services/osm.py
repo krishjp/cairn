@@ -43,7 +43,7 @@ from app.services.trail_rules import (
     CLOSED,
     MIN_CLOSED_M,
     closed_part,
-    same_name,
+    have_same_name,
     why_left_out,
 )
 from app.services.turning import turn_round
@@ -440,7 +440,7 @@ def _same_trail(
     ).all()
     found = []
     for route in routes:
-        is_same_name = same_name(route.name) == same_name(name)
+        is_same_name = have_same_name(route.name, name)
         share, reach_m = SAME_NAME_OVERLAP if is_same_name else OTHER_NAME_OVERLAP
         lines = [to_shape(route.geometry)]
         approach = session.get(TrailApproach, route.id)
@@ -496,7 +496,7 @@ def _left_as_it_is(
     ).first()
     if not route and line:
         route = _same_trail(element, line, run, session)
-        if route and same_name(route.name) != same_name(name):
+        if route and not have_same_name(route.name, name):
             route = None
     if not route:
         logger.info(f"Left out {name} ({element['id']}): it {why}.")
@@ -594,7 +594,7 @@ def import_trail(
         line = _from_trailhead(line, route, run.network, session)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
-        if same.id in run.done or same_name(same.name) != same_name(name):
+        if same.id in run.done or not have_same_name(same.name, name):
             run.other_names.setdefault(same.id, []).append(name)
             return None
         # Keeps its hikes and ratings, and is updated from this element from now on

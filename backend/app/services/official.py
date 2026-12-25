@@ -37,7 +37,7 @@ from app.services.approaches import (
 from app.services.ends import chosen_end, end_line
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_sections
-from app.services.trail_rules import is_vehicle_name, same_name
+from app.services.trail_rules import have_same_name, is_vehicle_name, same_name
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     SAME_PATH_M,
@@ -347,11 +347,11 @@ def _compare(
     roads: Iterable[LineString],
 ) -> tuple[Optional[int], bool]:
     """The trail of ours that an official one is, if any, and whether to ask about it."""
-    name, line = same_name(trail["name"]), trail["line"]
+    name, line = trail["name"], trail["line"]
     same = {
         id: our_line
         for id, (our_name, our_line) in ours.items()
-        if same_name(our_name) == name and _is_near(our_line, line)
+        if have_same_name(our_name, name) and _is_near(our_line, line)
     }
     # Along a road we left out, only if the agency says it's for hikers
     left_out = closed if trail["is_hike"] else [*closed, *roads]
