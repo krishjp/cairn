@@ -1,5 +1,7 @@
 """Routes that hikers name, from sending one in to an admin's answer."""
 
+from datetime import datetime, timedelta
+
 import pytest
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
@@ -9,6 +11,7 @@ from app.api.deps import get_current_admin_user, get_current_user
 from app.main import app
 from app.models.models import Activity, CanonicalRoute, RouteProposal, User
 from app.services import proposals
+from app.services.gpx import parse_gpx
 
 API = "/api/v1"
 # 3.3 km north, then 1.1 km east
@@ -205,3 +208,71 @@ def test_goes_with_the_account(client, session, me, record, send):
     body = {"confirm": "DELETE"}
     assert client.request("DELETE", f"{API}/users/me", json=body).status_code == 204
     assert session.exec(select(RouteProposal)).all() == []
+
+
+def with_drive_home():
+    """2.2 km north on foot in 40 minutes, then 6.6 km east by car in six."""
+    walk = [(6.0, 5.0 + i * 0.0005) for i in range(41)]
+    drive = [(6.0 + i * 0.001, 5.02) for i in range(1, 61)]
+    times = [i * 60 for i in range(41)] + [2400 + i * 6 for i in range(1, 61)]
+    return walk + drive, times
+
+
+def test_a_drive_home_is_left_off(client, session, record, send):
+    """Its end would be where they live, on a public map."""
+    points, times = with_drive_home()
+    hike = record(points, track_times=times, distance=8877, moving_time=2760)
+    assert send(hike).status_code == 200
+
+    (shown,) = waiting(client)["items"]
+    assert shown["length_m"] == pytest.approx(2211 - 400, abs=20)
+    assert answer(client, hike, "approve", name="Ridge").status_code == 200
+
+    session.expire_all()
+    route = session.get(CanonicalRoute, hike.canonical_route_id)
+    assert max(x for x, _ in to_shape(route.geometry).coords) == pytest.approx(6.0)
+    page = client.get(f"{API}/activities/{hike.id}").json()
+    assert page["distance"] == pytest.approx(1811, abs=60)
+    assert page["moving_time"] < 2400
+
+
+def test_the_longest_walk_between_drives(client, record, send):
+    """A walk to the car, a drive, and the hike."""
+    points, times = with_drive_home()
+    to_car = [(5.9, 5.0), (5.9, 5.0005)]
+    drive = [(5.9 + i * 0.001, 5.0) for i in range(1, 101)]
+    before = [0, 60] + [60 + i * 6 for i in range(1, 101)]
+    hike = record(
+        to_car + drive + points, track_times=before + [t + 700 for t in times]
+    )
+    assert send(hike).status_code == 200
+
+    (shown,) = waiting(client)["items"]
+    assert shown["length_m"] == pytest.approx(2211 - 400, abs=20)
+
+
+def test_times_added_later_can_show_a_drive(client, session, me, record, send):
+    """Two short walks with a drive between them, saved before times were kept."""
+    start = datetime(2026, 5, 1, 9)
+    walk = [((7.0, 5.0 + i * 0.0005), i * 60) for i in range(11)]
+    drive = [((7.0 + i * 0.001, 5.005), 600 + i * 6) for i in range(1, 61)]
+    back = [((7.06, 5.005 + i * 0.0005), 960 + i * 60) for i in range(1, 11)]
+    track = walk + drive + back
+    points = "".join(
+        f'<trkpt lat="{y}" lon="{x}">'
+        f"<time>{(start + timedelta(seconds=t)).isoformat()}Z</time></trkpt>"
+        for (x, y), t in track
+    )
+    file = f'<gpx version="1.1"><trk><trkseg>{points}</trkseg></trk></gpx>'
+    line = parse_gpx(file.encode()).line
+    hike = record(line.coords, start_date=start)
+    assert send(hike).status_code == 200
+    assert waiting(client)["total"] == 1
+
+    again = {"file": ("hike.gpx", file.encode())}
+    assert client.post(f"{API}/activities/gpx", files=again).json()["already_logged"]
+
+    session.expire_all()
+    assert hike.track_times
+    assert waiting(client)["total"] == 0  # Went back to its hiker, with the reason
+    assert "too short" in session.get(RouteProposal, hike.id).note

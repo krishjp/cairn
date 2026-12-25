@@ -18,6 +18,7 @@ from app.models.models import (
     SOURCE_MANUAL,
     Activity,
     CanonicalRoute,
+    RouteProposal,
     SectionSuggestion,
     User,
     activity_fields,
@@ -35,7 +36,7 @@ from app.services.matching import (
     describe_part,
     trails_on_hike,
 )
-from app.services.proposals import ProposalError, propose, withdraw
+from app.services.proposals import ProposalError, propose, recheck, withdraw
 from app.services.ranking_service import lock_user
 from app.services.recordings import (
     has_same_line,
@@ -177,6 +178,9 @@ def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
         return
     activity.track_times = track.times
     measure_again(activity, session)
+    proposal = session.get(RouteProposal, activity.id)
+    if proposal:  # The times can show a drive in it
+        recheck(activity, proposal)
     session.commit()
     session.refresh(activity)
 

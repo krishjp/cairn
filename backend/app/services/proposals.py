@@ -5,7 +5,8 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from geoalchemy2.shape import from_shape, to_shape
+import numpy as np
+from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 from sqlmodel import Session, delete, func, select
 
@@ -21,7 +22,7 @@ from app.models.models import (
     as_utc,
 )
 from app.services.geometry import simplify_geometry
-from app.services.matching import trails_on_hike
+from app.services.matching import hike_line, leave_out_drive, trails_on_hike
 from app.services.sections import MIN_SECTION_M
 from app.services.trail_line import TrailLine
 
@@ -45,14 +46,30 @@ class ProposalError(ValueError):
         self.status = status
 
 
+def _longest_walk(activity: Activity) -> tuple[np.ndarray, list[int]]:
+    """The points of a recording between its drives, and the gaps in them."""
+    line = hike_line(activity)
+    if not line.has_drive:
+        return line.vertices, line.gaps
+    # Only a gap or a drive gets anywhere without adding length
+    moved = (np.diff(line.vertices, axis=0) != 0).any(axis=1)
+    skipped = np.flatnonzero(moved & (np.diff(line.vertices_at) == 0)) + 1
+    edges = [0, *np.setdiff1d(skipped, line.gaps), len(line.vertices)]
+    start, end = max(
+        zip(edges, edges[1:]),
+        key=lambda walk: line.vertices_at[walk[1] - 1] - line.vertices_at[walk[0]],
+    )
+    return line.vertices[start:end], [i - start for i in line.gaps if start < i < end]
+
+
 def _line_of(activity: Activity) -> LineString:
     """The route a recording would become. Raises ProposalError if it can't be one."""
     if activity.source != SOURCE_GPX:
         # Strava's terms don't let others see what came from it
         raise ProposalError("Only a hike from a GPX file or a recording can be named.")
-    points = to_shape(activity.raw_polyline).coords
+    points, breaks = _longest_walk(activity)
     whole = TrailLine(points)
-    gaps = (points[i - 1 : i + 1] for i in activity.track_breaks or [])
+    gaps = (points[i - 1 : i + 1] for i in breaks)
     if any(TrailLine(gap).length > MAX_GAP_M for gap in gaps):
         raise ProposalError("This recording has gaps, so it can't become a route.")
     if whole.length - 2 * HIDDEN_ENDS_M < MIN_SECTION_M:
@@ -220,6 +237,7 @@ def approve(activity_id: uuid.UUID, name: str, admin: User, session: Session) ->
     route_id = route.id
     activity.canonical_route_id = route_id
     activity.match_confidence = 1.0  # It is the route
+    leave_out_drive(activity, route)
     proposal.status = "approved"
     # Other hikes that matched nothing get checked against the new route
     session.exec(delete(SectionSuggestion).where(SectionSuggestion.route_id.is_(None)))
