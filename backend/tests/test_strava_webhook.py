@@ -1,9 +1,8 @@
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from sqlmodel import Session, select
 from app.models.models import User, StravaAccount, Activity
 from fastapi.testclient import TestClient
-from app.main import app
 
 @pytest.fixture
 def mock_strava_user(session: Session):

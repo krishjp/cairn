@@ -1,5 +1,4 @@
 import argparse
-from typing import Optional
 from sqlmodel import Session, select
 from app.core.db import engine
 from app.models.models import User

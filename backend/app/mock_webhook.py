@@ -1,14 +1,12 @@
 import argparse
-import uuid
 import random
 from typing import Optional
 from datetime import datetime
 from sqlmodel import Session, select
 from app.core.db import engine
-from app.models.models import User, StravaAccount, Activity, CanonicalRoute
+from app.models.models import User, Activity, CanonicalRoute
 from app.services.matching import describe_suggestion, match_activity_to_route
-from geoalchemy2.shape import from_shape, to_shape
-from shapely.geometry import LineString
+from geoalchemy2.shape import to_shape
 from shapely.ops import substring
 
 def mock_strava_webhook(username: str, route_name: Optional[str] = None):
