@@ -31,6 +31,14 @@ from app.services.official import (
     shares,
     used_line,
 )
+from app.services.osm_files import (
+    PATH_KINDS,
+    ROAD_KINDS,
+    MapFileError,
+    find_map,
+    map_date,
+    read_map,
+)
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_points, move_sections
 from app.services.trail_lock import changing_trails
@@ -77,12 +85,9 @@ SAME_POINT_M = 500.0
 # A section's ends must be this close to a trail's new line to move onto it
 MAX_SECTION_MOVE_M = 250.0
 # Paths people hike on that need no more than a name to be a trail
-PATHS = 'way["highway"~"^(path|footway|track|steps|bridleway)$"]["name"]'
+PATHS = f'way["highway"~"^({"|".join(PATH_KINDS)})$"]["name"]'
 # Roads people can drive or be dropped off on
-ROADS = (
-    'way["highway"~"^(trunk|primary|secondary|tertiary|unclassified|residential|'
-    'living_street|service)$"]["access"!~"^(no|private)$"]'
-)
+ROADS = f'way["highway"~"^({"|".join(ROAD_KINDS)})$"]["access"!~"^(no|private)$"]'
 # How long to wait before asking a busy server again
 RETRY_WAITS_S = (5, 15)
 # Named paths are fetched this far past the area, so those at its edge are whole
@@ -139,6 +144,8 @@ class MapData:
     network: Optional[PathNetwork] = None
     official: Optional[List[Dict[str, Any]]] = None
     areas: Optional[List[Area]] = None
+    has_all_areas: bool = True
+    source: str = "OpenStreetMap's server"
     missing: List[str] = field(default_factory=list)
 
 
@@ -759,30 +766,97 @@ def import_trails(
     return count
 
 
-def fetch_map_data(bbox: str) -> MapData:
-    """Everything an import needs from the internet. Uses no database."""
+@dataclass
+class _Answers:
+    """What OpenStreetMap has for an area. None is for what couldn't be fetched."""
+
+    routes: Optional[List[Dict[str, Any]]]
+    paths: Optional[List[Dict[str, Any]]]
+    context: Optional[List[Dict[str, Any]]] = None
+    access: Optional[List[Dict[str, Any]]] = None
+    areas: Optional[List[Area]] = None
+    source: str = MapData.source
+    # Ids of routes, and names of parks, that a file doesn't have all of
+    cut_off: set[int] = field(default_factory=set)
+    cut_off_areas: List[str] = field(default_factory=list)
+
+
+def _from_file(bbox: str) -> Optional[_Answers]:
+    """From a downloaded file, if there is one with all of the area."""
+    map_file = find_map(bbox)
+    if not map_file:
+        return None
+    try:
+        found = read_map(map_file, bbox, EDGE_DEGREES)
+    except MapFileError as e:
+        logger.error(f"{e} Asking the server instead.")
+        return None
+    # The server has the whole of a park that goes on in the next state
+    areas = fetch_areas(bbox) if found.cut_off_areas else None
+    return _Answers(
+        routes=found.routes,
+        paths=found.paths,
+        context=found.context,
+        access=found.access,
+        areas=read_areas(found.areas) if areas is None else areas,
+        source=f"{map_file.name}, from {map_date(map_file) or 'an unknown date'}",
+        cut_off=found.cut_off,
+        cut_off_areas=found.cut_off_areas if areas is None else [],
+    )
+
+
+def _from_server(bbox: str) -> _Answers:
     routes = fetch_hiking_routes(bbox)
     paths = fetch_named_paths(bbox) if routes is not None else None
-    if routes is None or paths is None:
+    if not routes and not paths:
+        return _Answers(routes, paths)
+    return _Answers(
+        routes=routes,
+        paths=paths,
+        context=fetch_trail_context(bbox),
+        access=fetch_access(bbox),
+        areas=fetch_areas(bbox),
+    )
+
+
+def fetch_map_data(bbox: str) -> MapData:
+    """
+    Everything an import needs: from a file that app.get_map downloaded, or else from
+    the internet. Uses no database.
+    """
+    found = _from_file(bbox) or _from_server(bbox)
+    if found.routes is None or found.paths is None:
         # With only one of them, trails would be missing or in there twice
         raise OverpassError("OpenStreetMap didn't answer, so nothing was imported.")
-    data = MapData(bbox, with_named_trails(routes, paths, bbox))
+    elements = with_named_trails(found.routes, found.paths, bbox)
+    # Only now, so that the parts of a route we have don't become a trail of their own
+    logger.info(f"Trails come from {found.source}.")
+    data = MapData(bbox, [], found.context, source=found.source)
+    for element in elements:
+        if element["type"] == "relation" and element["id"] in found.cut_off:
+            name = element.get("tags", {}).get("name", f"route {element['id']}")
+            data.missing.append(f"{name}, which goes on past the end of the map file")
+        else:
+            data.elements.append(element)
     if not data.elements:
         return data
-    data.context = fetch_trail_context(bbox)
     if data.context is None:
         data.missing.append("the named places along the trails")
-    access = fetch_access(bbox)
-    if access is None:
+    if found.access is None:
         data.missing.append("where the trails can be reached")
     else:
-        data.network = PathNetwork(routes + paths, access, bbox)
+        network = found.routes + found.paths
+        data.network = PathNetwork(network, found.access, bbox)
     data.official = fetch_official_trails(bbox)
     if data.official is None:
         data.missing.append("the official trails to compare them with")
-    data.areas = fetch_areas(bbox)
+    data.areas = found.areas
     if data.areas is None:
         data.missing.append("which parks the trails are in")
+    if found.cut_off_areas:
+        data.has_all_areas = False
+        parks = ", ".join(sorted(set(found.cut_off_areas)))
+        data.missing.append(f"which trails are in {parks}, which the file has part of")
     for what in data.missing:
         logger.warning(f"Couldn't fetch {what}.")
     return data
@@ -798,7 +872,7 @@ def import_map_data(
         data.elements, data.context, session, data.network, official, run
     )
     if data.areas is not None:
-        set_areas(data.areas, data.bbox, session)
+        set_areas(data.areas, data.bbox, session, data.has_all_areas)
         session.commit()
     return count
 

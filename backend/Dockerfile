@@ -2,11 +2,12 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies for PostGIS and Shapely
+# Install system dependencies for PostGIS, Shapely and OpenStreetMap files
 RUN apt-get update && apt-get install -y \
     libpq-dev \
     gcc \
     libgeos-dev \
+    osmium-tool \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
