@@ -31,7 +31,7 @@ from app.services.matching import (
     match_activity_to_route,
 )
 from app.services.osm import import_trails, with_named_trails
-from app.services.sections import get_or_create_section, is_one_way
+from app.services.sections import get_or_create_section, line_facts
 from app.services.trail_line import TrailLine
 
 SAMPLE = json.loads(osm.SAMPLE_FILE.read_text())
@@ -807,6 +807,41 @@ def test_loops_are_not_one_way():
     square = [(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)]
     assert TrailLine(square).is_one_way
     assert not TrailLine([*square, (0, 0.001)]).is_one_way
-    line = from_shape(LineString(square), 4326)
-    assert is_one_way(CanonicalRoute(name="Ridge Trail", geometry=line))
-    assert not is_one_way(CanonicalRoute(name="Ridge Loop", geometry=line))
+
+
+def facts(name, points):
+    line = from_shape(LineString(points), 4326)
+    found = line_facts(CanonicalRoute(name=name, geometry=line))
+    return found["is_one_way"], found["loop_m"] and round(found["loop_m"], -2)
+
+
+def test_a_name_does_not_make_a_loop():
+    bend = [(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)]
+    assert facts("Ridge Trail", bend) == facts("Ridge Loop", bend) == (True, None)
+    # Mapped with a small gap, it is still a loop
+    assert facts("Ridge Trail", [*bend, (0, 0.001)]) == (False, None)
+
+
+def test_a_path_to_a_loop():
+    """Its loop is walked once and the path to it twice, whichever end it is mapped from."""
+    path = [(0, 0), (0, 0.01)]
+    loop = [(0, 0.01), (0.01, 0.01), (0.01, 0.02), (0, 0.02), (0, 0.01)]
+    whole = [*path, *loop[1:]]
+    for points in (whole, whole[::-1]):
+        assert facts("Summit Trail", points) == facts("Summit Loop", points)
+        assert facts("Summit Trail", points) == (True, 4400)
+    # A whole loop has no path to it, also if it starts a little way off
+    assert facts("Loop", loop) == (False, None)
+    assert facts("Falls Trail", [(0, 0.009), *loop]) == (False, None)
+
+
+def test_a_section_is_one_way_even_with_a_loop_in_it(session):
+    points = [(0, 0), (0, 0.02), (0.01, 0.02), (0.01, 0.03), (0, 0.03), (0, 0.02)]
+    trail = CanonicalRoute(
+        name="Summit Trail", geometry=from_shape(LineString(points), 4326)
+    )
+    session.add(trail)
+    session.flush()
+    assert line_facts(trail)["loop_m"]
+    section, _ = get_or_create_section(trail.id, 600, 6000, None, session)
+    assert line_facts(section) == {"is_one_way": True, "loop_m": None}

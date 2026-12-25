@@ -122,6 +122,25 @@ def test_a_section_uses_its_trails_heights(client, session, trail, usgs, monkeyp
     assert first.id not in command.trails_to_do(session)
 
 
+@pytest.mark.parametrize("is_mapped_from_the_loop", [False, True])
+def test_a_path_to_a_loop_counts_the_loop_once(
+    client, session, trail, monkeypatch, is_mapped_from_the_loop
+):
+    """Up 250 m to a loop that climbs another 100 m, then down the same path."""
+    fork, top, side = SOUTH + 0.025, SOUTH + 0.035, -100.01
+    points = [(-100.0, SOUTH), (-100.0, fork), (-100.0, top), (side, top)]
+    points += [(side, fork), (-100.0, fork)]
+    if is_mapped_from_the_loop:
+        points.reverse()
+    trail.geometry = from_shape(LineString(points), srid=4326)
+    session.flush()
+    session.refresh(trail)
+    run(session, monkeypatch, trail)
+    found = shown(client, trail)
+    assert found["up_m"] + found["down_m"] == pytest.approx(450, abs=15)
+    assert found["round_trip_up_m"] == pytest.approx(350, abs=15)
+
+
 def test_a_changed_line_is_worked_out_again(client, session, trail, usgs, monkeypatch):
     run(session, monkeypatch, trail)
     length = TrailLine.of(trail.geometry).length

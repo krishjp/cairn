@@ -1,6 +1,7 @@
 """Positions along a trail, in real metres."""
 
 from functools import cached_property
+from typing import Optional
 
 import numpy as np
 import pyproj
@@ -91,6 +92,19 @@ class TrailLine:
         """Whether it ends somewhere else than it starts, so its length is one way."""
         ends = [*self.points[0], *self.points[-1]]
         return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
+
+    @cached_property
+    def end_loop(self) -> Optional[tuple[float, float]]:
+        """
+        Where the loop at one of its ends starts and stops, on a line that is a path to
+        a loop: that end is a place the line passes elsewhere too. None without one.
+        """
+        loops = []
+        for end in (self.points[0], self.points[-1]):
+            passes = self.at[(self.points == end).all(axis=1)]
+            loops.append((float(passes[0]), float(passes[-1])))
+        start, stop = max(loops, key=lambda loop: loop[1] - loop[0])
+        return (start, stop) if self.is_one_way and stop > start else None
 
     def point_at(self, distance_m: float) -> tuple[float, float]:
         return (

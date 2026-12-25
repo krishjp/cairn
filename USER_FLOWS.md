@@ -53,8 +53,9 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B26 | Search for a closed trail, and compare it with another | Both say "Closed now" |
 | B27 | As an admin, add, edit and end a notice through the API | The trail's page follows. Outside its dates, or once ended, it doesn't show |
 | B28 | After running `app.add_elevation`, open a trail, one of its sections and a trail in Europe | The climb is beside the distance: there and back for a round trip, one way for the section. The trail in Europe shows none |
-| B29 | After running `app.add_areas`, search for a name that several trails have, open one, and compare it | Its park or forest is a line of its own in all three. A trail across a park's edge and a route named by a hiker show none |
-| B30 | Search for a park | Trails with that in their name, then the others in that park |
+| B29 | Search for a loop, a path that leads to a loop, and a trail called a loop whose line ends elsewhere | "3.0 mi", "9.5 mi round trip" with the loop counted once, and "1.2 mi round trip" |
+| B30 | After running `app.add_areas`, search for a name that several trails have, open one, and compare it | Its park or forest is a line of its own in all three. A trail across a park's edge and a route named by a hiker show none |
+| B31 | Search for a park | Trails with that in their name, then the others in that park |
 
 ## C. Ranking
 

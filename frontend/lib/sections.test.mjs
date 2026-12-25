@@ -83,6 +83,16 @@ test('one-way trails count the way back, unless people hike through', () => {
   assert.equal(trailDistance({ length_m: null, is_one_way: true }), null);
 });
 
+test('the loop at the end of a path is walked once', () => {
+  // Burroughs Mountain Loop: 2.2 miles to a loop of 5.0
+  const lollipop = { length_m: 7.27 * MILE, is_one_way: true, loop_m: 5.05 * MILE };
+  assert.equal(trailDistance(lollipop), '9.5 mi round trip');
+  assert.equal(trailClimb({ ...lollipop, elevation: { up_m: 600, down_m: 400, round_trip_up_m: 700 } }), '2,300 ft up');
+  // It leads back however long it is, but nobody walks 15 miles back for a loop at the end
+  assert.equal(trailDistance({ length_m: 15 * MILE, is_one_way: true, loop_m: 12 * MILE }), '18.0 mi round trip');
+  assert.equal(trailDistance({ length_m: 15 * MILE, is_one_way: true, loop_m: 0.2 * MILE }), '15.0 mi one way');
+});
+
 test('the climb is for the same hike as the distance', () => {
   const elevation = { up_m: 600, down_m: 40 };
   const trail = { length_m: 3 * MILE, is_one_way: true, elevation };

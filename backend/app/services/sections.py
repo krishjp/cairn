@@ -52,14 +52,15 @@ def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
     return start_m <= tolerance and end_m >= length_m - tolerance
 
 
-def is_one_way(route: CanonicalRoute) -> bool:
+def line_facts(route: CanonicalRoute) -> dict:
     """
-    Whether its length is only one way. Not said of a trail called a loop, which other
-    trails can close.
+    What its length needs to be read. `is_one_way` if it ends elsewhere than it starts,
+    and then `loop_m`, the length of the loop at its end, which nobody walks twice. Its
+    name doesn't matter: a "Loop" can be closed by other trails, or have a path to it.
     """
-    if "loop" in route.name.casefold().split():
-        return False
-    return TrailLine.of(route.geometry).is_one_way
+    line = TrailLine.of(route.geometry)
+    loop = line.end_loop if route.parent_id is None else None
+    return {"is_one_way": line.is_one_way, "loop_m": loop and loop[1] - loop[0]}
 
 
 def trail_length(route: CanonicalRoute) -> float:
@@ -188,7 +189,7 @@ def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -
         "start_m": section.start_m,
         "end_m": section.end_m,
         "length_m": section.length_m,
-        "is_one_way": is_one_way(section),
+        **line_facts(section),
         "rating": round(rating, 2) if show_scores and rating is not None else None,
         "rating_count": count,
     }

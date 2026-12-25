@@ -86,7 +86,7 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
   // As the trail's own page says it. A stretch nobody has made a section of yet ends elsewhere than it starts
   const distance = trailDistance(
     isWhole
-      ? { length_m: part.length_m, is_one_way: trail.is_one_way, parent: trail.parent }
+      ? { length_m: part.length_m, is_one_way: trail.is_one_way, loop_m: trail.loop_m, parent: trail.parent }
       : { length_m: part.length_m, is_one_way: part.is_one_way ?? true, parent: trail }
   );
 

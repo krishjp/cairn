@@ -41,7 +41,7 @@ from app.services.ranking_service import (
 from app.services.matching import describe_suggestion
 from app.services.notices import closed_routes, notices_for
 from app.services.proposals import proposal_fields
-from app.services.sections import is_one_way, trail_length
+from app.services.sections import line_facts, trail_length
 
 router = APIRouter()
 
@@ -287,7 +287,7 @@ def _card(route: CanonicalRoute, session: Session) -> dict:
     return {
         **route.model_dump(exclude=ROUTE_UNSENT),
         "length_m": trail_length(route),
-        "is_one_way": is_one_way(route),
+        **line_facts(route),
         "parent": {"id": parent.id, "name": parent.name} if parent else None,
     }
 
@@ -818,7 +818,7 @@ def get_route_detail(
     return {
         **route.model_dump(exclude=ROUTE_UNSENT),
         "length_m": trail_length(route),
-        "is_one_way": is_one_way(route),
+        **line_facts(route),
         "parent": {"id": parent.id, "name": parent.name} if parent else None,
         "section_count": section_count,
         "notices": notices_for(route, session),

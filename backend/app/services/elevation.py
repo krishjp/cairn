@@ -143,6 +143,7 @@ def elevation_of(
     """
     What a trail's page shows, or None without heights for its line as it is now. A
     section's comes from its trail's profile. Only reads what is stored.
+    `round_trip_up_m` is all the climbing on a path to a loop: there, around and back.
     """
     trail = parent or route
     stored = session.get(TrailElevation, trail.id)
@@ -151,14 +152,23 @@ def elevation_of(
     line = TrailLine.of(trail.geometry)
     if stored.line_key != line_key(line):
         return None
-    if not parent:
-        return stored.model_dump(include={"up_m", "down_m", "low_m", "high_m"})
 
-    positions = _positions(line.length)
-    ends = [route.start_m, route.end_m]
-    start, end = np.interp(ends, positions, stored.profile)
-    inside = (positions > route.start_m) & (positions < route.end_m)
-    part = [start, *np.asarray(stored.profile)[inside], end]
+    def between(start_m: float, end_m: float) -> list[float]:
+        positions = _positions(line.length)
+        start, end = np.interp([start_m, end_m], positions, stored.profile)
+        inside = (positions > start_m) & (positions < end_m)
+        return [start, *np.asarray(stored.profile)[inside], end]
+
+    if not parent:
+        fields = stored.model_dump(include={"up_m", "down_m", "low_m", "high_m"})
+        if line.end_loop:
+            start_m, end_m = line.end_loop
+            path = (0.0, start_m) if start_m > 0 else (end_m, line.length)
+            around, _ = climb(between(start_m, end_m))
+            fields["round_trip_up_m"] = float(sum(climb(between(*path))) + around)
+        return fields
+
+    part = between(route.start_m, route.end_m)
     up, down = climb(part)
     return {
         "up_m": float(up),
