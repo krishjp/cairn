@@ -253,12 +253,16 @@ def sync_activities(
                 existing.reactions_count = act.get("kudos_count", 0)
                 existing.comments_count = act.get("comment_count", 0)
                 session.add(existing)
+                session.commit()  # Nothing stays locked while Strava is asked for more
 
                 # If it exists but hasn't matched a trail yet, and it's not ignored, try matching again
-                if not existing.canonical_route_id and not existing.is_ignored:
-                    if existing.sport_type in ["Hike", "Walk"]:
+                if existing.sport_type in ["Hike", "Walk"]:
+                    # Its hiker may just have put it on a trail
+                    session.refresh(existing, with_for_update=True)
+                    if not existing.canonical_route_id and not existing.is_ignored:
                         logger.info(f"Re-attempting match for activity {activity_id}")
                         match_activity_to_route(existing.id, session=session)
+                    session.commit()
                 continue
 
             logger.info(f"Processing new activity {activity_id} ({act.get('type')})")
@@ -282,6 +286,7 @@ def sync_activities(
                 # Only attempt matching for hiking activities
                 if (act.get("sport_type") or act.get("type")) in ["Hike", "Walk"]:
                     match_activity_to_route(new_id, session=session)
+                session.commit()
 
                 synced_count += 1
 

@@ -13,7 +13,7 @@ from sqlmodel import Session, delete, select
 from app.api.deps import get_current_user
 from app.api.v1.endpoints import activities as uploads
 from app.api.v1.endpoints.ranking import initialize_with_bucket
-from app.api.v1.endpoints.strava import promote_activity_to_route
+from app.api.v1.endpoints.strava import promote_activity_to_route, sync_activities
 from app.core.db import engine
 from app.main import app
 from app.models.models import (
@@ -22,9 +22,11 @@ from app.models.models import (
     Comparison,
     RouteProposal,
     SectionSuggestion,
+    StravaAccount,
     User,
     UserRouteRating,
 )
+from app.services import strava as strava_service
 from app.services.account_data import delete_account
 from tests.conftest import add_hike
 
@@ -660,3 +662,43 @@ def test_moving_a_hike_while_its_recording_is_sent_again(real):
     with Session(engine) as session:
         hike = session.get(Activity, hike_id)
         assert (hike.canonical_route_id, hike.is_off_trail) == (route_ids[1], False)
+
+
+def test_picking_a_trail_during_a_strava_sync(real, monkeypatch):
+    user_id, route_ids, together = real
+    with Session(engine) as session:
+        session.add(
+            StravaAccount(
+                strava_id=uuid.uuid4().int >> 98,
+                user_id=user_id,
+                access_token="t",
+                expires_at=2**31 - 1,
+            )
+        )
+        hike = Activity(
+            user_id=user_id,
+            strava_activity_id=1,
+            sport_type="Hike",
+            raw_polyline="LINESTRING(5 5, 5 5.02)",
+        )
+        session.add(hike)
+        session.commit()
+        hike_id = hike.id
+
+    class PickedMeanwhile(dict):
+        """What Strava says of the hike. The sync has read our row when it uses this."""
+
+        def get(self, key, default=None):
+            if key == "comment_count":
+                with Session(engine) as other:
+                    hiker = other.get(User, user_id)
+                    promote_activity_to_route(hike_id, route_ids[1], other, hiker)
+            return super().get(key, default)
+
+    found = [PickedMeanwhile(id=1, kudos_count=3)]
+    monkeypatch.setattr(strava_service, "get_recent_activities", lambda _: found)
+    together(lambda user, session: sync_activities(session, user))
+
+    with Session(engine) as session:
+        hike = session.get(Activity, hike_id)
+        assert (hike.canonical_route_id, hike.reactions_count) == (route_ids[1], 3)
