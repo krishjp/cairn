@@ -390,3 +390,18 @@ def test_my_rankings_asks_the_database_no_more_for_more_trails(client, session):
         return len(queries)
 
     assert asked(2) == asked(8)
+
+
+def test_a_recording_is_on_each_trail_once(client, session):
+    hiker = person(session, "hiker")
+    first, second, third = (trail(session, n) for n in ("One", "Two", "Three"))
+    recording = add_hike(session, hiker.id, first.id)
+    part = add_hike(session, hiker.id, second.id, part_of_id=recording.id)
+    as_user(hiker)
+
+    def move(hike, to):
+        params = {"activity_id": hike.id, "route_id": to.id}
+        return client.post(f"{API}/strava/promote", params=params).status_code
+
+    assert (move(recording, second), move(part, first)) == (409, 409)
+    assert (move(recording, first), move(part, third)) == (200, 200)

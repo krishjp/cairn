@@ -462,6 +462,20 @@ def promote_activity_to_route(
     if not route:
         raise HTTPException(status_code=404, detail="Trail not found")
 
+    # One recording can be on several trails, but not on one of them twice
+    recording = activity.part_of_id or activity.id
+    taken = session.exec(
+        select(Activity.id).where(
+            (Activity.id == recording) | (Activity.part_of_id == recording),
+            Activity.id != activity.id,
+            Activity.canonical_route_id == route_id,
+        )
+    ).first()
+    if taken:
+        raise HTTPException(
+            status_code=409, detail="This hike is already on that trail."
+        )
+
     activity.canonical_route_id = route_id
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
     session.add(activity)
