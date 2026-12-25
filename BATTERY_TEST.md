@@ -27,7 +27,7 @@ What to expect from the settings, from reading expo-location 19's source:
 
 Use a **release** build. A debug build runs slower code and keeps a connection to the computer, so its numbers don't count. The export records which one was used (`debugBuild` in `session.json`).
 
-You need Node 20.19.4 or newer. For an iPhone you also need Xcode, CocoaPods (`brew install cocoapods`) and an Apple ID for signing. For Android you need Android Studio. Expo Go won't work.
+You need Node 22.18 or newer. For an iPhone you also need Xcode, CocoaPods (`brew install cocoapods`) and an Apple ID for signing. For Android you need Android Studio. Expo Go won't work.
 
 ```bash
 cd frontend && npm install
