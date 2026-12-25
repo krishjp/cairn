@@ -119,6 +119,7 @@ def replace_track(activity: Activity, track: GpxTrack, session: Session) -> None
     activity.track_times = track.times
     activity.distance = track.distance_m
     activity.moving_time = track.moving_time_s
+    activity.elapsed_time = track.elapsed_time_s
     activity.start_date = track.start
     for part in _parts_of(activity, session):
         part.start_date = track.start

@@ -250,6 +250,7 @@ def get_personal_leaderboard(
                 "bucket": assign_bucket_label(score) if show_scores else None,
                 "distance_meters": hiked["distance"],
                 "moving_time": hiked["moving_time"],
+                "elapsed_time": hiked["elapsed_time"],
                 "start_date": start_of(latest_activity),
                 "notes": latest_activity.notes,
                 "public_comment": rating.public_comment,
@@ -270,6 +271,7 @@ def get_personal_leaderboard(
                 "bucket": None,
                 "distance_meters": hiked["distance"],
                 "moving_time": hiked["moving_time"],
+                "elapsed_time": hiked["elapsed_time"],
                 "start_date": start_of(latest_activity),
                 "notes": latest_activity.notes,
             }

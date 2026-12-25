@@ -10,7 +10,18 @@ export type Bounds = [number, number, number, number];
 /** Around the trail on the map, with room on the right for the zoom buttons. */
 export const MAP_PADDING = { top: 32, right: 64, bottom: 32, left: 32 };
 
+/** One of several lines shown together: its first `own` metres are drawn in `color`. */
+export interface MapRoute {
+  line: LinePoint[];
+  own: number;
+  color: string;
+}
+
 export interface TrailMapProps {
+  /** Shown instead of `line` alone when there are several to tell apart. */
+  routes?: MapRoute[];
+  /** Round off the line's corners. For a recording, whose positions wander. */
+  smooth?: boolean;
   line: LinePoint[];
   places: TrailPoint[];
   /** Metres from the start of the trail. Null until chosen. */
@@ -122,20 +133,27 @@ function between(line: LinePoint[], a: number, b: number): LinePoint[] {
 }
 
 /** The line to draw. A recording that was paused jumps without covering any distance, so it breaks there. */
-function drawn(line: LinePoint[]): GeoJSON.Geometry {
+function drawn(line: LinePoint[], smooth?: boolean): GeoJSON.Geometry {
   const pieces: LngLat[][] = [[]];
   line.forEach(([lon, lat, at], i) => {
     const from = line[i - 1];
     if (from && from[2] === at && Math.hypot(lon - from[0], lat - from[1]) > JUMP_DEGREES) pieces.push([]);
     pieces[pieces.length - 1].push([lon, lat]);
   });
-  const lines = pieces.filter((piece) => piece.length > 1);
+  const lines = pieces.filter((piece) => piece.length > 1).map((piece) => (smooth ? rounded(rounded(piece)) : piece));
   return lines.length > 1 ? { type: 'MultiLineString', coordinates: lines } : { type: 'LineString', coordinates: lines[0] ?? pieces[0] };
 }
 
+/** Cuts each corner a quarter of the way along both sides. The two ends stay where they are. */
+function rounded(piece: LngLat[]): LngLat[] {
+  const along = ([ax, ay]: LngLat, [bx, by]: LngLat, share: number): LngLat => [ax + share * (bx - ax), ay + share * (by - ay)];
+  const cut = piece.slice(1).flatMap((to, i) => [along(piece[i], to, 0.25), along(piece[i], to, 0.75)]);
+  return [piece[0], ...cut.slice(1, -1), piece[piece.length - 1]];
+}
+
 /** What the map should show first: the chosen stretch if there is one, else the whole trail. */
-export function boundsOf(line: LinePoint[], start: number | null, end: number | null): Bounds {
-  const shown = start !== null && end !== null ? between(line, start, end) : line;
+export function boundsOf(line: LinePoint[], start: number | null, end: number | null, routes?: MapRoute[]): Bounds {
+  const shown = routes?.length ? routes.flatMap((route) => route.line) : start !== null && end !== null ? between(line, start, end) : line;
   return shown.reduce<Bounds>(
     ([west, south, east, north], [lon, lat]) => [Math.min(west, lon), Math.min(south, lat), Math.max(east, lon), Math.max(north, lat)],
     [Infinity, Infinity, -Infinity, -Infinity]
@@ -143,15 +161,26 @@ export function boundsOf(line: LinePoint[], start: number | null, end: number | 
 }
 
 /** Everything drawn over the map. The layers in mapStyle.ts tell the parts apart by `role`. */
-export function trailFeatures({ line, places, start, end }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end'>): GeoJSON.FeatureCollection {
+export function trailFeatures({ line, places, start, end, routes, smooth }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end' | 'routes' | 'smooth'>): GeoJSON.FeatureCollection {
   const feature = (geometry: GeoJSON.Geometry, properties: object): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
   const pointAt = (meters: number, properties: object) => feature({ type: 'Point', coordinates: coordinateAt(line, meters) }, properties);
   const rank = ({ kind }: TrailPoint) => (NAMED_FIRST.includes(kind) ? NAMED_FIRST.indexOf(kind) : NAMED_FIRST.length);
   const features = [
-    feature(drawn(line), { role: 'trail' }),
+    feature(drawn(line, smooth), { role: 'trail' }),
     ...places.map((place) => pointAt(place.distance_m, { role: 'place', name: place.name, rank: rank(place) })),
   ];
-  if (start !== null && end !== null) features.push(feature(drawn(between(line, start, end)), { role: 'part' }));
+  if (routes?.length) {
+    // What they share stays plain, and each one's own way there is coloured
+    const shared = routes.map(({ line: route, own }) => feature(drawn(between(route, own, route[route.length - 1][2])), { role: 'trail' }));
+    const ways = routes.flatMap(({ line: route, own, color }) => [
+      feature(drawn(between(route, 0, own)), { role: 'route', color }),
+      feature({ type: 'Point', coordinates: coordinateAt(route, 0) }, { role: 'route-start', color }),
+    ]);
+    const last = routes[0].line;
+    const finish = feature({ type: 'Point', coordinates: coordinateAt(last, last[last.length - 1][2]) }, { role: 'end' });
+    return { type: 'FeatureCollection', features: [...shared, ...ways, finish] };
+  }
+  if (start !== null && end !== null) features.push(feature(drawn(between(line, start, end), smooth), { role: 'part' }));
   if (start !== null) features.push(pointAt(start, { role: 'start' }));
   if (end !== null) features.push(pointAt(end, { role: 'end' }));
   return { type: 'FeatureCollection', features };

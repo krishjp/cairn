@@ -35,6 +35,8 @@ interface Hike {
   start_date: string | null;
   distance: number | null;
   moving_time: number | null;
+  /** Start to finish, rests included. */
+  elapsed_time: number | null;
   /** Set for the hiker until they say what to do about it. */
   off_trail?: OffTrail | null;
   /** The part on the trail. Empty when nothing was recorded. */
@@ -83,7 +85,9 @@ function HikePage({ id }: { id: string }) {
   const facts = hike
     ? [
         { label: 'Distance', value: hike.distance && formatMiles(hike.distance) },
-        { label: 'Time', value: hike.moving_time && formatDuration(hike.moving_time) },
+        { label: 'Time', value: (hike.elapsed_time ?? hike.moving_time) && formatDuration(hike.elapsed_time ?? hike.moving_time) },
+        // Said only when rests make the two differ
+        { label: 'Moving', value: hike.elapsed_time && hike.moving_time && hike.elapsed_time - hike.moving_time >= 60 ? formatDuration(hike.moving_time) : null },
         { label: hike.is_mine ? 'Your score' : 'Their score', value: hike.rating?.toFixed(2) },
       ].filter((fact) => fact.value)
     : [];
@@ -135,7 +139,7 @@ function HikePage({ id }: { id: string }) {
 
           {hike.line.length > 1 && (
             <View style={styles.section}>
-              <LineMap line={hike.line} height={340} />
+              <LineMap line={hike.line} height={340} smooth />
               <Text style={[styles.note, { marginTop: -8 }]}>Only the part on this trail is shown.</Text>
             </View>
           )}

@@ -81,10 +81,14 @@ const hasRole = (role: string): ExpressionSpecification => ['==', ['get', 'role'
 const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
 const trail = { source: TRAIL_SOURCE } as const;
 
+/** Thinner from zoom 15 in, so that a line that doubles back can still be followed. */
+const thinning = (from: number, to: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 15, from, 19, to];
+
 /** The trail and what's chosen on it, bottom to top. See trailFeatures. */
 export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] = [
-  { id: 'trail-line', type: 'line', ...trail, filter: hasRole('trail'), layout: round, paint: { 'line-color': Colors.textSecondary, 'line-width': 2.5 } },
-  { id: 'trail-part', type: 'line', ...trail, filter: hasRole('part'), layout: round, paint: { 'line-color': Colors.primary, 'line-width': 6 } },
+  { id: 'trail-line', type: 'line', ...trail, filter: hasRole('trail'), layout: round, paint: { 'line-color': Colors.textSecondary, 'line-width': thinning(2.5, 1) } },
+  { id: 'trail-part', type: 'line', ...trail, filter: hasRole('part'), layout: round, paint: { 'line-color': Colors.primary, 'line-width': thinning(6, 1.5) } },
+  { id: 'trail-route', type: 'line', ...trail, filter: hasRole('route'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': thinning(5, 1.5) } },
   {
     id: 'trail-places',
     type: 'circle',
@@ -98,8 +102,9 @@ export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] 
       'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 0.75, 12, 2],
     },
   },
-  { id: 'trail-start', type: 'circle', ...trail, filter: hasRole('start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': Colors.primary, 'circle-stroke-width': 4 } },
-  { id: 'trail-end', type: 'circle', ...trail, filter: hasRole('end'), paint: { 'circle-color': Colors.primary, 'circle-radius': 8, 'circle-stroke-color': Colors.text, 'circle-stroke-width': 2.5 } },
+  { id: 'trail-start', type: 'circle', ...trail, filter: hasRole('start'), paint: { 'circle-color': Colors.background, 'circle-radius': thinning(7, 4), 'circle-stroke-color': Colors.primary, 'circle-stroke-width': thinning(4, 2) } },
+  { id: 'trail-route-start', type: 'circle', ...trail, filter: hasRole('route-start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 4 } },
+  { id: 'trail-end', type: 'circle', ...trail, filter: hasRole('end'), paint: { 'circle-color': Colors.primary, 'circle-radius': thinning(8, 5), 'circle-stroke-color': Colors.text, 'circle-stroke-width': thinning(2.5, 1.5) } },
 ];
 
 /** Missing without a connection, which must not hide the rest. */

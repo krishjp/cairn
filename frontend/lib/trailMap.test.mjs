@@ -93,3 +93,22 @@ test('a paused recording is drawn with a gap where it jumped', () => {
   assert.deepEqual(trail.geometry, { type: 'MultiLineString', coordinates: [[at(0), at(1000)], [at(5000), at(6000)]] });
   assert.deepEqual(part.geometry.coordinates.map((piece) => piece.length), [2, 2]);
 });
+
+test('routes shown together colour only each way there, and all fit on screen', () => {
+  const detour = [[...at(0, 500), 0], [...at(1000), 1000], [...at(3000), 3000]];
+  const routes = [{ line, own: 1000, color: 'a' }, { line: detour, own: 1000, color: 'b' }];
+  const { features } = trailFeatures({ line, places: [], start: 0, end: 3000, routes });
+  const ways = features.filter((f) => f.properties.role === 'route');
+  assert.deepEqual(ways.map((f) => f.properties.color), ['a', 'b']);
+  assert.equal(features.filter((f) => f.properties.role === 'part').length, 0);
+  close(boundsOf(line, 0, 3000, routes)[3] * DEGREE, 500);
+});
+
+test("a recording's corners are rounded off, and its ends stay put", () => {
+  const line = [[0, 0, 0], [0.001, 0, 111], [0.001, 0.001, 222]];
+  const drawnLine = (smooth) => trailFeatures({ line, places: [], start: null, end: null, smooth }).features[0].geometry.coordinates;
+  const smoothed = drawnLine(true);
+  assert.deepEqual([smoothed[0], smoothed.at(-1)], [[0, 0], [0.001, 0.001]]);
+  assert.ok(!smoothed.some(([lon, lat]) => lon === 0.001 && lat === 0));
+  assert.equal(drawnLine(undefined).length, 3);
+});

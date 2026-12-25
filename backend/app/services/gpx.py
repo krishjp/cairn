@@ -6,6 +6,7 @@ from statistics import median
 from typing import Optional
 from xml.etree.ElementTree import ParseError
 
+import numpy as np
 import pyproj
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring
@@ -38,6 +39,9 @@ MIN_SPIKE_M = 30.0
 SPIKE_SPEED_MPS = 8.0
 # Smaller moves are mostly GPS wandering, which adds up. The phone recorder skips them too
 MIN_STEP_M = 5.0
+# The line of a Cairn recording keeps finer detail than that. Its phone's GPS is steady
+# enough to draw, while distance and time are still measured in the longer steps.
+RECORDED_STEP_M = 2.0
 
 
 class GpxError(ValueError):
@@ -55,6 +59,7 @@ class GpxTrack:
     breaks: list[int]
     # Seconds of moving time up to each vertex of `line`. None without timestamps
     times: Optional[list[int]] = None
+    elapsed_time_s: Optional[int] = None  # First point to last, rests included
 
 
 def _local_name(element) -> str:
@@ -166,7 +171,7 @@ def _without_spikes(points: list) -> list:
     return [p for i, p in enumerate(points) if i in (0, last) or not is_spike(i)]
 
 
-def _without_wandering(points: list) -> list:
+def _without_wandering(points: list, min_step: float = MIN_STEP_M) -> list:
     """
     Leaves out points less than a step from the one before, but for the last one, and
     the one where a rest ends. A track without times stays as it is, since only its
@@ -180,7 +185,7 @@ def _without_wandering(points: list) -> list:
     for i in range(1, len(points)):
         before, point = points[i - 1], points[i]
         step = steps[i - 1] if kept[-1] is before else _steps([kept[-1], point])[0]
-        if step < MIN_STEP_M and i < len(points) - 1:
+        if step < min_step and i < len(points) - 1:
             away = step
             continue
         if kept[-1] is not before:
@@ -210,7 +215,7 @@ def _join(segments: list) -> tuple[LineString, list[int], list[int]]:
     return line, breaks, [int(number) for _, _, number in coords]
 
 
-def parse_gpx(data: bytes) -> GpxTrack:
+def parse_gpx(data: bytes, step_m: float = MIN_STEP_M) -> GpxTrack:
     try:
         root = fromstring(data, forbid_dtd=True)
     except (ParseError, DefusedXmlException, ValueError, LookupError):
@@ -240,29 +245,50 @@ def parse_gpx(data: bytes) -> GpxTrack:
 
     points = [point for segment in segments for point in segment]
     _check_size(segments, points)
-    return make_track(segments, name)
+    return make_track(segments, name, step_m)
 
 
-def make_track(segments: list[list], name: Optional[str] = None) -> GpxTrack:
+def _times_at(points: list, measured: list, moved: list) -> list:
+    """Moving time at each point, from the times at the ones measured."""
+    if points == measured:
+        return moved
+    known = [(time.timestamp(), m) for (_, _, time), m in zip(measured, moved) if time]
+    if not known:
+        return [moved[0]] * len(points)
+    at, value = zip(*known)
+    return [
+        float(np.interp(time.timestamp(), at, value)) if time else moved[0]
+        for _, _, time in points
+    ]
+
+
+def make_track(
+    segments: list[list], name: Optional[str] = None, step_m: float = MIN_STEP_M
+) -> GpxTrack:
     """From (longitude, latitude, time) points, one list for each stretch recorded."""
-    start = next((time for s in segments for _, _, time in s if time), None)
-    segments = [
-        _without_wandering(part)
+    clock = [time for s in segments for _, _, time in s if time]
+    start = clock[0] if clock else None
+    elapsed_time = round((max(clock) - min(clock)).total_seconds()) if clock else 0
+    parts = [
+        part
         for segment in segments
         for part in _split_at_gaps(_without_spikes(segment))
     ]
+    segments = [_without_wandering(part, step_m) for part in parts]
     distance = moving = elapsed = 0.0
     moved = []  # Moving time up to each point
     # The recorder was off between segments, so those gaps don't count.
-    for segment in segments:
-        moved.append(moving)
-        for a, b, step in zip(segment, segment[1:], _steps(segment)):
+    for part, kept in zip(parts, segments):
+        measured = _without_wandering(part)
+        so_far = [moving]
+        for a, b, step in zip(measured, measured[1:], _steps(measured)):
             distance += step
             seconds = _seconds(a, b)
             elapsed += seconds
             if seconds and step / seconds >= MIN_MOVING_SPEED_MPS:
                 moving += seconds
-            moved.append(moving)
+            so_far.append(moving)
+        moved += _times_at(kept, measured, so_far)
 
     if distance <= 0:
         raise GpxError(
@@ -278,4 +304,5 @@ def make_track(segments: list[list], name: Optional[str] = None) -> GpxTrack:
         distance_m=round(distance, 1),
         moving_time_s=round(moving or elapsed) or None,
         start=start,
+        elapsed_time_s=elapsed_time or None,
     )

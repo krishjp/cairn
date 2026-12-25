@@ -13,3 +13,6 @@ export const Colors = {
   cardBorder: '#2C362C',     // Same as border
   error: '#E57373',
 };
+
+/** Greens that can be told apart on the dark map, for routes shown together. */
+export const ROUTE_COLORS = ['#43A047', '#D4E157', '#1DE9B6', '#C8E6C9', '#7CB342', '#00897B'];

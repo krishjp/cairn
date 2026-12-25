@@ -40,7 +40,9 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
   const scoreLabel = isRankView ? (showPersonalScore && item.bucket) || 'rating' : `${owner} score`;
   const distance = item.distance || item.distance_meters;
   // Hikes logged by hand have neither
-  const hasMetrics = Boolean(distance || item.moving_time);
+  // Start to finish where that is known
+  const time = item.elapsed_time || item.moving_time;
+  const hasMetrics = Boolean(distance || time);
   const proposal: RouteProposal | null = (isStaging && item.proposal) || null;
   const isWaiting = proposal?.status === 'pending';
   const suggestion: Suggestion | null = (isStaging && !isWaiting && item.suggestion) || null;
@@ -120,10 +122,10 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
               <Text style={styles.metricLabel}>{formatMiles(distance)}</Text>
             </View>
           ) : null}
-          {item.moving_time ? (
+          {time ? (
             <View style={styles.footerMetric}>
               <Ionicons name="timer-outline" size={14} color={Colors.textSecondary} />
-              <Text style={styles.metricLabel}>{formatDuration(item.moving_time)}</Text>
+              <Text style={styles.metricLabel}>{formatDuration(time)}</Text>
             </View>
           ) : null}
         </View>}
