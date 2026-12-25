@@ -327,3 +327,22 @@ def test_logging_a_hidden_hike_again_brings_it_back(client, session):
 def test_bookmarking_a_missing_trail_is_404(client, session):
     as_user(person(session, "hiker"))
     assert client.post(f"{API}/routes/bookmark/999999").status_code == 404
+
+
+def test_hiding_one_trail_of_a_recording_hides_it_all(client, session):
+    """Hidden alone, a part was in no list, so it could never be brought back."""
+    hiker = person(session, "hiker")
+    first, second = trail(session, "First"), trail(session, "Second")
+    recording = add_hike(session, hiker.id, first.id)
+    part = add_hike(session, hiker.id, second.id, part_of_id=recording.id)
+    as_user(hiker)
+
+    client.post(f"{API}/strava/ignore", params={"activity_id": part.id})
+    hidden = client.get(f"{API}/strava/ignored").json()
+    assert [h["id"] for h in hidden] == [str(recording.id)]
+    session.expire_all()
+    assert recording.is_ignored and part.is_ignored
+
+    client.post(f"{API}/strava/restore", params={"activity_id": part.id})
+    session.expire_all()
+    assert not recording.is_ignored and not part.is_ignored
