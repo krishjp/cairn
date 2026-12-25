@@ -1,7 +1,7 @@
 import re
 import smtplib
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 

@@ -1,0 +1,79 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server tests, migrations and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The database that docker-compose.yml runs. Its password only lives for this job.
+    services:
+      db:
+        image: kartoza/postgis:18-3.6--v2026.03.24
+        env:
+          POSTGRES_USER: cairn_user
+          POSTGRES_PASS: cairn_password
+          POSTGRES_DBNAME: cairn_db
+          ALLOW_IP_RANGE: 0.0.0.0/0
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "PGPASSWORD=cairn_password psql -h localhost -U cairn_user -d cairn_db -c 'SELECT PostGIS_Version()'"
+          --health-interval 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgresql://cairn_user:cairn_password@localhost:5432/cairn_db
+      ENVIRONMENT: development
+      STRAVA_MOCK: "false"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osmium-tool
+          pip install -r requirements.txt
+      - name: Lint
+        run: ruff check .
+      - name: Build the database from the migrations
+        run: alembic upgrade head
+      - name: Check that the models have no missing migration
+        run: alembic check
+      - name: Test
+        run: python -m pytest
+
+  app:
+    name: App tests and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
