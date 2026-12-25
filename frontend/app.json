@@ -36,6 +36,7 @@
       "expo-secure-store",
       "expo-sqlite",
       "./plugins/withPodDeploymentTarget",
+      "./plugins/withSceneLifecycle",
       "@maplibre/maplibre-react-native",
       [
         "expo-location",
