@@ -118,6 +118,16 @@ There is no screen for managing them yet. Admins use the API, with a new `checke
 *   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
 *   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
 
+#### Closures from parks
+Yosemite and Great Smoky Mountains publish which trails are closed. To ask them, and save suggestions for an admin to answer through `/api/v1/admin/closures`:
+
+```bash
+docker compose exec backend alembic upgrade head  # Once, for the table
+docker compose exec backend python -m app.check_closures
+```
+
+It makes three or four requests, needs no key and never changes a notice. Nothing runs it by itself yet: once a day is enough. Running it again is safe. If a park can't be read, it says so, changes nothing for that park and ends with status 1. What each park's data holds, and why Rocky Mountain's isn't used, is at the top of `services/park_closures.py`.
+
 #### Parks
 An import also stores the park or forest each trail is in. For trails that were there before, or when an admin has changed a trail's line, run:
 

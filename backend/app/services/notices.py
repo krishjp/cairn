@@ -21,8 +21,8 @@ class NoticeError(ValueError):
         self.status = status
 
 
-class NoticeFields(BaseModel):
-    """What an admin writes. Without dates, a notice holds until it is ended."""
+class NoticeText(BaseModel):
+    """What hikers read. Without dates, a notice holds until it is ended."""
 
     kind: Literal["permit", "closure", "caution"]
     text: Annotated[
@@ -31,16 +31,25 @@ class NoticeFields(BaseModel):
             strip_whitespace=True, min_length=1, max_length=MAX_TEXT_LENGTH
         ),
     ]
-    source_url: HttpUrl  # Only http and https
     start_on: Optional[date] = None
     end_on: Optional[date] = None
-    # Always asked for, so that fixing a typo doesn't pass for checking the source
-    checked_on: date
 
     @model_validator(mode="after")
     def check_dates(self):
         if self.start_on and self.end_on and self.end_on < self.start_on:
             raise ValueError("The end date is before the start date.")
+        return self
+
+
+class NoticeFields(NoticeText):
+    """What an admin writes."""
+
+    source_url: HttpUrl  # Only http and https
+    # Always asked for, so that fixing a typo doesn't pass for checking the source
+    checked_on: date
+
+    @model_validator(mode="after")
+    def check_checked_on(self):
         if self.checked_on > (_now() + timedelta(hours=14)).date():
             raise ValueError("The date it was checked is in the future.")
         return self
@@ -113,6 +122,11 @@ def closed_routes(routes: Iterable[CanonicalRoute], session: Session) -> set[int
     return {r.id for r in routes if closed & {r.id, r.parent_id}}
 
 
+def is_over():
+    """Whether a notice's last day has passed, for a query that has its trail."""
+    return func.coalesce(TrailNotice.end_on < _day_at_trail(1), False)
+
+
 def open_notices(session: Session) -> list[dict]:
     """Every notice that wasn't ended, also outside its dates, longest unchecked first."""
     rows = session.exec(
@@ -127,11 +141,18 @@ def open_notices(session: Session) -> list[dict]:
     ]
 
 
-def add_notice(route_id: int, fields: NoticeFields, session: Session) -> dict:
+def new_notice(route_id: int, fields: NoticeFields, session: Session) -> TrailNotice:
+    """Not saved yet: the caller commits."""
     if not session.get(CanonicalRoute, route_id):
         raise NoticeError("Trail not found", 404)
     notice = TrailNotice(route_id=route_id, **fields.values())
     session.add(notice)
+    session.flush()
+    return notice
+
+
+def add_notice(route_id: int, fields: NoticeFields, session: Session) -> dict:
+    notice = new_notice(route_id, fields, session)
     session.commit()
     session.refresh(notice)
     return notice_fields(notice)
@@ -144,12 +165,21 @@ def _notice(notice_id: int, session: Session) -> TrailNotice:
     return notice
 
 
-def edit_notice(notice_id: int, fields: NoticeFields, session: Session) -> dict:
+def _open_notice(notice_id: int, session: Session) -> TrailNotice:
     notice = _notice(notice_id, session)
     if notice.ended_at:
         raise NoticeError("This notice was ended. Add a new one instead.", 409)
+    return notice
+
+
+def set_fields(notice: TrailNotice, fields: NoticeFields) -> None:
     for name, value in fields.values().items():
         setattr(notice, name, value)
+
+
+def edit_notice(notice_id: int, fields: NoticeFields, session: Session) -> dict:
+    notice = _open_notice(notice_id, session)
+    set_fields(notice, fields)
     session.commit()
     session.refresh(notice)
     return notice_fields(notice)

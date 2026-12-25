@@ -514,6 +514,61 @@ class TrailNotice(SQLModel, table=True):
     ended_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
 
 
+class ClosureSuggestion(SQLModel, table=True):
+    """
+    What a park's own data says is closed on a trail, for an admin to answer. A trail has
+    one per source, which stays after the answer, to know when the closure changes.
+    """
+
+    __tablename__ = "closure_suggestions"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('closure', 'caution')", name="ck_closure_suggestions_kind"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'published', 'dismissed')",
+            name="ck_closure_suggestions_status",
+        ),
+        UniqueConstraint("route_id", "source", name="uq_closure_suggestions_trail"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source: str = Field(sa_column=Column(Text, nullable=False))
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            nullable=False,
+        )
+    )
+    # What the park calls the closed trails, and what it wrote about them
+    names: str = Field(sa_column=Column(Text, nullable=False))
+    words: str = Field(sa_column=Column(Text, nullable=False))
+    # The closed parts of our trail, as [start, end] in metres from its start
+    parts: list = Field(sa_column=Column(JSON, nullable=False))
+    # The notice to suggest
+    kind: str = Field(sa_column=Column(Text, nullable=False))
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    source_url: str = Field(sa_column=Column(Text, nullable=False))
+    start_on: Optional[date] = Field(default=None, sa_column=Column(Date))
+    end_on: Optional[date] = Field(default=None, sa_column=Column(Date))
+    # The last day the park's data had this closure
+    seen_on: date = Field(sa_column=Column(Date, nullable=False))
+    # No longer in the park's data, so the question is whether to end the notice
+    is_gone: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    status: str = Field(default="pending", sa_column=Column(Text, nullable=False))
+    # Goes up with each change, so that an answer is for what the admin saw
+    version: int = Field(default=1)
+    # The notice that was published from it
+    notice_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("trail_notices.id", ondelete="SET NULL")),
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
+    )
+    decided_at: Optional[datetime] = Field(default=None, sa_column=Column(DateTime))
+
+
 class TrailElevation(SQLModel, table=True):
     """
     Heights along a trail, from the USGS. Only good while `line_key` fits the trail's
