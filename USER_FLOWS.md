@@ -14,10 +14,11 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | A4 | Reload, or close and reopen the app | Still signed in |
 | A5 | Sign out, then open a signed-in page | Back at the welcome or sign-in screen |
 | A6 | Saved session is no longer valid | Signed out cleanly, never stuck on a blank or loading screen |
-| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. After 8 seconds it goes on without the feed |
+| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. With a slow signal it goes on after 8 seconds without the feed, which keeps loading |
 | A8 | Tap the intro | It goes on as soon as the feed is there |
-| A9 | Open the app while Cairn can't be reached, or doesn't answer | Known within 2 seconds. The intro is not held up, an "Offline" label shows, and the feed offers "Try again". Still signed in |
+| A9 | Open the app while Cairn can't be reached, or doesn't answer | The intro is not held up, an "Offline" label shows within 2 seconds, and you are still signed in. A refused connection shows "Try again" at once; silence does after about 8 seconds |
 | A10 | Lose the connection or stop the server while using the app, then get it back | What had loaded stays, with the "Offline" label. Within about 15 seconds of coming back, the label goes, and whatever had failed to load does so by itself: the feed, rankings, a trail or a hike, lists of people, a search, hidden activities, parts of a trail. What you were typing stays |
+| A11 | Use the app on a very slow signal, where Cairn takes a few seconds to answer | "Offline" can show while you wait, and goes when the answer comes. Pages still load, each given up to 20 seconds |
 
 ## B. Logging a hike
 

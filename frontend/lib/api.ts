@@ -2,15 +2,20 @@ import { answered, getIsOffline, gotNoAnswer } from './connection';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
 
-const READ_TIMEOUT_MS = 20_000;
 const WRITE_TIMEOUT_MS = 30_000;
 /** Files can take a while on a weak signal. */
 const UPLOAD_TIMEOUT_MS = 120_000;
 
-/** A server that can be reached says so well within this. */
-const CHECK_TIMEOUT_MS = 2000;
-/** Pages that load together share one failed check. */
-const FAILED_CHECK_LASTS_MS = 2000;
+/** How long things are waited for. Tests shorten these rather than wait for real. */
+export const timing = {
+  readMs: 20_000,
+  /** A server that can be reached usually says so well within this. After it, the app says it is offline. */
+  checkMs: 2000,
+  /** With still no answer after this, the connection is taken to be gone and pages stop waiting. */
+  giveUpMs: 8000,
+  /** Pages that load together share one failed check. */
+  failedCheckLastsMs: 2000,
+};
 
 /** What stands in front of a server that is down answers with these. */
 const GATEWAY_STATUSES = [502, 503, 504];
@@ -45,38 +50,53 @@ export interface ApiOptions {
   timeoutMs?: number;
 }
 
-let check: Promise<boolean> | null = null;
+interface Check {
+  /** What is known after `checkMs` at the latest. */
+  soon: Promise<'up' | 'slow' | 'gone'>;
+  /** A late answer still counts. `gone` is a refusal, or silence for `giveUpMs`. */
+  inTheEnd: Promise<'up' | 'gone'>;
+}
+
+let check: Check | null = null;
 let checkFailedAt = 0;
 
 /** Asks Cairn for a sign of life, so nobody waits long for a page that can't come. */
-export function canReachCairn(): Promise<boolean> {
+function checkCairn(): Check {
   if (check) return check;
-  if (getIsOffline() && Date.now() - checkFailedAt < FAILED_CHECK_LASTS_MS) return Promise.resolve(false);
-  const failed = (startedAt: number) => {
-    checkFailedAt = Date.now();
-    gotNoAnswer(startedAt);
-    return false;
-  };
-  const run = async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
-    const startedAt = Date.now();
-    try {
-      const response = await fetch(`${API_URL}/health`, { headers: { 'ngrok-skip-browser-warning': 'true' }, cache: 'no-store', signal: controller.signal });
-      // What stands in front of a server that is down answers with an error
-      if (!response.ok) return failed(startedAt);
-      answered();
-      return true;
-    } catch {
-      return failed(startedAt);
-    } finally {
-      clearTimeout(timer);
+  if (getIsOffline() && Date.now() - checkFailedAt < timing.failedCheckLastsMs) {
+    return { soon: Promise.resolve('gone'), inTheEnd: Promise.resolve('gone') };
+  }
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const giveUp = setTimeout(() => controller.abort(), timing.giveUpMs);
+  let slow: ReturnType<typeof setTimeout>;
+  const isSlow = new Promise<'slow'>((resolve) => {
+    slow = setTimeout(() => {
+      gotNoAnswer(startedAt);
+      resolve('slow');
+    }, timing.checkMs);
+  });
+  const inTheEnd = fetch(`${API_URL}/health`, { headers: { 'ngrok-skip-browser-warning': 'true' }, cache: 'no-store', signal: controller.signal })
+    // What stands in front of a server that is down answers with an error
+    .then((response) => response.ok, () => false)
+    .then((isThere) => {
+      clearTimeout(slow);
+      clearTimeout(giveUp);
       check = null;
-    }
-  };
-  check = run();
+      if (isThere) {
+        answered();
+        return 'up' as const;
+      }
+      checkFailedAt = Date.now();
+      gotNoAnswer(startedAt);
+      return 'gone' as const;
+    });
+  check = { soon: Promise.race([inTheEnd, isSlow]), inTheEnd };
   return check;
 }
+
+/** Whether Cairn says it is there within `checkMs`. */
+export const canReachCairn = (): Promise<boolean> => checkCairn().soon.then((answer) => answer === 'up');
 
 /** Calls `/api/v1{path}` and returns the parsed JSON, throwing ApiError on any non-2xx response. */
 export async function apiRequest<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
@@ -98,19 +118,21 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
 
   // Only for reads: a slow signal may still get a hike sent
   const isRead = method === 'GET';
-  if (isRead && getIsOffline() && !(await canReachCairn())) throw new ApiError(UNREACHABLE, 0);
+  // A check that is only slow lets the read go ahead: on a weak signal everything is
+  if (isRead && getIsOffline() && (await checkCairn().soon) === 'gone') throw new ApiError(UNREACHABLE, 0);
 
   // Nothing is retried here: a write that timed out may still have reached the server.
   const controller = new AbortController();
-  const timeoutMs = options.timeoutMs ?? (isForm ? UPLOAD_TIMEOUT_MS : method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const timeoutMs = options.timeoutMs ?? (isForm ? UPLOAD_TIMEOUT_MS : isRead ? timing.readMs : WRITE_TIMEOUT_MS);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  // No answer yet: is it a slow page, or is the connection gone?
+  // No answer yet: is it a slow page, or is the connection gone? Only a check that fails ends it early.
   let isGone = false;
   const doubt = setTimeout(async () => {
-    if (!isRead || (await canReachCairn())) return;
+    // Still offline: nothing else has been answered meanwhile either
+    if (!isRead || (await checkCairn().inTheEnd) === 'up' || !getIsOffline()) return;
     isGone = true;
     controller.abort();
-  }, CHECK_TIMEOUT_MS);
+  }, timing.checkMs);
   const startedAt = Date.now();
   let response: Response;
   let data: any;
