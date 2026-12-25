@@ -112,9 +112,25 @@ def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optiona
     return None
 
 
+def without_via(name: str) -> str:
+    """
+    A trail's name without the way to it, which an admin's choice of start adds: "Half
+    Dome Trail via John Muir Trail". A via ferrata keeps its name.
+    """
+    return re.sub(r"(?<=\w) via (?!ferrata\b).+$", "", name, flags=re.IGNORECASE)
+
+
+def name_via(name: str, way: dict) -> str:
+    """The name of a trail that starts where `way`, as TrailApproach keeps it, does."""
+    for by in (way.get("via"), way.get("start")):
+        if by and by != "Unnamed road" and not have_same_name(by, name):
+            return f"{without_via(name)} via {by}"
+    return name
+
+
 def same_name(name: str) -> str:
     """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
-    words = re.sub(r"['’.]", "", name.casefold())
+    words = re.sub(r"['’.]", "", without_via(name).casefold())
     words = re.sub(r"\W+", " ", words).strip()
     return re.sub(r"^the | (trail|path|route)$", "", words)
 

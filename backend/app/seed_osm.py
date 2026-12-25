@@ -17,8 +17,9 @@ def preview(bbox: str, all_names: bool) -> None:
     logging.getLogger().setLevel(logging.ERROR)  # The summary has what matters
     with changing_trails():  # Says so now, not after minutes of fetching
         pass
-    print("Fetching the map, which takes a few minutes...", flush=True)
+    print("Reading the map, which can take a few minutes...", flush=True)
     data = fetch_map_data(bbox)
+    print(f"Trails come from {data.source}.", flush=True)
     print("Trying the import on a copy of your trails...", flush=True)
     found = summary(preview_import(data), all_names)
     print(f"\nPREVIEW. Nothing was changed. An import now would do this:\n\n{found}")

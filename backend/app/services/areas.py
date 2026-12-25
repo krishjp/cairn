@@ -3,6 +3,7 @@ The park or forest each trail is in, by its boundary in OpenStreetMap (© OpenSt
 contributors, ODbL). A trail that isn't clearly in one gets none.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -47,6 +48,21 @@ class Area:
     name: str
     shape: BaseGeometry
     rank: int = 0
+
+
+def is_named_area(tags: Dict[str, str]) -> bool:
+    """The same as KINDS, for tags we already have."""
+    name, boundary = tags.get("name", ""), tags.get("boundary")
+    if not name:
+        return False
+    if boundary == "national_park":
+        return True
+    if boundary == "protected_area" and tags.get("protect_class") == "2":
+        return True
+    if not re.search(NAMED_LIKE, name):
+        return False
+    is_protected = boundary == "protected_area" and "Biosphere" not in name
+    return is_protected or tags.get("leisure") in ("nature_reserve", "park")
 
 
 def areas_query(bbox: str) -> str:
@@ -142,10 +158,13 @@ def with_area():
     )
 
 
-def set_areas(areas: List[Area], bbox: str, session: Session) -> tuple[int, int]:
+def set_areas(
+    areas: List[Area], bbox: str, session: Session, are_all: bool = True
+) -> tuple[int, int]:
     """
     Stores the area of each trail that touches a bounding box, given the areas that do.
-    Returns how many trails have one now, and how many don't. Doesn't commit.
+    If these aren't all of them, a trail in none of them keeps what it had. Returns how
+    many trails have one now, and how many don't. Doesn't commit.
     """
     south, west, north, east = (float(value) for value in bbox.split(","))
     found = none = 0
@@ -164,7 +183,7 @@ def set_areas(areas: List[Area], bbox: str, session: Session) -> tuple[int, int]
         line = to_shape(route.geometry)
         area = area_of(line, areas)
         # The area of a trail that leaves the box may not touch the box itself
-        if area or box(west, south, east, north).covers(line):
+        if area or (are_all and box(west, south, east, north).covers(line)):
             route.area = area
             session.add(route)
         found, none = found + bool(route.area), none + (not route.area)

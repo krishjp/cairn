@@ -17,7 +17,7 @@ Cairn is a social platform for hikers to log hikes (by hand, with the phone reco
 *   **ORM:** SQLModel (SQLAlchemy-based) + GeoAlchemy2
 *   **Tunnels:** Dockerized ngrok for local webhook/OAuth testing
 *   **Integration (optional):** Strava API (OAuth2 + Webhooks)
-*   **Map Data:** OpenStreetMap (OSM) via Overpass API, checked against USGS trail data
+*   **Map Data:** OpenStreetMap (OSM), from the Overpass API or a downloaded file, checked against USGS trail data
 *   **Map Display:** MapLibre with OpenFreeMap tiles
 
 ## System Architecture
