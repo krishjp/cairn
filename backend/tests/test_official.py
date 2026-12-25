@@ -203,26 +203,46 @@ def test_a_trail_past_the_edge_is_not_compared(client, load):
     assert waiting(client)["total"] == 0
 
 
-def test_the_way_to_the_start_stays(client, session, load):
-    summit = [(6.0, 50.03), (6.0, 50.036)]
-    ways = [way(902, "Summit Trail", summit)]
-    route = load(ways=ways)
+SUMMIT = [(6.0, 50.03), (6.0, 50.036)]
+SUMMIT_WAYS = [way(902, "Summit Trail", SUMMIT)]
+
+
+@pytest.fixture
+def approach(session, load):
+    """Our Summit Trail starts at its end of the Valley Trail, 3337 m from the road."""
+    route = load(ways=SUMMIT_WAYS)
     joined = {"start": None, "via": None, "length_m": 3337, "line": VALLEY}
     approach = TrailApproach(route_id=route.id, ways=[joined], missing_share=5)
     session.add(approach)
     session.commit()
-    further = feature("Summit Trail", [*summit, (6.0, 50.04)][::-1])
-    load(further, ways=ways)
+    return approach
+
+
+# The official line has none, half or all of the way there
+@pytest.mark.parametrize("way_there", [[], VALLEY[2:3], VALLEY[:3]])
+def test_the_way_to_the_start_stays(client, session, load, approach, way_there):
+    line = [*way_there, *SUMMIT, (6.0, 50.04)]
+    further = feature("Summit Trail", line[::-1])
+    load(further, ways=SUMMIT_WAYS)
     assert waiting(client)["total"] == 0  # Where it starts comes first
     approach.status = "joined"
     session.commit()
-    route = load(further, ways=ways)
+    route = load(further, ways=SUMMIT_WAYS)
     (item,) = waiting(client)["items"]
     assert item["length_m"] == pytest.approx(4449, abs=5)
-    answer(client, item, "use")
-    route = load(further, ways=ways)
-    assert route.length_m == pytest.approx(4449, abs=5)
-    assert to_shape(route.geometry).coords[-1] == (6.0, 50.04)
+    assert answer(client, item, "use").status_code == 200
+    for _ in range(2):
+        assert route.length_m == pytest.approx(4449, abs=5)
+        coords = to_shape(route.geometry).coords
+        assert (coords[0], coords[-1]) == (VALLEY[0], (6.0, 50.04))
+        route = load(further, ways=SUMMIT_WAYS)
+
+
+def test_an_official_line_with_the_way_we_added_agrees(client, session, load, approach):
+    approach.status = "joined"
+    session.commit()
+    load(feature("Summit Trail", [*SHIFTED, SUMMIT[-1]]), ways=SUMMIT_WAYS)
+    assert waiting(client)["total"] == 0
 
 
 def test_names():

@@ -35,7 +35,14 @@ from app.services.approaches import (
 )
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_sections
-from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
+from app.services.trail_line import (
+    METERS_PER_DEGREE,
+    SAME_PATH_M,
+    TrailLine,
+    geodesic_length,
+    in_metres,
+    metres_per_degree,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +53,6 @@ TRAILS_URL = (
 )
 PAGE_SIZE = 1000
 MAX_PAGES = 50
-# Two maps of one path are usually this close
-SAME_PATH_M = 40.0
 # Trails with the same name this far apart are different ones
 SAME_TRAIL_M = 200.0
 # Differences smaller than either of these aren't worth asking about
@@ -159,7 +164,7 @@ def join_official(features: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def _only_on(ways: List[Line], others: List[Line]) -> List[Line]:
     """The parts of one agency's ways that go somewhere another agency's don't."""
-    scale = _metres_per_degree(others[0][0][1])
+    scale = metres_per_degree(others[0][0][1])
     lines = [LineString(np.asarray(way) * scale) for way in others]
     same_path = shapely.union_all([line.buffer(SAME_PATH_M) for line in lines])
     nearby = shapely.union_all([line.buffer(MAX_GAP_M) for line in lines])
@@ -180,22 +185,13 @@ def _only_on(ways: List[Line], others: List[Line]) -> List[Line]:
     return found
 
 
-def _metres_per_degree(latitude: float) -> np.ndarray:
-    return METERS_PER_DEGREE * np.array([np.cos(np.radians(latitude)), 1.0])
-
-
-def _flat(line: LineString, latitude: float) -> LineString:
-    """In metres, near this latitude."""
-    return LineString(np.asarray(line.coords)[:, :2] * _metres_per_degree(latitude))
-
-
 def misses_part(ours: LineString, official: LineString) -> bool:
     """
     Whether the official line goes where ours doesn't, or measures the same ground
     differently. Agencies often name less of a trail, so ours being longer is fine.
     """
     latitude = official.coords[0][1]
-    a, b = _flat(ours, latitude), _flat(official, latitude)
+    a, b = in_metres(ours, latitude), in_metres(official, latitude)
     lengths = TrailLine.of(ours).length, TrailLine.of(official).length
     enough = max(MIN_DIFFERENCE_M, MIN_DIFFERENCE_SHARE * max(lengths))
     if b.difference(a.buffer(SAME_PATH_M)).length >= enough:
@@ -207,7 +203,7 @@ def misses_part(ours: LineString, official: LineString) -> bool:
 def _shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
     """The share of each line that is this close to the other."""
     latitude = b.coords[0][1]
-    a, b = _flat(a, latitude), _flat(b, latitude)
+    a, b = in_metres(a, latitude), in_metres(b, latitude)
     return [
         one.intersection(other.buffer(reach_m)).length / one.length
         for one, other in ((a, b), (b, a))
@@ -221,7 +217,7 @@ def overlap(a: LineString, b: LineString, reach_m: float) -> float:
 
 def _is_near(a: LineString, b: LineString) -> bool:
     latitude = b.coords[0][1]
-    return _flat(a, latitude).dwithin(_flat(b, latitude), SAME_TRAIL_M)
+    return in_metres(a, latitude).dwithin(in_metres(b, latitude), SAME_TRAIL_M)
 
 
 def _is_known(line: LineString, session: Session) -> bool:
@@ -234,9 +230,9 @@ def _is_known(line: LineString, session: Session) -> bool:
         )
     ).all()
     latitude = line.coords[0][1]
-    left = flat = _flat(line, latitude)
+    left = flat = in_metres(line, latitude)
     for route in routes:
-        ours = _flat(to_shape(route.geometry), latitude)
+        ours = in_metres(to_shape(route.geometry), latitude)
         left = left.difference(ours.buffer(SAME_PATH_M))
     return left.length <= (1 - MAX_KNOWN_SHARE) * flat.length
 
@@ -249,7 +245,8 @@ def compare_official(
 ) -> None:
     """
     Asks an admin about official trails that differ from ours or are missing, unless one
-    has decided already. `ours` has the name and OSM line of each trail just imported.
+    has decided already. `ours` has the name and line of each trail just imported, as OSM
+    has it but with the way to its start.
     """
     south, west, north, east = (float(value) for value in bbox.split(","))
     area = shapely.box(west, south, east, north)
@@ -378,7 +375,10 @@ def added_before(
 
 
 def _with_way(route: CanonicalRoute, line: LineString, session: Session):
-    """An official line in our trail's direction, with the way to its start if added."""
+    """
+    An official line in our trail's direction, with the way to its start if we added one
+    and the line doesn't have it.
+    """
     approach = session.get(TrailApproach, route.id)
     if approach and approach.status == "joined":
         return join_way(approach.ways[0]["line"], line)

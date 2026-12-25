@@ -514,9 +514,12 @@ def import_trails(
             count += 1
             run.done.add(route.id)
             line = osm_element_to_line(element)
-            lines[route.id] = (route.name, line)
             if network and not used_line(route, session):
                 suggest_approach(route, line, network, session)
+            approach = session.get(TrailApproach, route.id)
+            if approach and approach.status == "joined":
+                line = join_way(approach.ways[0]["line"], line) or line
+            lines[route.id] = (route.name, line)
         session.commit()
     # Last, since importing a trail replaces its aliases
     for route_id, names in run.other_names.items():

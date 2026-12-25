@@ -2,13 +2,14 @@
 
 import pytest
 from geoalchemy2.shape import to_shape
+from shapely.geometry import LineString
 from sqlmodel import select
 
 from app.api.deps import get_current_admin_user
 from app.main import app
 from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
 from app.services import osm
-from app.services.approaches import PathNetwork
+from app.services.approaches import PathNetwork, join_way
 from app.services.trail_line import TrailLine
 
 API = "/api/v1"
@@ -147,6 +148,29 @@ def test_a_way_there_that_no_longer_fits(client, session, load):
     length = route.length_m
     moved = [(6.02, 50.05), (6.02, 50.056)]
     assert load(ways(moved)).length_m == length  # The old line is kept
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize(
+    "line,first",
+    [
+        (SUMMIT, VALLEY),
+        ([*VALLEY[2:], SUMMIT[-1]], VALLEY[:2]),  # Has the last part of the way
+        ([*VALLEY, SUMMIT[-1]], []),  # Has all of it
+        # Comes back to 70 m from where it starts
+        ([SUMMIT[0], (6.02, 50.05), (5.999, 50.03)], VALLEY),
+        # Ends beside the way there
+        ([SUMMIT[0], (6.02, 50.03), (6.02, 50.015), (6.0005, 50.015)], VALLEY),
+    ],
+)
+def test_the_way_there_is_added_once(line, first, turned):
+    whole = join_way(VALLEY, LineString(line[::-1] if turned else line))
+    assert list(dict.fromkeys(whole.coords)) == list(dict.fromkeys([*first, *line]))
+
+
+def test_a_trail_that_starts_elsewhere_now_does_not_get_the_way_there():
+    moved = [(6.02, 50.05), (6.02, 50.015), (6.0005, 50.015)]
+    assert join_way(VALLEY, LineString(moved)) is None
 
 
 def test_ways_that_add_little_are_not_asked_about(client, load):

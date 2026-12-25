@@ -19,7 +19,13 @@ from sqlmodel import Session, func, select
 
 from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
 from app.services.sections import move_sections, trail_length
-from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
+from app.services.trail_line import (
+    METERS_PER_DEGREE,
+    SAME_PATH_M,
+    TrailLine,
+    geodesic_length,
+    in_metres,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,15 +59,32 @@ class ApproachError(ValueError):
 
 
 def join_way(way_there: list, line: LineString) -> Optional[LineString]:
-    """The way there and then the trail, or None if they don't meet any more."""
+    """
+    The way there and then the trail, or None if they don't meet any more. A line that
+    has some or all of the way already gets only the rest of it.
+    """
     rest = [tuple(point[:2]) for point in line.coords]
-    way_there = [tuple(point) for point in way_there]
-    gaps = [geodesic_length([way_there[-1], end]) for end in (rest[0], rest[-1])]
-    if min(gaps) > MAX_MOVE_M:
+    way_there = [tuple(point[:2]) for point in way_there]
+    way = TrailLine(way_there)
+    latitude = way_there[0][1]
+    along = in_metres(line, latitude).buffer(SAME_PATH_M)
+    missing_m = in_metres(LineString(way_there), latitude).difference(along).length
+    # The line should start where the part it misses ends
+    joins_m = min(missing_m + SAME_PATH_M, way.length) if missing_m else 0.0
+    ends = []
+    for is_last, end in enumerate((rest[0], rest[-1])):
+        at, away = way.locate(*end)
+        off = abs(at - joins_m) + away
+        if min(off, geodesic_length([way_there[-1], end])) <= MAX_MOVE_M:
+            ends.append((off, is_last, at))
+    if not ends:
         return None
-    if gaps[1] < gaps[0]:
+    _, is_last, joins_at = min(ends)
+    if is_last:
         rest.reverse()
-    return LineString([*way_there[:-1], *rest])
+    # Without the point where they meet, which the trail has too
+    kept = [p for p, at in zip(way_there, way.vertices_at) if at < joins_at - 1]
+    return LineString([*kept, *rest])
 
 
 class PathNetwork:

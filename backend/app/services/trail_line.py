@@ -18,6 +18,8 @@ MAX_ADDED_POINTS = 100_000
 SIMPLIFY_M = 5.0
 # A trail whose ends are this close comes back to where it starts
 LOOP_ENDS_M = 200.0
+# Two maps of one path are usually this close
+SAME_PATH_M = 40.0
 
 
 def geodesic_length(coords) -> float:
@@ -26,6 +28,15 @@ def geodesic_length(coords) -> float:
         return 0.0
     lons, lats = np.asarray(coords, dtype=float)[:, :2].T
     return float(GEOD.line_length(lons, lats))
+
+
+def metres_per_degree(latitude: float) -> np.ndarray:
+    return METERS_PER_DEGREE * np.array([np.cos(np.radians(latitude)), 1.0])
+
+
+def in_metres(line: LineString, latitude: float) -> LineString:
+    """The line on a flat map in metres, near this latitude."""
+    return LineString(np.asarray(line.coords)[:, :2] * metres_per_degree(latitude))
 
 
 class TrailLine:
