@@ -92,6 +92,16 @@ It prints four hikers to [sign in](#signing-in) as. Running it again starts the 
 
 Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
 
+##### Look before you import
+Add `--dry-run` to see what an import would change, without changing anything:
+
+```bash
+docker compose exec backend python -m app.seed_osm --park yosemite --dry-run
+```
+
+It fetches the same map data, runs the real import on a temporary copy of the trails, and prints what would be added, get another length, start at the other end, be renamed or be left out, with how many ratings and hikes each trail has. Add `--names` to list every trail. Hikers can use the site meanwhile: the real tables are only read for a moment, to copy them, and [the database refuses any other change](backend/app/services/preview.py). The map can change before the real import, which fetches it again.
+
+##### Importing again
 Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so. A trail that starts at its far end is turned round, with its sections, places and climb, and the log lists those too.
 
 Each trail is saved when it's done. If an import is stopped, by Ctrl+C, a restart of the database or a map service that is down, no trail is left half changed, and running the same command again does the rest. Only one import, `seed_demo` or `add_areas` runs at a time: a second one says so and does nothing. `add_elevation` can run beside them.

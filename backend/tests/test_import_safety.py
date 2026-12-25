@@ -1,6 +1,6 @@
 """
-Imports at the same time, and imports that fail half way. These save trails for real,
-since a second connection has to see them.
+Previewing an import, imports at the same time, and imports that fail half way. These
+save trails for real, since a second connection has to see them.
 """
 
 import sys
@@ -10,7 +10,7 @@ from datetime import date
 import pytest
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import InternalError, OperationalError
 from sqlmodel import Session, delete, func, or_, select, text
 
 from app import add_areas, add_elevation, seed_osm
@@ -28,7 +28,7 @@ from app.models.models import (
     User,
     UserRouteRating,
 )
-from app.services import osm
+from app.services import osm, preview
 from app.services.elevation import elevation_from
 from app.services.sections import get_or_create_section
 from app.services.trail_line import TrailLine
@@ -261,6 +261,107 @@ def check_whole():
                 assert line.length < 1200  # Still the short one
 
 
+def sequences():
+    names = ("canonical_routes", "trail_points", "official_trails")
+    with engine.connect() as connection:
+        return [
+            connection.execute(text(f"select last_value, is_called from {n}_id_seq"))
+            .one()
+            ._tuple()
+            for n in names
+        ]
+
+
+# --- Preview ---
+
+
+def test_a_preview_changes_nothing_and_says_what_an_import_would(trails, capsys):
+    before, counters = state(), sequences()
+    found = preview.preview_import(osm.fetch_map_data(BBOX))
+    assert (state(), sequences()) == (before, counters)
+    with engine.connect() as connection:
+        left = "select count(*) from pg_class where relpersistence = 't'"
+        assert connection.scalar(text(left)) == 0
+
+    said = preview.summary(found)
+    assert "Trails added: 1. The longest, in miles one way:\n  New Trail, 3.46" in said
+    assert "Ridge Trail: 0.69 -> 2.76 (1 rating, 0 hikes)" in said
+    assert "start at the other end: 1\n  Lake Trail (1 rating, 0 hikes)" in said
+    assert "2 about an official trail you don't have" in said
+    assert "1 because it is closed to hikers\n" in said
+    assert "Shut Trail" not in said
+    assert "Shut Trail" in preview.summary(found, all_names=True)
+    assert "LOST" not in said and "Sections" not in said
+
+    # The import does just that
+    osm.seed_canonical_routes(BBOX)
+    with Session(engine) as session:
+        after = {
+            id: (t.name, t.parent_id, t.length_m, t.line.wkt)
+            for id, t in preview._trails(session).items()
+            if id in trails.values()
+        }
+    assert after == {
+        id: (t.name, t.parent_id, t.length_m, t.line.wkt)
+        for id, t in found.after.items()
+        if id in trails.values()
+    }
+    # Afterwards there is nothing left to do
+    said = preview.summary(preview.preview_import(osm.fetch_map_data(BBOX)))
+    assert said.startswith("Trails added: 0\n\nNew questions for an admin: 0 (2 waited")
+    assert "Turned" not in said and "Length" not in said
+
+
+def test_nobody_waits_for_a_preview(trails, monkeypatch):
+    """While it runs, the real trails can be locked, changed and rated."""
+    checked = []
+    real = preview.import_map_data
+
+    def during(data, session, run):
+        pid = session.scalar(select(func.pg_backend_pid()))
+        session.commit()
+        with engine.connect() as other:
+            other.execute(text("set lock_timeout = 500"))
+            held = (
+                "select count(*) from pg_locks l join pg_class c on c.oid = l.relation "
+                "join pg_namespace n on n.oid = c.relnamespace "
+                "where l.pid = :pid and n.nspname = 'public'"
+            )
+            assert other.scalar(text(held), {"pid": pid}) == 0
+            tables = ", ".join(model.__tablename__ for model in preview.COPIED)
+            other.execute(text(f"lock table {tables} in access exclusive mode"))
+            # Even now, since it only uses its copy
+            count = real(data, session, run)
+            other.rollback()
+        checked.append(count)
+        return count
+
+    monkeypatch.setattr(preview, "import_map_data", during)
+    preview.preview_import(osm.fetch_map_data(BBOX))
+    assert checked == [3]
+
+
+def test_the_database_refuses_a_preview_that_writes(trails, monkeypatch):
+    def write(data, session, run):
+        session.execute(text("update public.canonical_routes set name = 'x'"))
+
+    monkeypatch.setattr(preview, "import_map_data", write)
+    with pytest.raises(InternalError, match="read-only transaction"):
+        preview.preview_import(osm.fetch_map_data(BBOX))
+
+
+def test_the_command_previews(trails, monkeypatch, capsys):
+    before = state()
+    monkeypatch.setattr(sys, "argv", ["seed_osm", f"--bbox={BBOX}", "--dry-run"])
+    monkeypatch.setattr(seed_osm, "enrich", lambda: pytest.fail("Not in a preview"))
+    seed_osm.main()
+    assert "PREVIEW. Nothing was changed." in capsys.readouterr().out
+    assert state() == before
+    monkeypatch.setattr(sys, "argv", ["seed_osm", "--sample", "--dry-run"])
+    with pytest.raises(SystemExit):
+        seed_osm.main()
+
+
 # --- Two at the same time ---
 
 
@@ -272,6 +373,8 @@ def test_a_second_import_is_refused(trails, client, monkeypatch, capsys):
             osm.seed_canonical_routes(BBOX)
         with pytest.raises(SystemExit, match="Nothing was done"):
             seed_osm.main()
+        with pytest.raises(TrailsBusy):
+            preview.preview_import(osm.fetch_map_data(BBOX))
         monkeypatch.setattr(admin, "seed_and_enrich", lambda _: pytest.fail("Ran"))
         answer = client.post("/api/v1/admin/seed-osm")
         assert answer.status_code == 409 and "Another import" in answer.json()["detail"]
@@ -292,6 +395,7 @@ def test_an_import_holds_nothing_while_it_fetches(trails, monkeypatch):
 
     monkeypatch.setattr(osm, "fetch_access", fetch)
     assert osm.seed_canonical_routes(BBOX) == 3
+    preview.preview_import(osm.fetch_map_data(BBOX))
 
 
 def test_hikers_can_rate_a_trail_while_it_is_imported(trails, monkeypatch):

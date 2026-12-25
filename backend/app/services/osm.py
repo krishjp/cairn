@@ -117,12 +117,16 @@ class OverpassError(RuntimeError):
 class ImportRun:
     """
     The trails imported so far, the names of others that turned out to be one, and the
-    paths and roads around them, if known.
+    paths and roads around them, if known. The rest is what the owner may want to know:
+    names and why they were left out, with our trail if we have it, and the trails that
+    couldn't be changed.
     """
 
     network: Optional[PathNetwork] = None
     done: set[int] = field(default_factory=set)
     other_names: Dict[int, List[str]] = field(default_factory=dict)
+    left_out: List[tuple[str, str, Optional[int]]] = field(default_factory=list)
+    unchanged: Dict[int, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -513,8 +517,10 @@ def _left_as_it_is(
         if route and not have_same_name(route.name, name):
             route = None
     if not route:
+        run.left_out.append((name, why, None))
         logger.info(f"Left out {name} ({element['id']}): it {why}.")
     elif route.id not in run.done:  # Otherwise only a part of it is meant
+        run.left_out.append((route.name, why, route.id))
         logger.warning(
             f"{route.name} (trail {route.id}) {why} on OpenStreetMap ({element['id']}). "
             "It was left as it is."
@@ -526,7 +532,7 @@ def _left_as_it_is(
 def _from_trailhead(
     line: LineString,
     route: Optional[CanonicalRoute],
-    network: Optional[PathNetwork],
+    run: ImportRun,
     session: Session,
 ) -> LineString:
     """
@@ -535,9 +541,10 @@ def _from_trailhead(
     """
     if route:
         line = facing(line, to_shape(route.geometry))
-    if not network or not network.starts_at_wrong_end(line):
+    if not run.network or not run.network.starts_at_wrong_end(line):
         return line
     if route and not turn_round(route, session):
+        run.unchanged[route.id] = "a name or notice has a mile marker, so not turned"
         logger.warning(
             f"{route.name} (trail {route.id}) still starts at its far end: a section's "
             "name or a notice has a mile marker."
@@ -596,6 +603,8 @@ def import_trail(
         whole = join_way(way["line"], line)
         if whole is None:
             logger.warning(f"Kept the old line of {name} ({osm_id}): its start moved.")
+            if route:
+                run.unchanged[route.id] = "its start moved, so it kept its old line"
             return route
         missing_share = way["length_m"] / trail.length
         line, trail = whole, TrailLine.of(whole)
@@ -603,10 +612,11 @@ def import_trail(
         line = end_line(line, end.starts[0]["at"], end.at)
         if line is None:
             logger.warning(f"Kept the old line of {name} ({osm_id}): it moved.")
+            run.unchanged[route.id] = "its end moved, so it kept its old line"
             return route
         trail = TrailLine.of(line)
     else:
-        line = _from_trailhead(line, route, run.network, session)
+        line = _from_trailhead(line, route, run, session)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
         if same.id in run.done or not have_same_name(same.name, name):
@@ -621,6 +631,7 @@ def import_trail(
             f"Kept the old line of {route.name} ({osm_id}): "
             "it has sections that the new one doesn't pass."
         )
+        run.unchanged[route.id] = "a section isn't on its new line, so it kept the old"
         return route
 
     # Places along it and suggested parts are measured on the old line. Changed with
@@ -670,15 +681,18 @@ def import_trails(
     session: Session,
     network: Optional[PathNetwork] = None,
     official: Optional[tuple[List[Dict], str]] = None,
+    run: Optional[ImportRun] = None,
 ) -> int:
     """
     With a `network`, trails start where people can reach them, and an admin is asked
     about those nobody can start on, and with `context` also about those that go on past
     the place they are named after. With `official` trails and their bbox, an admin is
-    also asked about those that differ or are missing. Each trail is saved when it's
-    done, so stopping this leaves whole trails, and running it again does the rest.
+    also asked about those that differ or are missing. A `run` is filled in with what
+    happened. Each trail is saved when it's done, so stopping this leaves whole trails,
+    and running it again does the rest.
     """
-    count, lines, run = 0, {}, ImportRun(network)
+    count, lines, run = 0, {}, run or ImportRun()
+    run.network = network
 
     def order(element: Dict[str, Any]) -> int:
         """Hikes that need another trail's line right after it, so they keep their name"""
@@ -774,11 +788,15 @@ def fetch_map_data(bbox: str) -> MapData:
     return data
 
 
-def import_map_data(data: MapData, session: Session) -> int:
+def import_map_data(
+    data: MapData, session: Session, run: Optional[ImportRun] = None
+) -> int:
     if not data.elements:
         return 0
     official = (data.official, data.bbox) if data.official else None
-    count = import_trails(data.elements, data.context, session, data.network, official)
+    count = import_trails(
+        data.elements, data.context, session, data.network, official, run
+    )
     if data.areas is not None:
         set_areas(data.areas, data.bbox, session)
         session.commit()
