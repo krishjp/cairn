@@ -46,6 +46,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B21 | Keep a side trail as it is | Nothing changes, and it isn't asked about again |
 | B22 | As an admin, answer a trail that the official map shows differently | The map follows the pick. The official line keeps hikes, ratings and sections; importing again keeps the answer |
 | B23 | Add a trail that only the official map has, or leave it out | An added one can be searched and hiked under the name given; neither is asked about again |
+| B24 | Import a park whose trails are already there under another id or name | Each stays one trail with its hikes and ratings, and search finds it by its other name |
 
 ## C. Ranking
 

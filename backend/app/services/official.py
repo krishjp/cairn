@@ -157,6 +157,16 @@ def misses_part(ours: LineString, official: LineString) -> bool:
     return is_same_ground and abs(lengths[0] - lengths[1]) >= enough
 
 
+def overlap(a: LineString, b: LineString, reach_m: float) -> float:
+    """The share of each line that is this close to the other, whichever is less."""
+    latitude = b.coords[0][1]
+    a, b = _flat(a, latitude), _flat(b, latitude)
+    return min(
+        one.intersection(other.buffer(reach_m)).length / one.length
+        for one, other in ((a, b), (b, a))
+    )
+
+
 def _is_near(a: LineString, b: LineString) -> bool:
     latitude = b.coords[0][1]
     return _flat(a, latitude).dwithin(_flat(b, latitude), SAME_TRAIL_M)

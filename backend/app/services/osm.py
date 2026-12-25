@@ -3,13 +3,14 @@
 import json
 import logging
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
-from geoalchemy2.shape import from_shape
+from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
-from sqlmodel import Session, delete, select
+from sqlmodel import Session, delete, func, select
 
 from app.core.constants import DEFAULT_SEED_BBOX
 from app.core.db import engine
@@ -24,11 +25,13 @@ from app.services.official import (
     added_before,
     compare_official,
     fetch_official_trails,
+    overlap,
+    same_name,
     used_line,
 )
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_sections
-from app.services.trail_line import TrailLine, geodesic_length
+from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
 
 logger = logging.getLogger(__name__)
 
@@ -71,18 +74,35 @@ EDGE_DEGREES = 0.03
 
 # Hikes known to need the way to their start, which services.approaches otherwise asks an
 # admin about: OpenStreetMap names only the last part, far up another trail. By that
-# part's id: the trail that leads to it, and where people set out on it.
+# part's id: the trail that leads to it, under any id it may have, and where people set
+# out on it.
 APPROACHES = {
-    14326868: (14326789, (-112.95153, 37.25997)),  # Angels Landing, from the Grotto
-    16315186: (1244828, (-119.55778, 37.73282)),  # Half Dome, from Happy Isles
+    # Angels Landing, from the Grotto on the West Rim Trail
+    14326868: ((6014581, 14326789), (-112.95153, 37.25997)),
+    # Half Dome, from Happy Isles on the John Muir Trail
+    16315186: ((1244828,), (-119.55778, 37.73282)),
 }
+LEAD_IDS = {id for ids, _ in APPROACHES.values() for id in ids}
 # A trail's start must be this close to the trail that leads to it, and that trail this
 # close to where people set out
 APPROACH_REACH_M = 100.0
+# Two entries are one trail if this share of each line is this close to the other, in
+# metres. Trails of different names can share nearly all of their way, like Zion's East
+# Rim Trail and the stage of the Hayduke Trail along it (95%), so those need more.
+SAME_NAME_OVERLAP = (0.75, 30.0)
+OTHER_NAME_OVERLAP = (0.97, 15.0)
 
 
 class OverpassError(RuntimeError):
     """The trails couldn't be fetched."""
+
+
+@dataclass
+class ImportRun:
+    """The trails imported so far, and the names of others that turned out to be one."""
+
+    done: set[int] = field(default_factory=set)
+    other_names: Dict[int, List[str]] = field(default_factory=dict)
 
 
 def _overpass(query: str) -> Optional[List[Dict[str, Any]]]:
@@ -319,9 +339,11 @@ def _known_way(ids: List[int], line: LineString, session: Session) -> Optional[D
     known = next((APPROACHES[id] for id in ids if id in APPROACHES), None)
     if not known:
         return None
-    lead_id, trailhead = known
+    lead_ids, trailhead = known
     lead = session.exec(
-        select(CanonicalRoute).where(CanonicalRoute.osm_id.in_([lead_id, -lead_id]))
+        select(CanonicalRoute)
+        .where(CanonicalRoute.osm_id.in_([*lead_ids, *(-id for id in lead_ids)]))
+        .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
     ).first()
     if not lead:
         return None
@@ -344,13 +366,51 @@ def _known_way(ids: List[int], line: LineString, session: Session) -> Optional[D
     }
 
 
-def import_trail(
-    element: Dict[str, Any], context: Optional[List[Dict]], session: Session
+def _same_trail(
+    name: str, line: LineString, session: Session
 ) -> Optional[CanonicalRoute]:
     """
-    Add an OSM way or relation as a trail, or update the trail it became before.
+    The trail we have along the same ground, which OpenStreetMap can have under several
+    ids: as a path, as the hiking route made of it, or under another name.
+    """
+    reach = SAME_NAME_OVERLAP[1] / METERS_PER_DEGREE * 2
+    routes = session.exec(
+        select(CanonicalRoute)
+        .where(
+            CanonicalRoute.parent_id.is_(None),
+            func.ST_DWithin(CanonicalRoute.geometry, from_shape(line, 4326), reach),
+        )
+        .order_by(CanonicalRoute.id)
+    ).all()
+    found = []
+    for route in routes:
+        is_same_name = same_name(route.name) == same_name(name)
+        share, reach_m = SAME_NAME_OVERLAP if is_same_name else OTHER_NAME_OVERLAP
+        lines = [to_shape(route.geometry)]
+        approach = session.get(TrailApproach, route.id)
+        if approach and approach.status == "joined":  # OpenStreetMap has only the rest
+            whole = TrailLine.of(lines[0])
+            way_there = approach.ways[0]["length_m"]
+            if way_there < whole.length:
+                lines.append(whole.slice(way_there, whole.length))
+        best = max(overlap(line, ours, reach_m) for ours in lines)
+        if best >= share:
+            found.append((is_same_name, best, route))
+    return max(found, key=lambda f: f[:2])[2] if found else None
+
+
+def import_trail(
+    element: Dict[str, Any],
+    context: Optional[List[Dict]],
+    session: Session,
+    run: Optional[ImportRun] = None,
+) -> Optional[CanonicalRoute]:
+    """
+    Add an OSM way or relation as a trail, or update the trail it became before. None if
+    it isn't a trail of its own, or is one we have under another name or from this run.
     Without `context`, a known trail keeps the named places it had.
     """
+    run = run or ImportRun()
     osm_id = element["id"]
     tags = element.get("tags", {})
     name = tags.get("name") or tags.get("ref") or f"Unnamed Trail {osm_id}"
@@ -393,6 +453,14 @@ def import_trail(
             return route
         missing_share = way["length_m"] / trail.length
         line, trail = whole, TrailLine.of(whole)
+    if not route and (same := _same_trail(name, line, session)):
+        if same.id in run.done or same_name(same.name) != same_name(name):
+            run.other_names.setdefault(same.id, []).append(name)
+            return None
+        # Keeps its hikes and ratings, and is updated from this element from now on
+        same.osm_id = osm_id
+        session.flush()
+        return import_trail(element, context, session, run)
     if route and not move_sections(route, trail, MAX_SECTION_MOVE_M, session):
         logger.warning(
             f"Kept the old line of {route.name} ({osm_id}): "
@@ -433,17 +501,31 @@ def import_trails(
     With a `network`, also asks an admin about trails nobody can start on, and with
     `official` trails and their bbox, about those that differ or are missing.
     """
-    count, lines = 0, {}
-    # Those that need another trail's line come after it
-    for element in sorted(elements, key=lambda e: abs(e["id"]) in APPROACHES):
-        route = import_trail(element, context, session)
+    count, lines, run = 0, {}, ImportRun()
+
+    def order(element: Dict[str, Any]) -> int:
+        """Hikes that need another trail's line right after it, so they keep their name"""
+        id = abs(element["id"])
+        return 0 if id in LEAD_IDS else 1 if id in APPROACHES else 2
+
+    for element in sorted(elements, key=order):
+        route = import_trail(element, context, session, run)
         if route:
             count += 1
+            run.done.add(route.id)
             line = osm_element_to_line(element)
             lines[route.id] = (route.name, line)
             if network and not used_line(route, session):
                 suggest_approach(route, line, network, session)
         session.commit()
+    # Last, since importing a trail replaces its aliases
+    for route_id, names in run.other_names.items():
+        route = session.get(CanonicalRoute, route_id)
+        aliases = [*(route.aliases or "").split("\n"), *names]
+        aliases = [a for a in dict.fromkeys(aliases) if a and a != route.name]
+        route.aliases = "\n".join(aliases) or None
+        logger.info(f"{route.name} is also mapped as {', '.join(names)}.")
+    session.commit()
     if official:
         features, bbox = official
         compare_official(features, lines, bbox, session)
