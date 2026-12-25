@@ -38,6 +38,7 @@ from app.services.trail_line import (
     facing,
     geodesic_length,
 )
+from app.services.trail_rules import MIN_CLOSED_M, closed_part, why_left_out
 from app.services.turning import turn_round
 
 logger = logging.getLogger(__name__)
@@ -150,14 +151,36 @@ def fetch_hiking_routes(bbox: str) -> Optional[List[Dict[str, Any]]]:
     """
     query = f"""
     [out:json][timeout:60];
+    relation["route"="hiking"]({bbox})->.r;
     (
-      relation["route"="hiking"]({bbox});
+      relation.r;
       way["hiking"="yes"]({bbox});
       way["route"="hiking"]({bbox});
     );
     out geom;
+    way(r.r);
+    out tags;
     """
-    return _overpass(query)
+    elements = _overpass(query)
+    return None if elements is None else with_way_tags(elements)
+
+
+def with_way_tags(elements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Puts the tags of the routes' ways, which come after them without a line, on their
+    members.
+    """
+    tags = {
+        element["id"]: element.get("tags", {})
+        for element in elements
+        if element["type"] == "way" and "geometry" not in element
+    }
+    routes = [e for e in elements if e["type"] != "way" or "geometry" in e]
+    for route in routes:
+        for member in route.get("members", []):
+            if member["type"] == "way" and member.get("ref") in tags:
+                member["tags"] = tags[member["ref"]]
+    return routes
 
 
 def fetch_named_paths(bbox: str) -> Optional[List[Dict[str, Any]]]:
@@ -218,8 +241,12 @@ def _is_inside(element: Dict[str, Any], bbox: str) -> bool:
 def with_named_trails(
     elements: List[Dict[str, Any]], paths: List[Dict[str, Any]], bbox: str
 ) -> List[Dict[str, Any]]:
-    """The hiking routes, and the trails made of named paths that aren't one of them."""
-    trails = named_trails(paths, [e for e in elements if e["type"] == "relation"])
+    """
+    The hiking routes, and the trails made of named paths that aren't one of them. Has
+    closed ones too, for import_trails to tell which trails we have are closed.
+    """
+    routes = [e for e in elements if e["type"] == "relation"]
+    trails = named_trails(paths, routes) + named_trails(paths, routes, closed=True)
     trails = [trail for trail in trails if _is_inside(trail, bbox)]
     # A single way of a trail that is now complete isn't a trail itself
     joined = {member["ref"] for trail in trails for member in trail["members"]}
@@ -416,6 +443,51 @@ def _same_trail(
     return max(found, key=lambda f: f[:2])[2] if found else None
 
 
+def _name_of(element: Dict[str, Any]) -> str:
+    tags = element.get("tags", {})
+    return tags.get("name") or tags.get("ref") or f"Unnamed Trail {element['id']}"
+
+
+def _is_known(element: Dict[str, Any], name: str):
+    """The condition for the trails an element became before."""
+    osm_id = element["id"]
+    if osm_id > 0:
+        return CanonicalRoute.osm_id == osm_id
+    # From named_trails, whose lowest way can change
+    ways = [member["ref"] for member in element["members"]]
+    return CanonicalRoute.osm_id.in_([-way for way in ways]) | (
+        CanonicalRoute.osm_id.in_(ways) & (CanonicalRoute.name == name)
+    )
+
+
+def _left_as_it_is(
+    element: Dict[str, Any], why: str, run: ImportRun, session: Session
+) -> Optional[CanonicalRoute]:
+    """
+    The trail we have already for an element that isn't imported, if any. People have
+    rated it, so it is only logged for an admin to look at.
+    """
+    name, line = _name_of(element), osm_element_to_line(element)
+    route = session.exec(
+        select(CanonicalRoute)
+        .where(_is_known(element, name))
+        .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
+    ).first()
+    if not route and line:
+        route = _same_trail(name, line, session)
+        if route and same_name(route.name) != same_name(name):
+            route = None
+    if not route:
+        logger.info(f"Left out {name} ({element['id']}): it {why}.")
+    elif route.id not in run.done:  # Otherwise only a part of it is meant
+        logger.warning(
+            f"{route.name} (trail {route.id}) {why} on OpenStreetMap ({element['id']}). "
+            "It was left as it is."
+        )
+        return route
+    return None
+
+
 def _from_trailhead(
     line: LineString,
     route: Optional[CanonicalRoute],
@@ -455,23 +527,17 @@ def import_trail(
     run = run or ImportRun()
     osm_id = element["id"]
     tags = element.get("tags", {})
-    name = tags.get("name") or tags.get("ref") or f"Unnamed Trail {osm_id}"
+    name = _name_of(element)
     line = osm_element_to_line(element)
     if line is None:
         return None
     trail = TrailLine.of(line)
-    known = CanonicalRoute.osm_id == osm_id
-    if osm_id < 0:  # From named_trails, whose lowest way can change
-        if trail.length < MIN_TRAIL_M:
-            return None
-        ways = [member["ref"] for member in element["members"]]
-        known = CanonicalRoute.osm_id.in_([-way for way in ways]) | (
-            CanonicalRoute.osm_id.in_(ways) & (CanonicalRoute.name == name)
-        )
+    if osm_id < 0 and trail.length < MIN_TRAIL_M:
+        return None
     # Locked so that nobody adds a section to the old line meanwhile
     route = session.exec(
         select(CanonicalRoute)
-        .where(known)
+        .where(_is_known(element, name))
         .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -556,7 +622,18 @@ def import_trails(
         id = abs(element["id"])
         return 0 if id in LEAD_IDS else 1 if id in APPROACHES else 2
 
+    left_out = []
     for element in sorted(elements, key=order):
+        why = why_left_out(element)
+        if why:
+            left_out.append((element, why))
+            continue
+        closed_m, share = closed_part(element)
+        if closed_m >= MIN_CLOSED_M:
+            logger.warning(
+                f"{share:.0%} of {_name_of(element)} ({element['id']}) is closed to "
+                "hikers on OpenStreetMap. Its trail may need a notice."
+            )
         route = import_trail(element, context, session, run)
         if route:
             count += 1
@@ -569,6 +646,12 @@ def import_trails(
                 line = join_way(approach.ways[0]["line"], line) or line
             lines[route.id] = (route.name, line)
         session.commit()
+    closed = []
+    for element, why in left_out:
+        route = _left_as_it_is(element, why, run, session)
+        if route:
+            lines.setdefault(route.id, (route.name, to_shape(route.geometry)))
+        closed.append(osm_element_to_line(element))
     # Last, since importing a trail replaces its aliases
     for route_id, names in run.other_names.items():
         route = session.get(CanonicalRoute, route_id)
@@ -579,7 +662,8 @@ def import_trails(
     session.commit()
     if official:
         features, bbox = official
-        compare_official(features, lines, bbox, session, network)
+        closed = [line for line in closed if line]
+        compare_official(features, lines, bbox, session, network, closed)
     # Hikes that matched nothing get checked against the new trails
     session.exec(delete(SectionSuggestion))
     session.commit()

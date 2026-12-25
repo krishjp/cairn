@@ -10,7 +10,7 @@ import logging
 import re
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 import numpy as np
 import requests
@@ -242,11 +242,14 @@ def _around(ours: LineString, official: shapely.Geometry) -> shapely.Geometry:
 
 
 def _missing_m(
-    line: LineString, session: Session, ours: Optional[Dict[int, LineString]] = None
+    line: LineString,
+    session: Session,
+    ours: Optional[Dict[int, LineString]] = None,
+    closed: Iterable[LineString] = (),
 ) -> float:
     """
-    How much of a line is on none of our trails, whatever they are called. `ours` has
-    lines to use for some of them instead of the saved ones.
+    How much of a line is on none of our trails, whatever they are called, nor `closed`.
+    `ours` has lines to use for some of our trails instead of the saved ones.
     """
     ours = ours or {}
     bounds = shapely.box(*line.bounds).buffer(SAME_PATH_M / METERS_PER_DEGREE * 2)
@@ -260,7 +263,7 @@ def _missing_m(
     ).all()
     latitude = line.coords[0][1]
     left = in_metres(line, latitude)
-    for our_line in [*ours.values(), *(to_shape(r.geometry) for r in routes)]:
+    for our_line in [*ours.values(), *(to_shape(r.geometry) for r in routes), *closed]:
         left = left.difference(_around(in_metres(our_line, latitude), left))
     return left.length
 
@@ -271,19 +274,20 @@ def compare_official(
     bbox: str,
     session: Session,
     network: Optional[PathNetwork] = None,
+    closed: Iterable[LineString] = (),
 ) -> None:
     """
     Asks an admin about official trails that differ from ours or are missing, unless one
     has decided already. `ours` has the name and line of each trail just imported, as OSM
     has it but with the way to its start. With a `network`, trails we don't have start
-    where people can reach them.
+    where people can reach them. The ground of `closed` trails isn't asked about.
     """
     south, west, north, east = (float(value) for value in bbox.split(","))
     area = shapely.box(west, south, east, north)
     whole_area = area.buffer(EDGE_DEGREES)
     trails = [t for t in join_official(features) if t["line"].intersects(area)]
     trails.sort(key=lambda t: -t["line"].length)
-    found = [_compare(trail, ours, whole_area, session) for trail in trails]
+    found = [_compare(trail, ours, whole_area, session, closed) for trail in trails]
 
     # That takes a while, and an admin can answer meanwhile. So the questions are only
     # read now, and locked until they are saved.
@@ -332,6 +336,7 @@ def _compare(
     ours: Dict[int, tuple[str, LineString]],
     whole_area: shapely.Polygon,
     session: Session,
+    closed: Iterable[LineString],
 ) -> tuple[Optional[int], bool]:
     """The trail of ours that an official one is, if any, and whether to ask about it."""
     name, line = same_name(trail["name"]), trail["line"]
@@ -340,7 +345,7 @@ def _compare(
         for id, (our_name, our_line) in ours.items()
         if same_name(our_name) == name and _is_near(our_line, line)
     }
-    missing_m = _missing_m(line, session, same)
+    missing_m = _missing_m(line, session, same, closed)
     if not same:
         length_m = in_metres(line, line.coords[0][1]).length
         return None, missing_m > MAX_KNOWN_SHARE * length_m

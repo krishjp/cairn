@@ -59,6 +59,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B32 | Look at a long trail's sections on its page, in "Which part?" and when matching a hike | Each says once that lengths are one way, not on every section. The whole trail says what its page does |
 | B33 | Search for a park | Trails with that in their name, then the others in that park |
 | B34 | Import a park again that has a trail starting at its far end, with a section | The trail starts at the road, and its section, places and climb are where they were on the ground. Importing once more changes nothing |
+| B35 | Import a park again after a trail in it has closed on OpenStreetMap | It stays as it was, with its hikes and ratings, and the log names it. In a new database it isn't added |
 
 ## C. Ranking
 
