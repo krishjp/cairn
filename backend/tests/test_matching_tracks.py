@@ -27,6 +27,10 @@ def line(*corners, step=6.0):
     return points
 
 
+# Switchbacks 100 m wide and 70 m apart, over 2 km long
+ZIGZAG = [(100 * ((i + 1) // 2 % 2), 70 * (i // 2)) for i in range(28)]
+
+
 def degrees(points):
     return [(float(5 + x * M), float(5 + y * M)) for x, y in points]
 
@@ -81,6 +85,55 @@ def upload(client):
     return upload
 
 
+def every(points, seconds):
+    """What a tracker keeps that saves a position this often."""
+    kept, due = [], 0.0
+    for point in points:
+        if point[2] >= due:
+            kept.append(point)
+            due = point[2] + seconds
+    return kept if kept[-1] is points[-1] else [*kept, points[-1]]
+
+
+def test_few_points_on_a_winding_trail(add, upload):
+    """Straight lines between them cut the corners, but every point is on the trail."""
+    trail = add("Zigzag", ZIGZAG)
+    walk = line(*ZIGZAG, *ZIGZAG[-2::-1])
+
+    assert upload(every(timed(walk), 180))["route_id"] == trail.id
+
+
+def test_few_points_beside_a_trail_are_not_on_it(add, upload):
+    add("Zigzag", ZIGZAG)
+    road = line((-40, 0), (-40, 1000))
+
+    answer = upload(every(timed(road), 180))
+    assert (answer["route_id"], answer["suggestion"]) == (None, None)
+
+
+def test_few_points_with_a_long_way_round_between_them(add, upload):
+    """Both ends of a horseshoe were reached, but far too fast for the way round."""
+    horseshoe = [(0, 0), (1500, 0), (1500, 60), (0, 60)]
+    add("Horseshoe", horseshoe)
+    straight = timed([(0, -1000), (0, 0), (0, 60), (0, 1000)])
+
+    answer = upload(straight)
+    assert (answer["route_id"], answer["suggestion"]) == (None, None)
+
+
+@pytest.mark.parametrize("nearer", ["first", "second"])
+def test_the_closer_of_two_paths_side_by_side(add, upload, nearer):
+    """Points this far apart are near enough to both, so how near decides."""
+    trails = {
+        "first": add("Upper", [(0, 0), (0, 3000)]),
+        "second": add("Lower", [(12, 0), (12, 3000)]),
+    }
+    x = 2 if nearer == "first" else 10
+    walk = timed([(x, y) for y in range(0, 3001, 250)])
+
+    assert upload(walk)["route_id"] == trails[nearer].id
+
+
 def test_jumps_are_not_hiked(add, upload):
     """A position 100 m off now and then, as under cliffs."""
     trail = add("Valley", [(0, 0), (0, 2000)])
@@ -116,6 +169,26 @@ def test_a_track_without_times_stays_as_it_is():
     body = "".join(f'<trkpt lat="{5 + i * M}" lon="5"/>' for i in range(500))
     data = f'<gpx version="1.1"><trk><trkseg>{body}</trkseg></trk></gpx>'.encode()
     assert parse_gpx(data).distance_m == pytest.approx(499, rel=0.01)
+
+
+def test_gap_in_the_middle_does_not_hide_the_whole_trail(add, upload):
+    """An eighth wasn't recorded, more than a hike may leave a trail for."""
+    trail = add("Valley", [(0, 0), (0, 6000)])
+    walk = timed(line((0, 0), (0, 6000)))
+    kept = [p for p in walk if not 2600 < p[1] < 3400]
+
+    assert upload(kept)["route_id"] == trail.id
+
+
+def test_too_long_a_gap_offers_the_part_before_it(add, upload):
+    add("Short", [(0, 0), (0, 1600)])
+    walk = timed(line((0, 0), (0, 1600)))
+    kept = [p for p in walk if not 900 < p[1] < 1380]
+
+    answer = upload(kept)
+
+    assert answer["route_id"] is None
+    assert answer["suggestion"]["end_m"] == pytest.approx(900, abs=40)
 
 
 def test_strava_times_are_kept(session, me):

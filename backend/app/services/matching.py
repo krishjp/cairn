@@ -38,6 +38,10 @@ MAX_BREAK_SHARE = 0.1
 # A hike that covers a whole trail and goes on elsewhere, or returns another way, is
 # offered that trail if at least this much of the hike is on it.
 MOST_OF_HIKE = 0.5
+# Between two points of a recording that are both on a trail and at least this far apart,
+# the hiker followed the trail, unless that is so many times further than straight on.
+MIN_APART_M = 50.0
+MAX_DETOUR = 4.0
 
 
 @dataclass
@@ -133,6 +137,8 @@ def measure_on_trail(
         return 0.0, None
     position, weight = hike.position, hike.weight
     on = _near(hike.points, _tree(trail_flat[nearby], trail_flat[nearby + 1]), buffer_m)
+    followed, _, _ = _between_points(line, trail, hike.local, nearby, position[~on])
+    on |= _within(position, followed)
     metres = round(float(weight[on].sum()), 1)
     if not activity.track_times:
         return metres, None
@@ -143,6 +149,67 @@ def measure_on_trail(
     position, half = position[on], weight[on] / 2
     seconds = (time_at(position + half) - time_at(position - half)).sum()
     return metres, round(float(seconds)) or None
+
+
+def _within(position, ranges):
+    """Which positions are in any of the (start, end) ranges."""
+    inside = np.zeros(len(position), dtype=bool)
+    for start, end in ranges:
+        inside |= (position >= start) & (position <= end)
+    return inside
+
+
+def _between_points(hike: TrailLine, trail: TrailLine, local, nearby, off):
+    """
+    Where a recording has two points on the trail and nothing in between, so that a
+    straight line cuts the trail's corners. `off` are positions on the hike that aren't
+    near the trail. Returns the parts of the hike that followed the trail after all, the
+    parts of the trail they are on, and those that weren't recorded.
+    """
+    apart = np.hypot(*np.diff(local(hike.vertices), axis=0).T) >= MIN_APART_M
+    recorded = np.diff(hike.vertices_at) > 0
+    strays = np.zeros(len(recorded), dtype=bool)
+    at = np.searchsorted(hike.vertices_at, off, side="right") - 1
+    strays[np.clip(at, 0, len(strays) - 1)] = True
+    unrecorded = np.zeros(len(recorded), dtype=bool)
+    unrecorded[np.asarray(hike.gaps, dtype=int) - 1] = True
+    steps = np.flatnonzero(apart & ((strays & recorded) | unrecorded))
+    if not len(steps):
+        return [], [], []
+
+    # Every place on the trail that each of the points is near
+    ends = np.union1d(steps, steps + 1)
+    points, trail_flat = local(hike.vertices[ends]), local(trail.points)
+    segments = _tree(trail_flat[nearby], trail_flat[nearby + 1])
+    point, segment = segments.query(
+        shapely.points(points), "dwithin", settings.MATCH_BUFFER_METERS
+    )
+    segment = nearby[segment]
+    start = trail_flat[segment]
+    along = trail_flat[segment + 1] - start
+    share = ((points[point] - start) * along).sum(axis=1) / (along**2).sum(axis=1)
+    place = trail.at[segment] + np.clip(share, 0, 1) * trail.steps[segment]
+    order = np.argsort(point, kind="stable")
+    places = np.split(place[order], np.cumsum(np.bincount(point, minlength=len(ends))))
+
+    on_hike, on_trail, missing = [], [], []
+    for step in steps:
+        a = places[np.searchsorted(ends, step)]
+        b = places[np.searchsorted(ends, step + 1)]
+        if not len(a) or not len(b):
+            continue
+        away = np.abs(a[:, None] - b[None, :])
+        first, second = np.unravel_index(away.argmin(), away.shape)
+        straight = np.hypot(*np.diff(local(hike.vertices[step : step + 2]), axis=0)[0])
+        if away[first, second] > MAX_DETOUR * straight:
+            continue
+        part = tuple(sorted((float(a[first]), float(b[second]))))
+        if recorded[step]:
+            on_hike.append(tuple(hike.vertices_at[step : step + 2]))
+            on_trail.append(part)
+        else:
+            missing.append(part)
+    return on_hike, on_trail, missing
 
 
 class _Hike:
@@ -186,10 +253,15 @@ def _fit(
 
     line, step = hike.line, hike.step
     on = _near(hike.points, _tree(trail_flat[nearby], trail_flat[nearby + 1]), buffer_m)
+    on_hike, followed, missing = _between_points(
+        line, trail, hike.local, nearby, hike.position[~on]
+    )
+    on |= _within(hike.position, on_hike)
     on_trail = float(hike.weight[on].sum() / hike.weight.sum())
 
     points, position, weight = _samples(trail, nearby, trail_flat, step)
     hiked = _near(shapely.points(points), hike.tree, buffer_m)
+    hiked |= _within(position, followed)
     if not hiked.any():
         return None
     position, weight = position[hiked], weight[hiked]
@@ -197,6 +269,25 @@ def _fit(
     # The hike may also touch the trail elsewhere, so keep its main continuous part.
     longest_break = max(MAX_BREAK_M, MAX_BREAK_SHARE * line.length)
     breaks = np.flatnonzero(np.diff(position) > longest_break) + 1
+    # A gap in the recording doesn't end it, if enough on both sides was recorded. If
+    # too little was, only what is between gaps was hiked for certain.
+    apart = np.flatnonzero(np.diff(position) > MIN_APART_M) + 1
+    in_gap = _within((position[apart - 1] + position[apart]) / 2, missing)
+    fits = [
+        _main_part(trail, on_trail, position, weight, divided_at, step)
+        for divided_at in (
+            np.setdiff1d(breaks, apart[in_gap]),
+            breaks,
+            np.union1d(breaks, apart[in_gap]),
+        )
+    ]
+    return next((fit for fit in fits if fit.is_hiked), fits[1])
+
+
+def _main_part(
+    trail: TrailLine, on_trail: float, position, weight, breaks, step: float
+) -> Fit:
+    """The longest of the parts of a trail that a hike covers, divided at `breaks`."""
     parts = [
         (float(w.sum()), max(float(p[0] - w[0] / 2), 0.0), float(p[-1] + w[-1] / 2))
         for p, w in zip(np.split(position, breaks), np.split(weight, breaks))
@@ -237,6 +328,19 @@ def calculate_overlap(
     """The share of the activity that lies on the route."""
     fit = fit_hike(TrailLine.of(activity_shape), TrailLine.of(route_shape), buffer_m)
     return fit.on_trail if fit else 0.0
+
+
+def _metres_away(hike: TrailLine, trail: TrailLine) -> float:
+    """How far a recording's points are from a trail, on average over those near it."""
+    local = _Local(hike)
+    trail_flat = local(trail.points)
+    _, away = _tree(trail_flat[:-1], trail_flat[1:]).query_nearest(
+        shapely.points(local(hike.vertices)),
+        max_distance=settings.MATCH_BUFFER_METERS,
+        return_distance=True,
+        all_matches=False,
+    )
+    return float(away.mean()) if len(away) else settings.MATCH_BUFFER_METERS
 
 
 def _score(on_trail: float, covered: float) -> float:
@@ -305,8 +409,13 @@ def find_match(
             )
 
     if matches:
-        score, _, route = max(matches, key=lambda m: (m[0], m[1], -m[2].id))
-        return (route, score), None
+        best = max(m[:2] for m in matches)
+        routes = [m[2] for m in matches if m[:2] == best]
+        if len(routes) > 1:  # Such as two paths side by side
+            routes.sort(
+                key=lambda r: (_metres_away(hike, TrailLine.of(r.geometry)), r.id)
+            )
+        return (routes[0], best[0]), None
     if partial or mixed:
         _, _, trail, fit = max(partial or mixed, key=lambda p: (p[0], p[1], -p[2].id))
         return None, (trail, fit)
