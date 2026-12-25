@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, withArticle } from './sections.ts';
+import { byPopularity, byRating, hasParts, hikedLength, onTrail, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailDistance, withArticle } from './sections.ts';
 
 const MILE = 1609.34;
 
@@ -73,4 +73,12 @@ test('says how much of a trail was hiked', () => {
   const trail = { id: 1, name: 'Bommer Ridge', length_m: 6116 };
   assert.equal(hikedLength({ is_whole: false, start_m: 161, end_m: 3058, trail }), '1.8 of 3.8 mi');
   assert.equal(hikedLength({ is_whole: true, start_m: 0, end_m: 6116, trail }), 'all 3.8 mi');
+});
+
+test('one-way trails count the way back, unless people hike through', () => {
+  assert.equal(trailDistance({ length_m: 2.07 * MILE, is_one_way: true }), '4.1 mi round trip');
+  assert.equal(trailDistance({ length_m: 12.5 * MILE, is_one_way: true }), '12.5 mi one way');
+  assert.equal(trailDistance({ length_m: 3 * MILE, is_one_way: true, parent: { id: 1, name: 'JMT' } }), '3.0 mi one way');
+  assert.equal(trailDistance({ length_m: 3 * MILE, is_one_way: false }), '3.0 mi');
+  assert.equal(trailDistance({ length_m: null, is_one_way: true }), null);
 });

@@ -5,6 +5,8 @@ import type { LinePoint } from './trailMap';
 export const METERS_PER_MILE = 1609.34;
 /** Trails longer than this ask "Which part?", even before anyone has added a section. */
 const LONG_TRAIL_M = 15_000;
+/** People come back the same way on one-way trails up to this long, and hike longer ones through: 10 miles. */
+const MAX_RETURN_M = 10 * METERS_PER_MILE;
 /** How far from a named point a position can be and still go by its name. */
 const NEAR_POINT_M = 300;
 /** The longest section name the server takes. */
@@ -84,6 +86,14 @@ export interface HikedTrail extends Suggestion {
 export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<HikedTrail, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
   const miles = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
   return is_whole ? `all ${miles(trail.length_m)} mi` : `${miles(end_m - start_m)} of ${miles(trail.length_m)} mi`;
+}
+
+/** "4.1 mi round trip", as other sites count it, or "12.5 mi one way" for sections and long trails. */
+export function trailDistance({ length_m, is_one_way, parent }: Pick<TrailSummary, 'length_m' | 'is_one_way' | 'parent'>): string | null {
+  if (!length_m) return null;
+  const miles = (meters: number) => `${(meters / METERS_PER_MILE).toFixed(1)} mi`;
+  if (!is_one_way) return miles(length_m);
+  return parent || length_m > MAX_RETURN_M ? `${miles(length_m)} one way` : `${miles(2 * length_m)} round trip`;
 }
 
 /** Whether to ask which part of the trail was hiked. */

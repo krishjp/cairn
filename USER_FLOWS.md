@@ -36,7 +36,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B15 | Upload a hike on no known trail and name it | Shows "Being checked"; nobody else can find it |
 | B16 | As an admin, rename and approve it | Hiker can rank it under the new name; others can find it |
 | B17 | As an admin, decline it with a note | Hiker sees the note and can send it in again |
-| B18 | Search for Angels Landing and Half Dome | 2.1 mi and 8.2 mi one way, from the trailhead |
+| B18 | Search for Angels Landing and Half Dome | 4.1 mi and 16.4 mi round trip, from the trailhead. The John Muir Trail stays one way |
 | B19 | As an admin, open New routes after importing a park | Trails that start partway along another one, the most incomplete first |
 | B20 | Pick another place to start, and save | The map and lengths follow the pick; the trail's page shows the new length; importing again keeps it |
 | B21 | Keep a side trail as it is | Nothing changes, and it isn't asked about again |
