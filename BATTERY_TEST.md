@@ -11,14 +11,14 @@ This protocol compares the recorder's presets with each other and with AllTrails
 | Accuracy asked for on iOS | best | 10 m | 100 m |
 | Accuracy asked for on Android | high | high | high |
 | Time between fixes (Android only) | 1 s | 5 s | 30 s |
-| Distance between points | 2 m | 10 m | 25 m |
+| Distance between points | 2 m | 5 m | 10 m |
 | Delivered to the app | at once | every minute | every 5 minutes |
 | iOS may pause when you stop | no | no | yes |
 | Android foreground service | yes | yes | yes |
 
 What to expect from the settings, from reading expo-location 19's source:
 
-- iOS ignores the time between fixes. Accuracy is the only setting that can change what its GPS does; the rest only wake the app less often.
+- iOS ignores the time between fixes. Apple says both a lower accuracy and a longer distance between points can save power, but [gives no figures](https://developer.apple.com/documentation/corelocation/getting-the-current-location-of-a-device) (checked 2026-12-25). Expect accuracy to matter more; the other settings mostly wake the app less often.
 - Delivering in groups keeps fixes in memory until they are handed over. If the app is killed, Balanced can lose about the last minute and Saver about the last 5, plus up to 30 seconds waiting to be written.
 - All presets use the Android foreground service. Without it, Android gives a backgrounded app only a few fixes an hour.
 - After iOS pauses Saver, recording picks up again only after a move of several hundred metres, so expect a gap after a long stop.

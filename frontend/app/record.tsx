@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -30,7 +30,8 @@ import {
 import { KEEP_DELETED_DAYS, daysLeft, type SessionSummary, type StoredPoint } from '../lib/recorder/store';
 import { clock, formatElapsed, hasLostSignal, recordingState, saveProblemText, statusText } from '../lib/recorder/summary';
 import { flushLive, getStore, liveSessionId, liveSince, saveProblem } from '../lib/recorder/task';
-import { Added, addToHikes } from '../lib/recorder/upload';
+import { getSent, sendQueued, subscribeSent } from '../lib/recorder/sendQueued';
+import type { Added } from '../lib/recorder/upload';
 import type { OffTrail } from '../lib/sections';
 
 const REFRESH_MS = 5000;
@@ -73,7 +74,7 @@ export default function Record() {
   const [startPct, setStartPct] = useState('');
   const [showBattery, setShowBattery] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
-  const [addingId, setAddingId] = useState<number | null>(null);
+  const sent = useSyncExternalStore(subscribeSent, getSent);
   // The points are read once, when the trim screen opens, so the refresh doesn't redraw its map
   const [trimming, setTrimming] = useState<{ session: Recording; points: StoredPoint[]; from: number | null; to: number | null } | null>(null);
   // What the latest uploads said; after a restart only what was stored is left
@@ -169,18 +170,18 @@ export default function Record() {
     }
   };
 
-  const handleAdd = (session: Recording) =>
-    run("Couldn't add that hike", async () => {
-      setAddingId(session.id);
-      try {
-        const result = await addToHikes(session.id, user!.id, api);
-        setAdded((prev) => ({ ...prev, [session.id]: result }));
-      } catch (e: any) {
-        throw new Error(`${e.message} The recording is still on this phone.`);
-      } finally {
-        setAddingId(null);
-      }
-    });
+  // What has just been sent, from here or while this screen was closed
+  useEffect(() => {
+    setAdded((prev) => ({ ...sent.results, ...prev }));
+    refresh();
+  }, [sent, refresh]);
+
+  // Queued first, so that nobody waits on a weak signal and nothing is lost if the app closes
+  const handleAdd = (session: Recording) => {
+    getStore().setQueued(session.id, user!.id);
+    refresh();
+    sendQueued(user!.id, api).catch((e) => console.error('Could not send hikes:', e));
+  };
 
   /** The hiker said what to do about a trail this recording was trimmed off. */
   const handleSettled = async (session: Recording, hike: OffTrail, routeId?: number | null) => {
@@ -224,7 +225,12 @@ export default function Record() {
         result={added[s.id]}
         userId={user?.id ?? null}
         disabled={isBusy}
-        isAdding={addingId === s.id}
+        isAdding={sent.sending === s.id}
+        addError={sent.errors[s.id]}
+        onCancelAdd={() => {
+          getStore().setQueued(s.id, null);
+          refresh();
+        }}
         battery={battery}
         onAdd={() => handleAdd(s)}
         onSettled={(hike, routeId) => handleSettled(s, hike, routeId)}
@@ -428,8 +434,11 @@ function PastRecording(props: {
   userId: string | null;
   disabled: boolean;
   isAdding: boolean;
+  /** Why it was not added, when trying again wouldn't help. */
+  addError?: string;
   battery: BatteryProps;
   onAdd: () => void;
+  onCancelAdd: () => void;
   onSettled: (hike: OffTrail, routeId?: number | null) => void;
   onTrim: (from: number | null, to: number | null) => void;
   onApplyTrim: (from: number | null, to: number | null) => void;
@@ -493,8 +502,18 @@ function PastRecording(props: {
           <Text style={styles.sub}>Sign in to add this to your hikes. The recording stays on this phone.</Text>
           <Button label="Sign in" onPress={() => router.push('/auth/email')} />
         </>
+      ) : props.isAdding ? (
+        <Text style={styles.sub}>Adding your hike...</Text>
+      ) : session.queuedBy === userId ? (
+        <>
+          <Text style={styles.sub}>Waiting for a connection. Cairn adds it by itself the next time it can, with the app open.</Text>
+          <Button variant="quiet" label="Don't add it" disabled={props.disabled} onPress={props.onCancelAdd} />
+        </>
       ) : (
-        <Button label={props.isAdding ? 'Adding your hike...' : 'Add to my hikes'} disabled={props.disabled} onPress={props.onAdd} />
+        <>
+          {props.addError && <Text style={styles.error}>Not added: {props.addError} The recording is still on this phone.</Text>}
+          <Button label="Add to my hikes" disabled={props.disabled} onPress={props.onAdd} />
+        </>
       )}
       {session.addedAt !== null && <Text style={styles.sub}>It can't be trimmed any more: Cairn already has this hike as it was added.</Text>}
 

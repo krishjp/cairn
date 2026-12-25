@@ -57,6 +57,8 @@ export type Session = {
   trimTo: number | null;
   /** 1 once the hiker has answered the question about driving. */
   driveAnswered: number | null;
+  /** Who asked for it to be added, while it is waiting for a connection. */
+  queuedBy: string | null;
   /** When the hiker deleted it. It can be brought back until it is removed for good. */
   deletedAt: number | null;
   /** Random, and sent with the hike so that the server knows this recording if it arrives again. */
@@ -67,8 +69,8 @@ export type SessionSummary = Session & { points: number; lastPointAt: number | n
 
 /** Columns added since the first release, in order. */
 const ADDED_COLUMNS = ['gapFrom INTEGER', 'gapTo INTEGER', 'addedAt INTEGER', 'addedBy TEXT', 'routeId INTEGER',
-  'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER', 'recordingId TEXT'];
-export const DB_VERSION = 4;
+  'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER', 'recordingId TEXT', 'queuedBy TEXT'];
+export const DB_VERSION = 5;
 
 /** 128 random bits from SQLite, made anew for each row. Says nothing about the phone. */
 const NEW_ID = 'lower(hex(randomblob(16)))';
@@ -226,7 +228,19 @@ export class Store {
   }
 
   markAdded(sessionId: number, userId: string, routeId: number | null, now: number) {
-    this.db.runSync('UPDATE sessions SET addedAt = ?, addedBy = ?, routeId = ? WHERE id = ?', [now, userId, routeId, sessionId]);
+    this.db.runSync('UPDATE sessions SET addedAt = ?, addedBy = ?, routeId = ?, queuedBy = NULL WHERE id = ?', [now, userId, routeId, sessionId]);
+  }
+
+  /** Waits to be added to this person's hikes, or no longer does. */
+  setQueued(sessionId: number, userId: string | null) {
+    this.db.runSync('UPDATE sessions SET queuedBy = ? WHERE id = ? AND endedAt IS NOT NULL', [userId, sessionId]);
+  }
+
+  /** The recordings waiting to be added for this person, oldest first. Deleted ones don't go. */
+  queued(userId: string): number[] {
+    return this.db
+      .getAllSync<{ id: number }>('SELECT id FROM sessions WHERE queuedBy = ? AND deletedAt IS NULL ORDER BY id', [userId])
+      .map(({ id }) => id);
   }
 
   finish(sessionId: number, now: number) {

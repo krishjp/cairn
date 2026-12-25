@@ -19,7 +19,8 @@ export type Preset = {
 /**
  * What each option does in expo-location 19 (read from its native source):
  * - timeInterval: Android only. The one setting here that lets the GPS rest between fixes.
- * - distanceInterval: drops fixes that are too close together. On iOS the GPS stays on regardless.
+ * - distanceInterval: drops fixes that are too close together. Apple says larger values let iOS power
+ *   down hardware more often, with no figures; at best accuracy don't count on it.
  * - deferredUpdates*: holds fixes in memory and hands them to JS in groups. Saves JS wakeups, not
  *   GPS time, and whatever is being held is lost if the app is killed.
  * - pausesUpdatesAutomatically: iOS only. Does not resume by itself; see task.ts.
@@ -39,11 +40,11 @@ export const PRESETS: Record<PresetId, Preset> = {
   balanced: {
     id: 'balanced',
     name: 'Balanced',
-    summary: 'For most hikes. A point every 10 m.',
+    summary: 'For most hikes. A point every 5 m.',
     options: () => ({
       accuracy: ACCURACY_10M,
       timeInterval: 5000,
-      distanceInterval: 10,
+      distanceInterval: 5,
       deferredUpdatesInterval: 60_000,
       pausesUpdatesAutomatically: false,
     }),
@@ -51,14 +52,14 @@ export const PRESETS: Record<PresetId, Preset> = {
   saver: {
     id: 'saver',
     name: 'Saver',
-    summary: 'A rougher line, a point every 25 m. May miss turns.',
+    summary: 'A rougher line, a point every 10 m. May miss turns.',
     options: (os) => ({
       // iOS ignores timeInterval, so asking for less accuracy is the only way to ease off the GPS.
       // On Android the same accuracy level can mean no fixes away from Wi-Fi and cell towers, so
       // keep GPS there and space the fixes out instead.
       accuracy: os === 'ios' ? ACCURACY_100M : ACCURACY_10M,
       timeInterval: 30_000,
-      distanceInterval: 25,
+      distanceInterval: 10,
       deferredUpdatesInterval: 300_000,
       pausesUpdatesAutomatically: true,
     }),

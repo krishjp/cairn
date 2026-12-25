@@ -203,8 +203,8 @@ test('a database from version 3 keeps every recording and gives each an id', () 
 
   const store = new Store(db);
   const [sessions, ...others] = all();
-  assert.deepEqual([sessions.map(({ recordingId, ...rest }) => rest), ...others], before);
-  assert.equal(db.getAllSync('PRAGMA user_version', [])[0].user_version, 4);
+  assert.deepEqual([sessions.map(({ recordingId, queuedBy, ...rest }) => rest), ...others], before);
+  assert.equal(db.getAllSync('PRAGMA user_version', [])[0].user_version, DB_VERSION);
   const ids = sessions.map((s) => s.recordingId);
   assert.equal(new Set(ids).size, 3);
   for (const id of ids) assert.match(id, /^[0-9a-f]{32}$/);
@@ -241,4 +241,19 @@ test('words about a recording', () => {
   assert.equal(resumeAction(session, false, T0), 'none');
   assert.equal(resumeAction(null, false, T0), 'none');
   assert.equal(resumeAction({ ...session, pausedAt: null }, true, T0), 'ensure');
+});
+
+test('a finished hike waits for whoever queued it, until it is added or deleted', () => {
+  const store = new Store(openNodeDb(':memory:'));
+  const id = store.start('balanced', {}, null, T0);
+  store.setQueued(id, 'me');
+  assert.deepEqual(store.queued('me'), [], 'not while it is still being recorded');
+  store.finish(id, T0 + 1000);
+  store.setQueued(id, 'me');
+  assert.deepEqual([store.queued('me'), store.queued('you')], [[id], []]);
+  store.setDeleted(id, T0 + 2000);
+  assert.deepEqual(store.queued('me'), []);
+  store.setDeleted(id, null);
+  store.markAdded(id, 'me', 7, T0 + 3000);
+  assert.deepEqual(store.queued('me'), []);
 });

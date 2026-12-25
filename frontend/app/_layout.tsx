@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OfflineNote } from '../components/OfflineNote';
 import { ResumeRecording } from '../components/ResumeRecording';
+import { SendQueued } from '../components/SendQueued';
 import { Colors } from '../constants/Colors';
 import { AuthProvider } from '../context/AuthContext';
 // The background location task has to be defined as soon as the app starts, whichever screen opens
@@ -18,6 +19,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <StatusBar style="light" />
         <ResumeRecording />
+        <SendQueued />
         <Stack
           screenOptions={{
             headerStyle: {

@@ -8,6 +8,7 @@ A social platform for hikers to connect, log hikes by hand, with the phone recor
 - **Backend:** FastAPI (Python) - chosen for its geospatial libraries (`Shapely`, `pyproj`).
 - **Database:** PostgreSQL with **PostGIS** extension for spatial indexing and geometry comparisons.
 - **Data Ingestion:** Manual logs, the phone recorder, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
+- **Adding without a connection:** A finished hike that can't be sent waits on the phone, and is added by itself the next time Cairn can be reached with the app open.
 - **Map Data:** OpenStreetMap (OSM) via Overpass API or a [Geofabrik](https://download.geofabrik.de/) file, checked against the USGS National Digital Trails data. Heights from the USGS 3D Elevation Program.
 - **Map Display:** MapLibre with OpenFreeMap tiles.
 
