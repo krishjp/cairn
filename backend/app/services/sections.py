@@ -246,3 +246,21 @@ def move_sections(
         section.geometry = from_shape(new_line.slice(start_m, end_m), srid=4326)
         session.add(section)
     return True
+
+
+def move_points(
+    trail: CanonicalRoute,
+    old: TrailLine,
+    new: TrailLine,
+    max_away_m: float,
+    session: Session,
+) -> None:
+    """
+    Keep a trail's named places where they are on the ground when its line changes. Those
+    that are only on the old line go.
+    """
+    points = select(TrailPoint).where(TrailPoint.route_id == trail.id)
+    for point in session.exec(points).all():
+        point.distance_m, away = new.locate(*old.point_at(point.distance_m))
+        if away > max_away_m:
+            session.delete(point)

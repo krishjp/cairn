@@ -94,6 +94,8 @@ Besides hiking routes, this imports ordinary paths that have a name. Pieces with
 
 Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so. A trail that starts at its far end is turned round, with its sections, places and climb, and the log lists those too.
 
+Each trail is saved when it's done. If an import is stopped, by Ctrl+C, a restart of the database or a map service that is down, no trail is left half changed, and running the same command again does the rest. Only one import, `seed_demo` or `add_areas` runs at a time: a second one says so and does nothing. `add_elevation` can run beside them.
+
 Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]

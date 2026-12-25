@@ -25,7 +25,6 @@ from app.models.models import (
     OfficialTrail,
     SectionSuggestion,
     TrailApproach,
-    TrailPoint,
 )
 from app.services.approaches import (
     MAX_LINE_POINTS,
@@ -36,7 +35,7 @@ from app.services.approaches import (
 )
 from app.services.ends import chosen_end, end_line
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
-from app.services.sections import move_sections
+from app.services.sections import move_points, move_sections
 from app.services.trail_rules import have_same_name, is_vehicle_name, same_name
 from app.services.trail_line import (
     METERS_PER_DEGREE,
@@ -552,11 +551,7 @@ def use_official(id: int, name: Optional[str], session: Session) -> int:
             raise ApproachError(
                 "This trail has sections that the official line doesn't pass."
             )
-        points = select(TrailPoint).where(TrailPoint.route_id == route.id)
-        for point in session.exec(points).all():
-            point.distance_m, away = new.locate(*old.point_at(point.distance_m))
-            if away > MAX_SECTION_MOVE_M:  # Only on the old line
-                session.delete(point)
+        move_points(route, old, new, MAX_SECTION_MOVE_M, session)
         route.geometry = from_shape(whole, srid=4326)
         route.length_m = new.length
         if whole.coords[-1] != line.coords[-1]:

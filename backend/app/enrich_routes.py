@@ -1,7 +1,7 @@
 from typing import Optional
 
 import requests
-from sqlmodel import Session, select
+from sqlmodel import Session, select, update
 from app.core.db import engine
 from app.models.models import CanonicalRoute
 from app.services.photos import find_photos
@@ -35,40 +35,46 @@ def fetch_wikipedia_summary(title: str, trail: TrailLine) -> Optional[str]:
         return None
 
 
+def find_summary(name: str, trail: TrailLine) -> Optional[str]:
+    titles = [name, f"{name} Trail"]
+    if " Trail" in name:  # "Half Dome Trail" -> "Half Dome"
+        titles.append(name.replace(" Trail", ""))
+    found = (fetch_wikipedia_summary(title, trail) for title in titles)
+    return next((summary for summary in found if summary), None)
+
+
 def enrich():
+    """Each trail is saved when it's done, so this can be stopped and run again."""
     with Session(engine) as session:
         # Sections have made-up names, so searching for them finds nothing useful
-        stmt = select(CanonicalRoute).where(CanonicalRoute.parent_id.is_(None))
-        routes = session.exec(stmt).all()
+        ids = session.exec(
+            select(CanonicalRoute.id).where(CanonicalRoute.parent_id.is_(None))
+        ).all()
 
-        for route in routes:
-            print(f"Processing {route.name}...")
-            trail = TrailLine.of(route.geometry)
-
-            # 1. Fetch description if missing
-            if not route.description:
-                summary = fetch_wikipedia_summary(route.name, trail)
-                if not summary:
-                    # Try with "Trail" appended if not found
-                    summary = fetch_wikipedia_summary(f"{route.name} Trail", trail)
-
-                if not summary and " Trail" in route.name:
-                    # Try stripping " Trail" (e.g. "Half Dome Trail" -> "Half Dome")
-                    summary = fetch_wikipedia_summary(
-                        route.name.replace(" Trail", ""), trail
-                    )
-
-                if summary:
-                    route.description = summary
-                    print(f"  Added description for {route.name}")
-
-            # 2. Fetch photos if missing, or saved before they had credits
-            if not any(isinstance(p, dict) for p in route.images or []):
-                route.images = find_photos(route.name, trail)
-                print(f"  Found {len(route.images)} photos for {route.name}")
-
-            session.add(route)
-            session.commit()  # Commit each to avoid losing progress
+        for id in ids:
+            route = session.get(CanonicalRoute, id)
+            if not route:  # Removed meanwhile
+                continue
+            name, trail = route.name, TrailLine.of(route.geometry)
+            has_description = bool(route.description)
+            # Photos can be missing, or saved before they had credits
+            has_photos = any(isinstance(p, dict) for p in route.images or [])
+            session.commit()  # Holds nothing in the database during the slow part
+            if has_description and has_photos:
+                continue
+            print(f"Processing {name}...")
+            found = {}
+            if not has_description and (summary := find_summary(name, trail)):
+                found["description"] = summary
+                print(f"  Added description for {name}")
+            if not has_photos:
+                found["images"] = find_photos(name, trail)
+                print(f"  Found {len(found['images'])} photos for {name}")
+            if found:
+                session.exec(
+                    update(CanonicalRoute).where(CanonicalRoute.id == id).values(found)
+                )
+                session.commit()
 
     print("Enrichment complete.")
 

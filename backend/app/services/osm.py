@@ -7,13 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import requests
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
 from sqlmodel import Session, delete, func, select
 
 from app.core.constants import DEFAULT_SEED_BBOX
-from app.core.db import engine
 from app.models.models import (
     CanonicalRoute,
     SectionSuggestion,
@@ -32,7 +32,8 @@ from app.services.official import (
     used_line,
 )
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
-from app.services.sections import get_or_create_section, move_sections
+from app.services.sections import get_or_create_section, move_points, move_sections
+from app.services.trail_lock import changing_trails
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     TrailLine,
@@ -122,6 +123,19 @@ class ImportRun:
     network: Optional[PathNetwork] = None
     done: set[int] = field(default_factory=set)
     other_names: Dict[int, List[str]] = field(default_factory=dict)
+
+
+@dataclass
+class MapData:
+    """What an import needs from the internet. `missing` says what didn't answer."""
+
+    bbox: str
+    elements: List[Dict[str, Any]]
+    context: Optional[List[Dict[str, Any]]] = None
+    network: Optional[PathNetwork] = None
+    official: Optional[List[Dict[str, Any]]] = None
+    areas: Optional[List[Area]] = None
+    missing: List[str] = field(default_factory=list)
 
 
 def _overpass(query: str) -> Optional[List[Dict[str, Any]]]:
@@ -555,12 +569,13 @@ def import_trail(
     trail = TrailLine.of(line)
     if osm_id < 0 and trail.length < MIN_TRAIL_M:
         return None
-    # Locked so that nobody adds a section to the old line meanwhile
+    # Locked so that nobody adds a section to the old line meanwhile. Logging or rating
+    # a hike on it doesn't wait for this kind of lock, unless its osm_id changes.
     route = session.exec(
         select(CanonicalRoute)
         .where(_is_known(element, name))
         .order_by(CanonicalRoute.length_m.desc().nulls_last(), CanonicalRoute.id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     ).first()
     if not route:
@@ -608,6 +623,25 @@ def import_trail(
         )
         return route
 
+    # Places along it and suggested parts are measured on the old line. Changed with
+    # it, so that an import that stops here leaves none in the wrong place.
+    old = TrailLine.of(route.geometry) if route else None
+    if old and not np.array_equal(old.points, trail.points):
+        if context is None:
+            move_points(route, old, trail, MAX_SECTION_MOVE_M, session)
+        # Not one an upload holds, since that can be waiting for the trail. It goes at
+        # the end of the import.
+        suggested = (
+            select(SectionSuggestion.activity_id)
+            .where(SectionSuggestion.route_id == route.id)
+            .with_for_update(skip_locked=True)
+        )
+        session.exec(
+            delete(SectionSuggestion).where(
+                SectionSuggestion.activity_id.in_(suggested)
+            )
+        )
+
     route = route or CanonicalRoute(osm_id=osm_id, name=name, geometry=None)
     aliases = _aliases(tags, name)
     route.name = name
@@ -641,7 +675,8 @@ def import_trails(
     With a `network`, trails start where people can reach them, and an admin is asked
     about those nobody can start on, and with `context` also about those that go on past
     the place they are named after. With `official` trails and their bbox, an admin is
-    also asked about those that differ or are missing.
+    also asked about those that differ or are missing. Each trail is saved when it's
+    done, so stopping this leaves whole trails, and running it again does the rest.
     """
     count, lines, run = 0, {}, ImportRun(network)
 
@@ -710,52 +745,72 @@ def import_trails(
     return count
 
 
-def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
-    """
-    Seeds the canonical_routes table with data from OSM.
-    Default bbox is roughly the San Francisco area.
-    """
+def fetch_map_data(bbox: str) -> MapData:
+    """Everything an import needs from the internet. Uses no database."""
     routes = fetch_hiking_routes(bbox)
     paths = fetch_named_paths(bbox) if routes is not None else None
     if routes is None or paths is None:
         # With only one of them, trails would be missing or in there twice
         raise OverpassError("OpenStreetMap didn't answer, so nothing was imported.")
-    elements = with_named_trails(routes, paths, bbox)
-    if not elements:
-        return 0
-    context = fetch_trail_context(bbox)
-    if context is None:
-        logger.warning("Couldn't fetch the named places along the trails.")
+    data = MapData(bbox, with_named_trails(routes, paths, bbox))
+    if not data.elements:
+        return data
+    data.context = fetch_trail_context(bbox)
+    if data.context is None:
+        data.missing.append("the named places along the trails")
     access = fetch_access(bbox)
     if access is None:
-        logger.warning("Couldn't check where the trails can be reached.")
-    network = PathNetwork(routes + paths, access, bbox) if access is not None else None
-    features = fetch_official_trails(bbox)
-    if features is None:
-        logger.warning("Couldn't compare the trails with official ones.")
-    official = (features, bbox) if features else None
-    areas = fetch_areas(bbox)
-    if areas is None:
-        logger.warning("Couldn't check which parks the trails are in.")
-    with Session(engine) as session:
-        count = import_trails(elements, context, session, network, official)
-        if areas is not None:
-            set_areas(areas, bbox, session)
-            session.commit()
-        return count
+        data.missing.append("where the trails can be reached")
+    else:
+        data.network = PathNetwork(routes + paths, access, bbox)
+    data.official = fetch_official_trails(bbox)
+    if data.official is None:
+        data.missing.append("the official trails to compare them with")
+    data.areas = fetch_areas(bbox)
+    if data.areas is None:
+        data.missing.append("which parks the trails are in")
+    for what in data.missing:
+        logger.warning(f"Couldn't fetch {what}.")
+    return data
+
+
+def import_map_data(data: MapData, session: Session) -> int:
+    if not data.elements:
+        return 0
+    official = (data.official, data.bbox) if data.official else None
+    count = import_trails(data.elements, data.context, session, data.network, official)
+    if data.areas is not None:
+        set_areas(data.areas, data.bbox, session)
+        session.commit()
+    return count
+
+
+def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
+    """
+    Seeds the canonical_routes table with data from OSM.
+    Default bbox is roughly the San Francisco area.
+    """
+    with changing_trails() as connection:
+        data = fetch_map_data(bbox)
+        with Session(connection) as session:
+            return import_map_data(data, session)
+
+
+def import_sample(session: Session) -> int:
+    """A few Yosemite trails and sections from a file, without the network."""
+    data = json.loads(SAMPLE_FILE.read_text())
+    count = import_trails(data["elements"], data["context"], session)
+    for sample in data["sections"]:
+        trail = session.exec(
+            select(CanonicalRoute).where(CanonicalRoute.osm_id == sample["osm_id"])
+        ).one()
+        get_or_create_section(
+            trail.id, sample["start_m"], sample["end_m"], None, session
+        )
+        session.commit()
+    return count
 
 
 def seed_sample_trails() -> int:
-    """Seeds a few Yosemite trails and sections from a file, without the network."""
-    data = json.loads(SAMPLE_FILE.read_text())
-    with Session(engine) as session:
-        count = import_trails(data["elements"], data["context"], session)
-        for sample in data["sections"]:
-            trail = session.exec(
-                select(CanonicalRoute).where(CanonicalRoute.osm_id == sample["osm_id"])
-            ).one()
-            get_or_create_section(
-                trail.id, sample["start_m"], sample["end_m"], None, session
-            )
-            session.commit()
-        return count
+    with changing_trails() as connection, Session(connection) as session:
+        return import_sample(session)

@@ -7,10 +7,10 @@ import sys
 
 from sqlmodel import Session, func, select
 
-from app.core.db import engine
 from app.models.models import CanonicalRoute
 from app.services.areas import set_areas, with_area
 from app.services.osm import fetch_areas
+from app.services.trail_lock import TrailsBusy, changing_trails
 
 # Trails are looked up together if they fit in a box this wide and high, in degrees
 BOX_DEGREES = 0.5
@@ -65,6 +65,14 @@ def add_areas(session: Session) -> bool:
     return failed == 0
 
 
+def main() -> None:
+    try:
+        with changing_trails() as connection, Session(connection) as session:
+            done = add_areas(session)
+    except TrailsBusy as e:
+        sys.exit(str(e))
+    sys.exit(0 if done else 1)
+
+
 if __name__ == "__main__":
-    with Session(engine) as session:
-        sys.exit(0 if add_areas(session) else 1)
+    main()
