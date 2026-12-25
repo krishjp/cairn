@@ -26,7 +26,9 @@ SOURCE_STRAVA = "strava"
 class UserRouteRating(SQLModel, table=True):
     __tablename__ = "user_route_ratings"
     user_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
-    canonical_route_id: int = Field(foreign_key="canonical_routes.id", primary_key=True)
+    canonical_route_id: int = Field(
+        foreign_key="canonical_routes.id", primary_key=True, index=True
+    )
     rating_score: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
     rating_mu: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
     rating_sigma: float = Field(default=1.5, sa_column=Column(Float, nullable=False))
@@ -139,7 +141,7 @@ class EmailLogin(SQLModel, table=True):
 class Follow(SQLModel, table=True):
     __tablename__ = "follows"
     follower_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
-    followed_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
+    followed_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True, index=True)
     status: str = Field(default="accepted")  # "pending" or "accepted"
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -274,7 +276,7 @@ class Activity(SQLModel, table=True):
     reactions_count: int = Field(default=0)
     comments_count: int = Field(default=0)
     canonical_route_id: Optional[int] = Field(
-        default=None, foreign_key="canonical_routes.id"
+        default=None, foreign_key="canonical_routes.id", index=True
     )
     match_confidence: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
