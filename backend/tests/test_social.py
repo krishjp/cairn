@@ -88,3 +88,19 @@ def test_friends_leaderboard(session: Session):
     assert results[0]["name"] == "Trail 1"
     assert results[0]["friends_avg_score"] > 5.0
     assert results[1]["friends_avg_score"] < 5.0
+
+
+def test_search_takes_wildcards_as_written(client, session):
+    """A lone % listed everyone."""
+    session.add(User(display_name="Me", username="wild_me"))
+    session.add(User(display_name="100% Hiker", username="wild_percent"))
+    session.add(User(display_name="Plain", username="wildplain"))
+    session.flush()
+
+    def found(query):
+        res = client.get("/api/v1/users/search", params={"query": query})
+        return sorted(u["username"] for u in res.json())
+
+    assert found("%") == ["wild_percent"]
+    assert found("_") == ["wild_percent"]  # Its username has one
+    assert found("wild_p") == ["wild_percent"]

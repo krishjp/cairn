@@ -143,16 +143,12 @@ async def search_users(
     """Search for users by display name or username."""
     from sqlalchemy import or_
 
-    stmt = (
-        select(User)
-        .where(
-            or_(
-                User.display_name.ilike(f"%{query}%"), User.username.ilike(f"%{query}%")
-            ),
-            User.id != current_user.id,
-        )
-        .limit(20)
+    # `%` and `_` in what was typed are letters to find, not wildcards
+    matches = or_(
+        User.display_name.icontains(query, autoescape=True),
+        User.username.icontains(query, autoescape=True),
     )
+    stmt = select(User).where(matches, User.id != current_user.id).limit(20)
     users = session.exec(stmt).all()
 
     result = []
