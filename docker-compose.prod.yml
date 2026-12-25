@@ -43,6 +43,16 @@ services:
       ALLOW_IP_RANGE: 0.0.0.0/0 # No port is published, so only the services here reach it
     volumes:
       - postgres_data:/var/lib/postgresql
+    # The image doesn't pass the stop signal on, so Postgres would be killed mid-write
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        stop() { su postgres -c '/usr/lib/postgresql/18/bin/pg_ctl stop -D /var/lib/postgresql/18/main -m fast'; }
+        trap stop TERM INT
+        /bin/bash /scripts/docker-entrypoint.sh & start=$$!
+        wait $$start
+        wait $$start
     # Time to finish writing before a restart
     stop_grace_period: 1m
     healthcheck:

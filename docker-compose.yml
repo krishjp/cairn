@@ -13,8 +13,20 @@ services:
       - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+    # The image doesn't pass the stop signal on, so Postgres would be killed mid-write
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        stop() { su postgres -c '/usr/lib/postgresql/18/bin/pg_ctl stop -D /var/lib/postgresql/18/main -m fast'; }
+        trap stop TERM INT
+        /bin/bash /scripts/docker-entrypoint.sh & start=$$!
+        wait $$start
+        wait $$start
+    stop_grace_period: 1m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cairn_user} -d ${POSTGRES_DB:-cairn_db}"]
+      # Over TCP: on the local socket, every check is logged as a failed sign-in
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-cairn_user} -d ${POSTGRES_DB:-cairn_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
