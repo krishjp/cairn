@@ -326,7 +326,9 @@ def get_user_activities(
     if only_matched:
         stmt = stmt.where(Activity.canonical_route_id.is_not(None))
 
-    stmt = stmt.order_by(Activity.start_date.desc().nulls_last()).limit(limit)
+    stmt = stmt.order_by(Activity.start_date.desc().nulls_last(), Activity.id).limit(
+        limit
+    )
 
     activities = session.exec(stmt).all()
 
@@ -392,6 +394,7 @@ def get_social_feed(
         .order_by(
             UserRouteRating.last_ranked_at.desc().nulls_last(),
             Activity.start_date.desc(),
+            Activity.id,
         )
         .limit(limit)
     )
@@ -524,7 +527,7 @@ def get_ignored_activities(
         .where(Activity.user_id == current_user.id)
         .where(Activity.is_ignored.is_(True))
         .where(Activity.part_of_id.is_(None))  # These come back with their recording
-        .order_by(Activity.start_date.desc().nulls_last())
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
     )
     activities = session.exec(stmt).all()
     result = []

@@ -188,6 +188,29 @@ def test_personal_leaderboard_unranked_never_cut_by_limit(session: Session, clie
     assert [r["id"] for r in routes[2:]] == [r.id for r in unranked]
 
 
+def test_trails_with_the_same_score_keep_their_order(session: Session, client):
+    user = User(display_name="Hiker", username="same_score_user")
+    session.add(user)
+    session.flush()
+    routes = {name: _route(session, name) for name in ("C", "A", "D", "B")}
+    for name, route in routes.items():
+        session.add(
+            Activity(
+                user_id=user.id,
+                raw_polyline=from_shape(LineString([(0, 0), (0.1, 0.1)]), srid=4326),
+                canonical_route_id=route.id,
+            )
+        )
+        if name in "CA":
+            _rating(session, user, route, mu=5.0)
+    session.flush()
+    _as_user(user)
+
+    response = client.get(f"{BASE}/personal-leaderboard")
+
+    assert [r["name"] for r in response.json()["routes"]] == ["A", "C", "B", "D"]
+
+
 def test_next_pair_exclude_route_ids(session: Session, client):
     user = User(display_name="Ranker", username="next_pair_user")
     session.add(user)

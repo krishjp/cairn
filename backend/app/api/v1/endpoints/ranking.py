@@ -148,7 +148,7 @@ def get_personal_leaderboard(
             Activity.canonical_route_id.is_(None),
             Activity.is_ignored.is_(False),
         )
-        .order_by(Activity.start_date.desc().nulls_last())
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
     )
     unmatched_activities = session.exec(unmatched_stmt).all()
     proposals = {
@@ -202,7 +202,11 @@ def get_personal_leaderboard(
             & (UserRouteRating.user_id == current_user.id),
         )
         .where(CanonicalRoute.id.in_(matched_route_ids))
-        .order_by(func.coalesce(UserRouteRating.rating_score, 0).desc())
+        .order_by(
+            func.coalesce(UserRouteRating.rating_score, 0).desc(),
+            CanonicalRoute.name,
+            CanonicalRoute.id,
+        )
     )
     all_results = session.exec(statement).all()
 
@@ -222,7 +226,9 @@ def get_personal_leaderboard(
             )
             .distinct(Activity.canonical_route_id)
             .order_by(
-                Activity.canonical_route_id, Activity.start_date.desc().nulls_last()
+                Activity.canonical_route_id,
+                Activity.start_date.desc().nulls_last(),
+                Activity.id,
             )
         ).all()
     }
@@ -352,7 +358,7 @@ def get_next_pair(
             Activity.canonical_route_id == route_a.id,
             Activity.is_ignored.is_(False),
         )
-        .order_by(Activity.start_date.desc().nulls_last())
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
         .limit(1)
     )
     latest_act = session.exec(act_stmt).first()
@@ -716,7 +722,7 @@ def get_route_detail(
     last_hike = session.exec(
         select(Activity)
         .where(*hiked, Activity.start_date.is_not(None))
-        .order_by(Activity.start_date.desc().nulls_last())
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
         .limit(1)
     ).first()
 
