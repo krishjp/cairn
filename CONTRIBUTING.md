@@ -38,6 +38,9 @@ docker compose exec backend ruff check .
 docker compose exec backend ruff format .
 ```
 
+### Automated Checks
+GitHub runs these on every pull request and on `main` (`.github/workflows/checks.yml`): `ruff check`, the server tests on a new database built from the migrations, `alembic check` for a model change with no migration, and the app's tests and type check.
+
 ## Commit Messages
 
 Each commit has a short title that says what changed, then bullet points with the details:
