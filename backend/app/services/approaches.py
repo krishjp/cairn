@@ -9,6 +9,7 @@ an admin decides, and picks where people set out, since the nearest road isn't a
 import heapq
 import logging
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -17,10 +18,12 @@ from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point
 from sqlmodel import Session, delete, func, select
 
+from app.core.config import settings
 from app.models.models import (
     CanonicalRoute,
     SectionSuggestion,
     TrailApproach,
+    TrailNotice,
     TrailPoint,
 )
 from app.services.sections import default_name, move_sections, trail_length
@@ -31,6 +34,7 @@ from app.services.trail_line import (
     geodesic_length,
     in_metres,
 )
+from app.services.trail_rules import name_via
 from app.services.turning import made_up_names
 
 logger = logging.getLogger(__name__)
@@ -378,17 +382,92 @@ def keep_as_is(route_id: int, session: Session) -> None:
     session.commit()
 
 
-def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
+def _add_trail(trail: CanonicalRoute, way: dict, name: str, session: Session) -> None:
+    """
+    Another trail to the same place, from another start. It has its own ratings and
+    hikes. An import doesn't update it, since OpenStreetMap has no entry for it.
+    """
+    line = join_way(way["line"], to_shape(trail.geometry))
+    old, new = TrailLine.of(trail.geometry), TrailLine.of(line)
+    added = CanonicalRoute(
+        name=name,
+        geometry=from_shape(line, srid=4326),
+        length_m=new.length,
+        area=trail.area,
+        aliases=trail.aliases,
+        description=trail.description,
+        images=trail.images,
+        difficulty_rating=trail.difficulty_rating,
+        rating_sigma=settings.RANKING_INITIAL_SIGMA,
+    )
+    session.add(added)
+    session.flush()
+    is_turned = not old.points[-1].tolist() == new.points[-1].tolist()
+    for point in session.exec(
+        select(TrailPoint).where(TrailPoint.route_id == trail.id)
+    ).all():
+        along = old.length - point.distance_m if is_turned else point.distance_m
+        session.add(
+            TrailPoint(
+                route_id=added.id,
+                name=point.name,
+                kind=point.kind,
+                distance_m=new.length - old.length + along,
+            )
+        )
+    # Permits and closures hold however people get there
+    for notice in session.exec(
+        select(TrailNotice).where(
+            TrailNotice.route_id == trail.id, TrailNotice.ended_at.is_(None)
+        )
+    ).all():
+        fields = notice.model_dump(exclude={"id", "route_id"})
+        session.add(TrailNotice(route_id=added.id, **fields))
+    session.add(
+        TrailApproach(
+            route_id=added.id,
+            status="joined",
+            ways=[way],
+            missing_share=0,
+            decided_at=datetime.utcnow(),
+        )
+    )
+
+
+def _names(name: str, ways: list[dict]) -> list[str]:
+    """What to call the trail from each of these starts, so that no two are alike."""
+    names: list[str] = []
+    for way in ways:
+        found = name_via(name, way)
+        if found in names and way.get("start") != way.get("via"):
+            found = f"{found} from {way['start']}"
+        if found in names:
+            found = f"{found} ({len(names) + 1})"
+        names.append(found)
+    return names
+
+
+def start_at(
+    route_id: int,
+    at: tuple[float, float],
+    session: Session,
+    also: Sequence[tuple[float, float]] = (),
+) -> float:
     """
     Makes the trail start at one of the suggested places, and returns its new length.
-    Its hikes and ratings stay, and later imports add the same way there.
+    Its name then says which way it goes. Its hikes and ratings stay, and later imports
+    add the same way there. Each of the `also` starts becomes a trail of its own.
     """
     approach, route = _lock_pending(route_id, session)
-    way = next((way for way in approach.ways if tuple(way["line"][0]) == at), None)
-    if not way:  # Imported again since the admin's page was loaded
+    by_start = {tuple(way["line"][0]): way for way in approach.ways}
+    starts = list(dict.fromkeys([at, *also]))
+    if any(start not in by_start for start in starts):
+        # Imported again since the admin's page was loaded
         raise ApproachError("The places to start have changed. Please pick again.")
-    line = join_way(way["line"], to_shape(route.geometry))
-    if line is None:
+    way, *others = (by_start[start] for start in starts)
+    lines = [join_way(w["line"], to_shape(route.geometry)) for w in (way, *others)]
+    line = lines[0]
+    if any(found is None for found in lines):
         raise ApproachError("The trail has moved. Please import it again.")
     old, new = TrailLine.of(route.geometry), TrailLine.of(line)
     ours = made_up_names(route, session)
@@ -399,6 +478,9 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
         )
     if not move_sections(route, new, MAX_SECTION_MOVE_M, session):
         raise ApproachError("This trail has sections that the new line doesn't pass.")
+    name, *names = _names(route.name, [way, *others])
+    for other, its_name in zip(others, names):  # From the line as it still is
+        _add_trail(route, other, its_name, session)
     is_turned = not old.points[-1].tolist() == new.points[-1].tolist()
     points = select(TrailPoint).where(TrailPoint.route_id == route_id)
     for point in session.exec(points).all():
@@ -406,6 +488,7 @@ def start_at(route_id: int, at: tuple[float, float], session: Session) -> float:
         point.distance_m = new.length - old.length + along
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
+    route.name = name
     session.flush()
     for section in ours:
         section.name = default_name(route, section.start_m, section.end_m, session)

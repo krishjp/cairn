@@ -31,17 +31,31 @@ export interface FlaggedTrail {
 export function StartReview({ trail, onDone }: { trail: FlaggedTrail; onDone: () => Promise<void> }) {
   const { api } = useAuth();
   const { isBusy, run } = useOneAtATime();
-  // The last option leaves the trail as it is
-  const [chosen, setChosen] = useState(0);
+  // The last option leaves the trail as it is, and goes with no other
+  const keep = trail.starts.length;
+  const [picked, setPicked] = useState([0]);
+  const [shown, setShown] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const start: Start | undefined = trail.starts[chosen];
+  // In the order listed: the first one keeps the hikes and ratings
+  const starts = [...picked].sort((a, b) => a - b).flatMap((i) => trail.starts[i] ?? []);
+  const [first, ...others] = starts;
+
+  const choose = (i: number) => {
+    setShown(i);
+    setPicked((now) => {
+      if (i === keep) return [keep];
+      const rest = now.filter((n) => n !== keep);
+      if (!rest.includes(i)) return [...rest, i];
+      return rest.length > 1 ? rest.filter((n) => n !== i) : rest;
+    });
+  };
 
   const save = () =>
     run(async () => {
       setError(null);
       try {
         const path = `/admin/approaches/${trail.route_id}`;
-        if (start) await api(`${path}/start`, { method: 'POST', body: { at: start.at } });
+        if (first) await api(`${path}/start`, { method: 'POST', body: { at: first.at, also: others.map((s) => s.at) } });
         else await api(`${path}/keep`, { method: 'POST' });
       } catch (e: any) {
         setError(e.message);
@@ -63,9 +77,12 @@ export function StartReview({ trail, onDone }: { trail: FlaggedTrail; onDone: ()
     <View style={reviewCard.card}>
       <Text style={reviewCard.name} accessibilityRole="header">{trail.name}</Text>
       <Text style={reviewCard.about}>No road or parking reaches it, so the first part of the hike may be missing. Lengths are one way.</Text>
-      <LineChoice label="Where do people set out?" options={options} chosen={chosen} onChoose={setChosen} disabled={isBusy} />
+      <LineChoice label="Where do people set out? Pick all that apply." options={options} chosen={shown} picked={picked} onChoose={choose} disabled={isBusy} />
+      {first && others.length > 0 && (
+        <Text style={reviewCard.about}>The trail from {first.name} keeps the hikes and ratings. {others.length === 1 ? 'The other becomes a new trail.' : 'The others become new trails.'}</Text>
+      )}
       {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
-      <SheetButton label={start ? 'Start the trail here' : 'Keep it as it is'} onPress={save} disabled={isBusy} />
+      <SheetButton label={others.length ? `Make ${starts.length} trails` : first ? 'Start the trail here' : 'Keep it as it is'} onPress={save} disabled={isBusy} />
     </View>
   );
 }

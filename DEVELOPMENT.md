@@ -92,6 +92,20 @@ It prints four hikers to [sign in](#signing-in) as. Running it again starts the 
 
 Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
 
+##### Without the server
+The public server is often busy. To import without it, download a state's map first. It comes from [Geofabrik](https://download.geofabrik.de/), needs no account and is updated about once a day:
+
+```bash
+docker compose up -d --build backend  # Once, for the tools that read it
+docker compose exec backend python -m app.get_map north-america/us/california
+```
+
+Imports and previews then read the file, if it has all of the area, and say so with its date. Otherwise they ask the server. Run the same command again for newer data: the old file stays until the new one is ready.
+
+*   California is a 1.3 GB download, which needs about 2.7 GB of free disk space and Docker 3 GB of memory while it is prepared. The part that is kept, in `backend/map_data/`, is 0.4 GB. Git ignores it.
+*   A trail that goes on in the next state is left out, and the import names it. A park that does is looked up on the server. If that doesn't answer, trails without a park in the file keep what they had.
+*   The USGS's trails, and photos and descriptions, still come from their servers.
+
 ##### Look before you import
 Add `--dry-run` to see what an import would change, without changing anything:
 
@@ -150,7 +164,7 @@ An import also stores the park or forest each trail is in. For trails that were 
 docker compose exec backend python -m app.add_areas
 ```
 
-It asks OpenStreetMap for the parks around each group of trails, 15 or so requests for a few hundred trails, and takes a few minutes when the server is busy. Each group is saved when it's done. Running it again is safe: it checks every trail again, and those it gets no answer for keep what they had. It counts the trails left without a park. The rules for that are at the top of `services/areas.py`.
+It asks OpenStreetMap's server for the parks around each group of trails, 15 or so requests for a few hundred trails, and takes a few minutes when the server is busy. Each group is saved when it's done. Running it again is safe: it checks every trail again, and those it gets no answer for keep what they had. It counts the trails left without a park. The rules for that are at the top of `services/areas.py`.
 
 #### Climb
 Trail pages show how much a trail climbs once its heights are stored. After an import, or when an admin has changed a trail's line, run:
