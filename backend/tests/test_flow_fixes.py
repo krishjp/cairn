@@ -346,3 +346,23 @@ def test_hiding_one_trail_of_a_recording_hides_it_all(client, session):
     client.post(f"{API}/strava/restore", params={"activity_id": part.id})
     session.expire_all()
     assert not recording.is_ignored and not part.is_ignored
+
+
+def test_a_hike_without_a_date_is_not_the_latest(client, session):
+    """A GPX file without times has no date, which the database sorts first."""
+    hiker = person(session, "hiker")
+    route = trail(session)
+    add_hike(
+        session, hiker.id, route.id, notes="Dated", start_date=datetime(2026, 5, 1)
+    )
+    add_hike(session, hiker.id, route.id, notes="Undated")
+    as_user(hiker)
+
+    listed = client.get(f"{API}/ranking/personal-leaderboard").json()["routes"][0]
+    assert (listed["notes"], listed["start_date"]) == ("Dated", "2026-05-01T00:00:00")
+    pair = client.get(
+        f"{API}/ranking/next-pair", params={"fixed_route_id": route.id}
+    ).json()
+    assert pair["route_a"]["strava_notes"] == "Dated"
+    recent = client.get(f"{API}/strava/activities", params={"limit": 1}).json()
+    assert [h["notes"] for h in recent] == ["Dated"]

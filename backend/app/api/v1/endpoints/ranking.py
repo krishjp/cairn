@@ -146,7 +146,7 @@ def get_personal_leaderboard(
             Activity.canonical_route_id.is_(None),
             Activity.is_ignored.is_(False),
         )
-        .order_by(Activity.start_date.desc())
+        .order_by(Activity.start_date.desc().nulls_last())
     )
     unmatched_activities = session.exec(unmatched_stmt).all()
     proposals = {
@@ -221,7 +221,7 @@ def get_personal_leaderboard(
                 Activity.canonical_route_id == route.id,
                 Activity.is_ignored.is_(False),
             )
-            .order_by(Activity.start_date.desc())
+            .order_by(Activity.start_date.desc().nulls_last())
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
@@ -251,7 +251,7 @@ def get_personal_leaderboard(
                 Activity.canonical_route_id == route.id,
                 Activity.is_ignored.is_(False),
             )
-            .order_by(Activity.start_date.desc())
+            .order_by(Activity.start_date.desc().nulls_last())
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
@@ -354,7 +354,7 @@ def get_next_pair(
             Activity.canonical_route_id == route_a.id,
             Activity.is_ignored.is_(False),
         )
-        .order_by(Activity.start_date.desc())
+        .order_by(Activity.start_date.desc().nulls_last())
         .limit(1)
     )
     latest_act = session.exec(act_stmt).first()
@@ -716,7 +716,7 @@ def get_route_detail(
     last_hike = session.exec(
         select(Activity)
         .where(*hiked, Activity.start_date.is_not(None))
-        .order_by(Activity.start_date.desc())
+        .order_by(Activity.start_date.desc().nulls_last())
         .limit(1)
     ).first()
 
