@@ -3,7 +3,7 @@
 import uuid
 
 import numpy as np
-from geoalchemy2 import Geography
+from geoalchemy2 import Geography, Geometry
 from geoalchemy2.shape import to_shape
 from sqlalchemy import and_, cast, func, or_
 from sqlalchemy.orm import aliased
@@ -43,16 +43,13 @@ def _visible_hikes(viewer_id: uuid.UUID):
     is_ranked = UserRouteRating.user_id.is_not(None)
     # Strava doesn't let apps show its data to anyone but its owner
     has_details = or_(is_mine, recording.source != SOURCE_STRAVA)
-    # The map is only the part by the trail, which a recording may not have
+    # The map is only the part by the trail, which a recording may not have. For a long
+    # one that has none, ST_DWithin compares every pair of points, which takes minutes.
+    by_trail = func.ST_Buffer(cast(CanonicalRoute.geometry, Geography), JOINS_WITHIN_M)
     has_map = and_(
         has_details,
         func.coalesce(
-            func.ST_DWithin(
-                cast(recording.raw_polyline, Geography),
-                cast(CanonicalRoute.geometry, Geography),
-                JOINS_WITHIN_M,
-            ),
-            False,
+            func.ST_Intersects(recording.raw_polyline, cast(by_trail, Geometry)), False
         ),
     )
     hikes = (

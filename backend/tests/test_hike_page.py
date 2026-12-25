@@ -1,11 +1,13 @@
 """A hike's own page, opened from its review or the feed."""
 
+import math
 import uuid
 from datetime import datetime
 
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlalchemy import text
 
 from app.models.models import Activity, CanonicalRoute, Follow, User, UserRouteRating
 from tests.conftest import add_hike
@@ -205,3 +207,16 @@ def test_latest_recorded_hike_is_shown(client, session, friend, trail):
     add_hike(session, friend.id, trail.id, start_date=datetime(2026, 6, 1))
     assert reviews(client, trail) == {"Friend": str(old.id)}  # The newer has no track
     assert client.get(f"{API}/activities/{uuid.uuid4()}").status_code == 404
+
+
+def test_a_long_hike_away_from_its_trail(client, session, me, friend):
+    """Comparing every point of one with every point of the other took 7 seconds."""
+    winding = [(5 + math.sin(i / 300) / 100, 5 + i / 10_000) for i in range(3000)]
+    trail = CanonicalRoute(name="Long", geometry=from_shape(LineString(winding)))
+    session.add(trail)
+    session.flush()
+    beside = [(lon + 0.004, lat) for lon, lat in winding]  # 440 m east of it
+    hike = review(session, friend, trail, points=beside)
+    session.exec(text("SET LOCAL statement_timeout = '2s'"))
+
+    assert reviews(client, trail) == {"Friend": str(hike.id)}
