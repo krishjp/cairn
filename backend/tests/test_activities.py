@@ -172,7 +172,10 @@ def test_gpx_pauses_do_not_count_as_moving():
 
 def test_gpx_gap_between_segments_is_not_hiked():
     data = make_gpx(TRAIL[:2] + [(-139.0, 10.0), (-139.0, 10.001)])
-    split = data.replace(b'<trkpt lat="10.0" lon="-139.0">', b'</trkseg><trkseg><trkpt lat="10.0" lon="-139.0">')
+    split = data.replace(
+        b'<trkpt lat="10.0" lon="-139.0">',
+        b'</trkseg><trkseg><trkpt lat="10.0" lon="-139.0">',
+    )
     assert parse_gpx(split).distance_m == pytest.approx(221, abs=2)
 
 

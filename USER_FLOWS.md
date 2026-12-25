@@ -32,7 +32,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B11 | Record a hike | App: recorder opens. Web: explains that it needs the app |
 | B12 | Connect Strava (mock) and sync | Hikes arrive; partial ones ask to be confirmed |
 | B13 | Hide a hike, then restore it from Settings | Leaves the staging area, then comes back |
-| B14 | Upload a hike that went along several trails, pick two | Each is ranked by itself; hiding the hike hides both |
+| B14 | Upload a hike that went along several trails, pick two | Each is ranked by itself, with its own distance and time; hiding the hike hides both |
 | B15 | Upload a hike on no known trail and name it | Shows "Being checked"; nobody else can find it |
 | B16 | As an admin, rename and approve it | Hiker can rank it under the new name; others can find it |
 | B17 | As an admin, decline it with a note | Hiker sees the note and can send it in again |

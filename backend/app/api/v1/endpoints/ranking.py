@@ -15,6 +15,7 @@ from app.models.models import (
     ROUTE_UNSENT,
     activity_fields,
     as_utc,
+    hiked_on_trail,
     start_of,
 )
 import random
@@ -219,6 +220,7 @@ def get_personal_leaderboard(
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
+        hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
             {
@@ -226,8 +228,8 @@ def get_personal_leaderboard(
                 "personal_score": round(score, 2) if show_scores else None,
                 "is_ranked": True,
                 "bucket": assign_bucket_label(score) if show_scores else None,
-                "distance_meters": latest_activity.distance if latest_activity else 0,
-                "moving_time": latest_activity.moving_time if latest_activity else 0,
+                "distance_meters": hiked["distance"],
+                "moving_time": hiked["moving_time"],
                 "start_date": start_of(latest_activity) if latest_activity else None,
                 "notes": latest_activity.notes if latest_activity else None,
                 "public_comment": session.get(
@@ -249,6 +251,7 @@ def get_personal_leaderboard(
             .limit(1)
         )
         latest_activity = session.exec(activity_stmt).first()
+        hiked = hiked_on_trail(latest_activity)
 
         processed_routes.append(
             {
@@ -256,8 +259,8 @@ def get_personal_leaderboard(
                 "personal_score": None,
                 "is_ranked": False,
                 "bucket": None,
-                "distance_meters": latest_activity.distance if latest_activity else 0,
-                "moving_time": latest_activity.moving_time if latest_activity else 0,
+                "distance_meters": hiked["distance"],
+                "moving_time": hiked["moving_time"],
                 "start_date": start_of(latest_activity) if latest_activity else None,
                 "notes": latest_activity.notes if latest_activity else None,
             }

@@ -20,6 +20,7 @@ from app.models.models import (
     CanonicalRoute,
     UserRouteRating,
     activity_fields,
+    hiked_on_trail,
 )
 from app.api.deps import get_current_user
 import uuid
@@ -399,7 +400,7 @@ def get_social_feed(
 
     result = []
     for act in activities:
-        act_dict = activity_fields(act)
+        act_dict = {**activity_fields(act), **hiked_on_trail(act)}
 
         # Privacy: Remove Strava notes from public feed
         if "notes" in act_dict:
@@ -449,6 +450,7 @@ def promote_activity_to_route(
         raise HTTPException(status_code=404, detail="Trail not found")
 
     activity.canonical_route_id = route_id
+    activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
     session.add(activity)
     session.commit()
     return {"status": "success"}

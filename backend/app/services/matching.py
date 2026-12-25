@@ -94,6 +94,54 @@ def _near(points, segments_from, segments_to, buffer_m: float):
     return near
 
 
+def _segments_near(hike_flat, trail: TrailLine, trail_flat, buffer_m: float):
+    """The trail's segments that could be near the hike. No others matter."""
+    low, high = hike_flat.min(axis=0) - buffer_m, hike_flat.max(axis=0) + buffer_m
+    a, b = trail_flat[:-1], trail_flat[1:]
+    return np.flatnonzero(
+        ((np.maximum(a, b) >= low) & (np.minimum(a, b) <= high)).all(axis=1)
+        & (trail.steps > 0)
+    )
+
+
+def near_line(points, line: TrailLine, buffer_m: float):
+    """Which (lon, lat) points are within the buffer of the line."""
+    local = _Local(line)
+    flat = local(line.points)
+    return _near(local(points), flat[:-1], flat[1:], buffer_m)
+
+
+def measure_on_trail(
+    activity: Activity, route: CanonicalRoute
+) -> tuple[float, Optional[int]]:
+    """
+    Metres and moving seconds of a recording that were on a trail, both ways if it
+    was walked both ways. No seconds if the recording has no times.
+    """
+    hike, trail = _hike_line(activity), TrailLine.of(route.geometry)
+    buffer_m = settings.MATCH_BUFFER_METERS
+    local = _Local(hike)
+    hike_flat, trail_flat = local(hike.points), local(trail.points)
+    nearby = _segments_near(hike_flat, trail, trail_flat, buffer_m)
+    if not len(nearby) or hike.length == 0:
+        return 0.0, None
+    step = max(SAMPLE_STEP_M, hike.length / MAX_SAMPLES)
+    points, position, weight = _samples(
+        hike, np.flatnonzero(hike.steps > 0), hike_flat, step
+    )
+    on = _near(points, trail_flat[nearby], trail_flat[nearby + 1], buffer_m)
+    metres = round(float(weight[on].sum()), 1)
+    if not activity.track_times:
+        return metres, None
+
+    def time_at(at):
+        return np.interp(at, hike.vertices_at, activity.track_times)
+
+    position, half = position[on], weight[on] / 2
+    seconds = (time_at(position + half) - time_at(position - half)).sum()
+    return metres, round(float(seconds)) or None
+
+
 def fit_hike(
     hike: TrailLine, trail: TrailLine, buffer_m: float = settings.MATCH_BUFFER_METERS
 ) -> Optional[Fit]:
@@ -103,13 +151,8 @@ def fit_hike(
     local = _Local(hike)
     hike_flat, trail_flat = local(hike.points), local(trail.points)
 
-    # Only the trail's segments near the hike matter
-    low, high = hike_flat.min(axis=0) - buffer_m, hike_flat.max(axis=0) + buffer_m
     a, b = trail_flat[:-1], trail_flat[1:]
-    nearby = np.flatnonzero(
-        ((np.maximum(a, b) >= low) & (np.minimum(a, b) <= high)).all(axis=1)
-        & (trail.steps > 0)
-    )
+    nearby = _segments_near(hike_flat, trail, trail_flat, buffer_m)
     if not len(nearby):
         return None
 

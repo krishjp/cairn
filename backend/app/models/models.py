@@ -241,6 +241,10 @@ class Activity(SQLModel, table=True):
     track_breaks: Optional[list] = Field(
         default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
     )
+    # Seconds of moving time up to each vertex of raw_polyline, if the file had times
+    track_times: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
     name: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     sport_type: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
@@ -273,6 +277,15 @@ class Activity(SQLModel, table=True):
         ),
     )
 
+    # How much of a longer recording was on its trail, when the hiker picked that trail
+    # out of it. `distance` and `moving_time` stay those of the whole recording.
+    on_trail_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    on_trail_s: Optional[int] = Field(
+        default=None, sa_column=Column(BigInteger, nullable=True)
+    )
+
     user: User = Relationship(back_populates="activities")
     canonical_route: Optional[CanonicalRoute] = Relationship(
         back_populates="activities"
@@ -296,10 +309,22 @@ def start_of(activity: "Activity") -> Optional[datetime]:
     return as_utc(activity.start_date)
 
 
+def hiked_on_trail(activity: "Activity") -> dict:
+    """Distance and time to show beside a hike's trail."""
+    if activity.on_trail_m is not None:
+        return {
+            "distance": activity.on_trail_m,
+            "moving_time": activity.on_trail_s,
+        }
+    return {"distance": activity.distance, "moving_time": activity.moving_time}
+
+
 def activity_fields(activity: "Activity", exclude: tuple = ()) -> dict:
     """An activity as the API sends it."""
     activity.id  # Reloads it after a commit, or model_dump would leave fields out
-    fields = activity.model_dump(exclude={"raw_polyline", "track_breaks", *exclude})
+    fields = activity.model_dump(
+        exclude={"raw_polyline", "track_breaks", "track_times", *exclude}
+    )
     fields["start_date"] = start_of(activity)
     return fields
 

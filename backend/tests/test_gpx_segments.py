@@ -1,5 +1,6 @@
 """Recordings with pauses and gaps: one <trkseg> for each stretch."""
 
+import uuid
 from datetime import datetime, timedelta
 
 import pytest
@@ -166,3 +167,62 @@ def test_tracker_with_few_points_has_no_gaps():
     track = parse_gpx(one_segment(*[(i * 10, i * 10) for i in range(12)]))
     assert track.breaks == []
     assert track.distance_m == pytest.approx(6082, abs=5)
+
+
+def test_times_follow_the_line():
+    """A minute a point, ten minutes standing still, and a drive that isn't counted."""
+    corner = [(5.0 + i * 0.0005, 5.005) for i in range(1, 6)]
+    track = parse_gpx(gpx(walk(0, 10) + [(5.0, 5.005)] * 10 + corner, walk(30, 40)))
+    assert len(track.times) == len(track.line.coords)
+    assert track.times == sorted(track.times)
+    assert track.times[0] == 0 and track.times[-1] == track.moving_time_s == 1500
+    assert track.times[list(track.line.coords).index((5.0, 5.005))] == 600
+
+
+def test_time_on_each_trail(client, session):
+    """Ten minutes along one trail, ten along the next, and ten on neither."""
+    session.add(User(display_name="Walker", username="each_walker"))
+
+    def add_trail(name, *points):
+        line = f"SRID=4326;LINESTRING({', '.join(f'{x} {y}' for x, y in points)})"
+        route = CanonicalRoute(name=name, geometry=line)
+        session.add(route)
+        session.flush()
+        return route
+
+    one = add_trail("One", (5.0, 5.0), (5.0, 5.005))
+    two = add_trail("Two", (5.0, 5.005), (5.005, 5.005))
+    path = walk(0, 10) + [(5.0 + i * 0.0005, 5.005) for i in range(1, 11)]
+    path += [(5.005, 5.005 + i * 0.0005) for i in range(1, 11)]
+    data = gpx(path)
+    hike = upload(client, data)["activity"]
+    assert "track_times" not in hike
+    choice = {"trail_ids": [one.id, two.id]}
+    chosen = client.post(f"{API}/activities/{hike['id']}/trails", json=choice)
+    assert chosen.status_code == 200
+
+    def shown():
+        board = client.get(f"{API}/ranking/personal-leaderboard").json()["routes"]
+        return {r["name"]: (r["distance_meters"], r["moving_time"]) for r in board}
+
+    first = shown()
+    # Each reaches up to 20 m, the width of a trail, past the corner
+    assert first["One"] == (pytest.approx(573, abs=15), pytest.approx(620, abs=20))
+    assert first["Two"] == (pytest.approx(590, abs=15), pytest.approx(640, abs=20))
+    recording = session.get(Activity, uuid.UUID(hike["id"]))
+    assert recording.moving_time == 1800  # The whole hike is still known
+
+    # A hike uploaded before times were kept gets them by uploading it again
+    recording.track_times = recording.on_trail_s = None
+    for part in session.exec(select(Activity).where(Activity.part_of_id.is_not(None))):
+        part.moving_time = None
+    session.commit()
+    assert shown()["Two"][1] is None
+    assert upload(client, data)["already_logged"] is True
+    assert shown() == first
+
+    # On a trail picked by hand instead, the whole hike counts again
+    client.post(
+        f"{API}/strava/promote", params={"activity_id": hike["id"], "route_id": two.id}
+    )
+    assert recording.on_trail_m is None

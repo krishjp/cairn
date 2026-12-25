@@ -38,6 +38,8 @@ class TrailLine:
         if breaks:
             steps = np.array(steps)
             steps[np.asarray(breaks) - 1] = 0.0
+        # Where the vertices given are, before any are added below
+        self.vertices_at = np.concatenate([[0.0], np.cumsum(steps)])
         longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
         parts = np.maximum(np.ceil(steps / longest), 1).astype(int)
         if parts.max(initial=1) > 1:

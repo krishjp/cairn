@@ -48,6 +48,8 @@ class GpxTrack:
     start: Optional[datetime]  # Naive UTC, like the rest of the database
     # Vertices of `line` reached by a gap, not by the hiker: see _join
     breaks: list[int]
+    # Seconds of moving time up to each vertex of `line`. None without timestamps
+    times: Optional[list[int]] = None
 
 
 def _local_name(element) -> str:
@@ -135,20 +137,24 @@ def _split_at_gaps(points: list) -> list[list]:
     return [*parts, points[first:]]
 
 
-def _join(segments: list) -> tuple[LineString, list[int]]:
+def _join(segments: list) -> tuple[LineString, list[int], list[int]]:
     """
-    One line for the database, and where it crosses ground that wasn't recorded.
-    Segments are simplified one at a time, so the ends of each gap are kept.
+    One line for the database, where it crosses ground that wasn't recorded, and
+    which point each of its vertices was. Segments are simplified one at a time, so
+    the ends of each gap are kept.
     """
-    coords, breaks = [], []
+    coords, breaks, count = [], [], 0
     for segment in segments:
-        part = [(lon, lat) for lon, lat, _ in segment]
+        # The point's number goes along as the height, which simplifying ignores
+        part = [(lon, lat, count + i) for i, (lon, lat, _) in enumerate(segment)]
+        count += len(segment)
         if len(part) > 1:
             part = list(simplify_geometry(LineString(part)).coords)
         if coords and _steps([coords[-1], part[0]])[0] > MIN_BREAK_M:
             breaks.append(len(coords))
         coords.extend(part)
-    return LineString(coords), breaks
+    line = LineString([(lon, lat) for lon, lat, _ in coords])
+    return line, breaks, [int(number) for _, _, number in coords]
 
 
 def parse_gpx(data: bytes) -> GpxTrack:
@@ -184,8 +190,10 @@ def parse_gpx(data: bytes) -> GpxTrack:
     segments = [part for segment in segments for part in _split_at_gaps(segment)]
 
     distance = moving = elapsed = 0.0
+    moved = []  # Moving time up to each point
     # The recorder was off between segments, so those gaps don't count.
     for segment in segments:
+        moved.append(moving)
         for (lon1, lat1, t1), (lon2, lat2, t2) in zip(segment, segment[1:]):
             step = GEOD.inv(lon1, lat1, lon2, lat2)[2]
             distance += step
@@ -194,6 +202,7 @@ def parse_gpx(data: bytes) -> GpxTrack:
                 elapsed += seconds
                 if step / seconds >= MIN_MOVING_SPEED_MPS:
                     moving += seconds
+            moved.append(moving)
 
     if distance <= 0:
         raise GpxError(
@@ -201,11 +210,12 @@ def parse_gpx(data: bytes) -> GpxTrack:
             "Planned routes and waypoints can't be logged as hikes."
         )
 
-    line, breaks = _join(segments)
+    line, breaks, numbers = _join(segments)
     return GpxTrack(
         name=name[:200] if name else None,
         line=line,
         breaks=breaks,
+        times=[round(moved[i]) for i in numbers] if moving else None,
         distance_m=round(distance, 1),
         moving_time_s=round(moving or elapsed) or None,
         start=next((time for _, _, time in points if time), None),

@@ -29,6 +29,7 @@ from app.services.matching import (
     get_suggestion,
     is_whole_trail,
     match_activity_to_route,
+    measure_on_trail,
     describe_part,
     trails_on_hike,
 )
@@ -145,6 +146,29 @@ def _unhide(activity: Activity, session: Session) -> None:
         session.refresh(activity)
 
 
+def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
+    """Uploading a file again adds the times that weren't kept at first."""
+    line = to_shape(activity.raw_polyline)
+    if (
+        activity.track_times
+        or not track.times
+        or line.coords[:] != track.line.coords[:]
+    ):
+        return
+    activity.track_times = track.times
+    parts = session.exec(
+        select(Activity).where(Activity.part_of_id == activity.id)
+    ).all()
+    if parts or activity.on_trail_m is not None:
+        route = session.get(CanonicalRoute, activity.canonical_route_id)
+        activity.on_trail_m, activity.on_trail_s = measure_on_trail(activity, route)
+    for part in parts:
+        route = session.get(CanonicalRoute, part.canonical_route_id)
+        part.distance, part.moving_time = measure_on_trail(activity, route)
+    session.commit()
+    session.refresh(activity)
+
+
 def _find_recording(
     track: GpxTrack, user: User, session: Session
 ) -> Optional[Activity]:
@@ -232,6 +256,7 @@ def upload_gpx(
     existing = _find_recording(track, current_user, session)
     if existing:
         _unhide(existing, session)
+        _add_times(existing, track, session)
         return {
             **_result(existing, already_logged=True),
             "suggestion": describe_suggestion(existing, session),
@@ -242,6 +267,7 @@ def upload_gpx(
         source=SOURCE_GPX,
         raw_polyline=from_shape(track.line, srid=4326),
         track_breaks=track.breaks or None,
+        track_times=track.times,
         name=track.name or "GPX hike",
         sport_type="Hike",
         distance=track.distance_m,
@@ -423,8 +449,13 @@ def choose_trails(
 
     activity.canonical_route_id = route_ids[0]
     activity.match_confidence = 1.0  # Its owner said so
+    activity.on_trail_m, activity.on_trail_s = measure_on_trail(
+        activity, routes[chosen[0][0].id]
+    )
     session.add(activity)
-    for route_id, (_, fit) in list(zip(route_ids, chosen))[1:]:
+    for trail, _ in chosen[1:]:
+        route = routes[trail.id]
+        distance, moving_time = measure_on_trail(activity, route)
         session.add(
             Activity(
                 user_id=activity.user_id,
@@ -433,8 +464,9 @@ def choose_trails(
                 name=activity.name,
                 sport_type=activity.sport_type,
                 start_date=activity.start_date,
-                distance=round(fit.covered_m, 1),
-                canonical_route_id=route_id,
+                distance=distance,
+                moving_time=moving_time,
+                canonical_route_id=route.id,
                 match_confidence=1.0,
                 is_ignored=activity.is_ignored,
             )
