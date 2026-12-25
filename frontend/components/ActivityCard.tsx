@@ -112,14 +112,18 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
 
       {(hasMetrics || isStaging || isRankView) && <View style={styles.cardFooter}>
         {hasMetrics && <View style={styles.metricsGroup}>
-          <View style={styles.footerMetric}>
-            <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricLabel}>{formatMiles(distance)}</Text>
-          </View>
-          <View style={styles.footerMetric}>
-            <Ionicons name="timer-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricLabel}>{formatDuration(item.moving_time)}</Text>
-          </View>
+          {distance ? (
+            <View style={styles.footerMetric}>
+              <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
+              <Text style={styles.metricLabel}>{formatMiles(distance)}</Text>
+            </View>
+          ) : null}
+          {item.moving_time ? (
+            <View style={styles.footerMetric}>
+              <Ionicons name="timer-outline" size={14} color={Colors.textSecondary} />
+              <Text style={styles.metricLabel}>{formatDuration(item.moving_time)}</Text>
+            </View>
+          ) : null}
         </View>}
 
         {isStaging ? (
@@ -170,7 +174,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
           </View>
         ) : needsRanking ? (
           <TouchableOpacity
-            style={styles.primaryAction}
+            style={[styles.primaryAction, styles.footerEnd]}
             onPress={() => router.push(`/ranking?fixed_id=${routeId}`)}
             accessibilityRole="button"
             accessibilityLabel="Rank this hike"
@@ -180,7 +184,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
           </TouchableOpacity>
         ) : isRankView ? (
           <TouchableOpacity
-            style={styles.secondaryAction}
+            style={[styles.secondaryAction, styles.footerEnd]}
             onPress={() => router.push(`/ranking?fixed_id=${routeId}&again=1`)}
             accessibilityRole="button"
             accessibilityLabel={`Rerank ${item.name}`}
@@ -251,7 +255,9 @@ const styles = StyleSheet.create({
   metricsGroup: { flexDirection: 'row', gap: 16 },
   footerMetric: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metricLabel: { fontSize: 13, color: Colors.textSecondary, fontWeight: '300' },
-  stagingActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // At the right on every card, with or without metrics beside it
+  footerEnd: { marginLeft: 'auto' },
+  stagingActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   ignoreAction: { width: 44, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border },
   stagingCard: {
     borderStyle: 'dashed',
