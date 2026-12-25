@@ -55,6 +55,8 @@ MIN_DIFFERENCE_M = 300.0
 MIN_DIFFERENCE_SHARE = 0.1
 # A trail is new if we have less than this much of it, under any name
 MAX_KNOWN_SHARE = 0.5
+# Two official lines are of one trail if this much of the shorter is along the longer
+MIN_SAME_SHARE = 0.5
 # How far past an area trails are fetched too, so those at its edge are complete
 EDGE_DEGREES = 0.03
 # Names that say what a path is, not which one, and town paths
@@ -202,14 +204,19 @@ def misses_part(ours: LineString, official: LineString) -> bool:
     return is_same_ground and abs(lengths[0] - lengths[1]) >= enough
 
 
-def overlap(a: LineString, b: LineString, reach_m: float) -> float:
-    """The share of each line that is this close to the other, whichever is less."""
+def _shares(a: LineString, b: LineString, reach_m: float) -> list[float]:
+    """The share of each line that is this close to the other."""
     latitude = b.coords[0][1]
     a, b = _flat(a, latitude), _flat(b, latitude)
-    return min(
+    return [
         one.intersection(other.buffer(reach_m)).length / one.length
         for one, other in ((a, b), (b, a))
-    )
+    ]
+
+
+def overlap(a: LineString, b: LineString, reach_m: float) -> float:
+    """The share of each line that is this close to the other, whichever is less."""
+    return min(_shares(a, b, reach_m))
 
 
 def _is_near(a: LineString, b: LineString) -> bool:
@@ -247,10 +254,13 @@ def compare_official(
     south, west, north, east = (float(value) for value in bbox.split(","))
     area = shapely.box(west, south, east, north)
     whole_area = area.buffer(EDGE_DEGREES)
-    rows = [(r, LineString(r.line)) for r in session.exec(select(OfficialTrail)).all()]
-    done = {row.route_id for row, _ in rows if row.status != "pending"}
     trails = [t for t in join_official(features) if t["line"].intersects(area)]
-    for trail in sorted(trails, key=lambda t: -t["line"].length):
+    trails.sort(key=lambda t: -t["line"].length)
+    rows = session.exec(select(OfficialTrail).order_by(OfficialTrail.id)).all()
+    done = {row.route_id for row in rows if row.status != "pending"}
+    saved, stale = _saved_rows(trails, rows)
+    asked = set()
+    for i, trail in enumerate(trails):
         name, line = same_name(trail["name"]), trail["line"]
         same = {
             id: our_line
@@ -268,28 +278,57 @@ def compare_official(
         else:
             route_id = None
             is_wanted = not _is_known(line, session)
-        row = next(
-            (
-                row
-                for row, its_line in rows
-                if (route_id and row.route_id == route_id)
-                or (same_name(row.name) == name and _is_near(its_line, line))
-            ),
-            None,
-        )
+        row = next((r for r in rows if route_id and r.route_id == route_id), None)
+        if row:  # A trail has one row at most
+            stale.add(row.id)
+        else:
+            row = saved.get(i)
         if row and row.status != "pending":
             continue
         if is_wanted:
-            row = row or OfficialTrail()
+            if not row or row.id in asked:
+                row = OfficialTrail()
             row.route_id, row.name = route_id, trail["name"]
             row.source, row.length_m = trail["source"], TrailLine.of(line).length
             row.line = [list(point) for point in line.coords]
             session.add(row)
+            session.flush()
+            asked.add(row.id)
             done.add(route_id)
-        elif row:  # The maps agree now
+    # The maps agree now, or another row asks about the same trail
+    for row in rows:
+        if row.id in stale - asked and row.status == "pending":
             session.delete(row)
-            rows = [(other, its) for other, its in rows if other is not row]
     session.commit()
+
+
+def _saved_rows(
+    trails: List[Dict[str, Any]], rows: List[OfficialTrail]
+) -> tuple[Dict[int, OfficialTrail], set[int]]:
+    """
+    The row each official trail has from an earlier import, by its place in `trails`,
+    and the ids of all rows about them. Different trails nearby can share a name, so
+    each gets the row whose line is most like its own.
+    """
+    named, pairs = defaultdict(list), []
+    for j, row in enumerate(rows):
+        named[same_name(row.name)].append((j, row, LineString(row.line)))
+    for i, trail in enumerate(trails):
+        line = trail["line"]
+        for j, row, its_line in named[same_name(trail["name"])]:
+            if _is_near(its_line, line):
+                share = round(max(_shares(its_line, line, SAME_PATH_M)), 2)
+                pairs.append((-share, row.status == "pending", j, i))
+    saved, taken, about = {}, set(), set()
+    for share, is_pending, j, i in sorted(pairs):
+        is_same = -share >= MIN_SAME_SHARE
+        # An answer also counts for the pieces of a trail that was split since
+        if i not in saved and (j not in taken or is_same and not is_pending):
+            saved[i] = rows[j]
+            taken.add(j)
+        if is_same or j in taken:
+            about.add(rows[j].id)
+    return saved, about
 
 
 def used_line(route: Optional[CanonicalRoute], session: Session):

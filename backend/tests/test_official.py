@@ -2,6 +2,7 @@
 
 import pytest
 from geoalchemy2.shape import to_shape
+from shapely.geometry import LineString
 from sqlmodel import select
 
 from app.api.deps import get_current_admin_user
@@ -116,6 +117,52 @@ def test_add_a_missing_trail(client, session, load):
     # OpenStreetMap gets it too: still one trail
     again = load(feature("Lake Trl", LAKE), ways=[way(905, "Lake Trail", LAKE)])
     assert again.id == added
+
+
+# Two trails called the same, 150 m apart
+WEST, EAST = LAKE, [(6.0521, 50.0), (6.0521, 50.018)]
+
+
+def test_trails_nearby_with_the_same_name_keep_their_own_questions(client, load):
+    both = feature("Lake Trail", WEST), feature("Lake Trail", EAST)
+    for _ in range(3):
+        load(*both)
+        items = waiting(client)["items"]
+        assert [round(item["length_m"], -1) for item in items] == [2220, 2000]
+    answer(client, items[0], "skip")
+    added = answer(client, items[1], "use").json()["route_id"]
+    load(*both)
+    assert waiting(client)["total"] == 0
+    # A new one beside an answered one is still asked about
+    further = feature("Lake Trail", [(6.0542, 50.0), (6.0542, 50.03)])
+    route = load(*both, further)
+    (item,) = waiting(client)["items"]
+    assert item["length_m"] == pytest.approx(3337, abs=5) and added != route.id
+
+
+def test_a_question_about_our_trail_and_one_beside_it(client, session, load):
+    ways = [way(906, "Lake Trail", [(6.0479, 50.0), (6.0479, 50.01)])]
+    route = load(ways=ways)
+    for route_id, line in ((None, EAST), (route.id, WEST)):
+        about = {"name": "Lake Trail", "source": "x", "length_m": 1}
+        row = OfficialTrail(route_id=route_id, line=[*map(list, line)], **about)
+        session.add(row)
+        session.commit()
+    for _ in range(2):
+        load(feature("Lake Trail", WEST), feature("Lake Trail", EAST), ways=ways)
+        rows = session.exec(select(OfficialTrail)).all()
+        lines = {row.route_id: LineString(row.line) for row in rows}
+        assert lines == {route.id: LineString(WEST), None: LineString(EAST)}
+
+
+def test_a_missing_trail_in_pieces_that_we_have_now_is_asked_about_once(client, load):
+    pieces = [feature("Lake Trail", WEST), feature("Lake Trail", EAST)]
+    load(*pieces)
+    assert waiting(client)["total"] == 2
+    ours = [way(906, "Lake Trail", [(6.0510, 50.0), (6.0510, 50.01)])]
+    route = load(*pieces, ways=ours)
+    (item,) = waiting(client)["items"]
+    assert item["ours"]["name"] == route.name
 
 
 def test_leave_out_a_missing_trail(client, load):
