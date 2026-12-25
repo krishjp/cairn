@@ -7,8 +7,9 @@ import { matchesPerson, PeopleHeader, peopleStyles, PersonRow, SearchField, Smal
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { LoadError } from '../../components/LoadError';
 import { notify } from '../../lib/dialogs';
-import { Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadingBar } from '../../components/LoadingBar';
 
@@ -39,6 +40,8 @@ export default function RequestsScreen() {
       load();
     }, [load])
   );
+
+  useReloadWhenBack(hasError, load);
 
   const refresh = () => {
     setIsRefreshing(true);
@@ -73,7 +76,7 @@ export default function RequestsScreen() {
       <SearchField placeholder="search requests..." value={searchQuery} onChangeText={setSearchQuery} />
       <ScrollView
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
       >
         {isLoading ? (

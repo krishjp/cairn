@@ -216,20 +216,22 @@ def _start_like(line: Line, first_way: Line) -> Line:
     )
 
 
-def _is_walkable(tags: dict) -> bool:
-    return (
-        tags.get("access") not in ("private", "no")
-        and tags.get("foot") not in ("private", "no")
-        and tags.get("footway") not in ("sidewalk", "crossing")
-    )
+def is_closed(tags: dict) -> bool:
+    """Whether hikers may not use it. What is said of them counts before the rest."""
+    foot = tags.get("foot")
+    if foot in ("yes", "designated", "permissive", "permit"):
+        return False
+    return "no" in (foot, tags.get("access")) or "private" in (foot, tags.get("access"))
 
 
-def named_trails(ways: list[dict], relations: list[dict]) -> list[dict]:
+def named_trails(
+    ways: list[dict], relations: list[dict], closed: bool = False
+) -> list[dict]:
     """
     Trails that OSM has only as paths with a name, in any number of pieces. Each is
     returned as a relation of its ways, with minus the lowest way's id as its own, so
     it can't be taken for a real relation. Left out if a hiking route of that name has
-    the same ways.
+    the same ways. Those closed to the public are only returned with `closed`, alone.
     """
     in_route = {
         (member["ref"], relation.get("tags", {}).get("name", "").casefold())
@@ -242,7 +244,8 @@ def named_trails(ways: list[dict], relations: list[dict]) -> list[dict]:
         tags = way.get("tags", {})
         name = tags.get("name", "").strip()
         points = [(p["lon"], p["lat"]) for p in way.get("geometry", []) if p]
-        if name and len(points) > 1 and _is_walkable(tags):
+        is_street = tags.get("footway") in ("sidewalk", "crossing")
+        if name and len(points) > 1 and not is_street and is_closed(tags) == closed:
             by_name[name.casefold()][way["id"]] = (way, shapely.LineString(points))
 
     trails = []
@@ -276,6 +279,7 @@ def named_trails(ways: list[dict], relations: list[dict]) -> list[dict]:
                             "type": "way",
                             "ref": way["id"],
                             "role": "",
+                            "tags": way["tags"],
                             "geometry": way["geometry"],
                         }
                         for way in members

@@ -1,4 +1,3 @@
-import pytest
 from tests.conftest import add_hike
 from app.models.models import UserRouteRating
 from app.models.models import User, Follow, CanonicalRoute
@@ -22,8 +21,7 @@ def test_follow_user(session: Session):
     assert u1.following[0].id == u2.id
 
 
-@pytest.mark.anyio
-async def test_private_follow_approval(session: Session):
+def test_private_follow_approval(session: Session):
     u1 = User(display_name="Requester", username="requester")
     u2 = User(display_name="Private User", username="private", is_private=True)
     session.add(u1)
@@ -33,7 +31,7 @@ async def test_private_follow_approval(session: Session):
     # request follow
     from app.api.v1.endpoints.users import follow_user, approve_request
 
-    res = await follow_user(user_id=u2.id, session=session, current_user=u1)
+    res = follow_user(user_id=u2.id, session=session, current_user=u1)
     assert res["status"] == "pending"
 
     # verify u1 is NOT yet following u2
@@ -41,7 +39,7 @@ async def test_private_follow_approval(session: Session):
     assert len(u1.following) == 0
 
     # approve follow
-    await approve_request(follower_id=u1.id, session=session, current_user=u2)
+    approve_request(follower_id=u1.id, session=session, current_user=u2)
 
     # verify u1 IS now following u2
     session.refresh(u1)
@@ -88,3 +86,19 @@ def test_friends_leaderboard(session: Session):
     assert results[0]["name"] == "Trail 1"
     assert results[0]["friends_avg_score"] > 5.0
     assert results[1]["friends_avg_score"] < 5.0
+
+
+def test_search_takes_wildcards_as_written(client, session):
+    """A lone % listed everyone."""
+    session.add(User(display_name="Me", username="wild_me"))
+    session.add(User(display_name="100% Hiker", username="wild_percent"))
+    session.add(User(display_name="Plain", username="wildplain"))
+    session.flush()
+
+    def found(query):
+        res = client.get("/api/v1/users/search", params={"query": query})
+        return sorted(u["username"] for u in res.json())
+
+    assert found("%") == ["wild_percent"]
+    assert found("_") == ["wild_percent"]  # Its username has one
+    assert found("wild_p") == ["wild_percent"]

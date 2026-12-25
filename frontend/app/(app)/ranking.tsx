@@ -11,10 +11,12 @@ import { notify } from '../../lib/dialogs';
 import { formatMiles } from '../../lib/format';
 import { goBack } from '../../lib/navigation';
 import { hiddenScoresText } from '../../lib/scores';
+import { trailDistance } from '../../lib/sections';
 import { storage } from '../../lib/storage';
 import { Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
@@ -78,6 +80,9 @@ export default function Ranking() {
   useEffect(() => {
     start();
   }, [fixed_id]);
+
+  // Nothing is typed on the error page, and starting again only reads
+  useReloadWhenBack(step === 'error', () => start());
 
   const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${routeId}`;
 
@@ -476,21 +481,24 @@ interface ChoiceCardProps {
 }
 
 function ChoiceCard({ route, history, disabled, onPress }: ChoiceCardProps) {
-  const distance = history?.distance_meters || route.length_m;
+  // Their own recorded distance if there is one, else the trail's, said as its page says it
+  const distance = history?.distance_meters ? formatMiles(history.distance_meters) : trailDistance(route);
   return (
     <TouchableOpacity
       style={styles.choiceCard}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`I preferred ${route.name}`}
+      accessibilityLabel={['I preferred ' + route.name, route.area, route.is_closed && 'closed now'].filter(Boolean).join(', ')}
     >
       <View style={styles.cardContent}>
         <Text style={styles.trailName} numberOfLines={7}>{route.name}</Text>
+        {route.area && <Text style={styles.trailArea} numberOfLines={3}>{route.area}</Text>}
+        {route.is_closed && <Text style={styles.metricText}>Closed now</Text>}
         {distance ? (
           <View style={styles.metric}>
             <Ionicons name="resize-outline" size={14} color={Colors.textSecondary} />
-            <Text style={styles.metricText}>{formatMiles(distance)}</Text>
+            <Text style={styles.metricText}>{distance}</Text>
           </View>
         ) : null}
         {history?.start_date ? (
@@ -518,6 +526,7 @@ const styles = StyleSheet.create({
   pair: { flexGrow: 1, flexDirection: 'row', gap: Spacing.gap, paddingHorizontal: Spacing.screen, minHeight: 280, maxHeight: 460 },
   choiceCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, overflow: 'hidden', backgroundColor: Colors.surface },
   trailName: { fontSize: 18, fontWeight: '800', color: Colors.text, textAlign: 'center', marginBottom: 16 },
+  trailArea: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: -12, marginBottom: 16 },
   vsOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
   vsBadge: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, justifyContent: 'center', alignItems: 'center' },
   skipButton: { alignSelf: 'center', padding: 16, marginTop: 16 },

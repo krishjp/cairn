@@ -7,6 +7,10 @@ export const METERS_PER_MILE = 1609.34;
 const LONG_TRAIL_M = 15_000;
 /** People come back the same way on one-way trails up to this long, and hike longer ones through: 10 miles. */
 const MAX_RETURN_M = 10 * METERS_PER_MILE;
+const FEET_PER_METER = 3.28084;
+/** The climb the other way is told when it differs by more than this much, and this share of the larger one. */
+const OTHER_WAY_M = 60;
+const OTHER_WAY_SHARE = 0.25;
 /** How far from a named point a position can be and still go by its name. */
 const NEAR_POINT_M = 300;
 /** The longest section name the server takes. */
@@ -20,9 +24,25 @@ export interface TrailSummary {
   length_m?: number | null;
   /** It doesn't come back to where it starts. */
   is_one_way?: boolean;
+  /** The loop at the end of a one-way trail, which is walked once. The path to it is walked twice. */
+  loop_m?: number | null;
   /** The full trail, when this is a section of one. */
   parent?: { id: number; name: string } | null;
   section_count?: number;
+  /** The park or forest it is in. Null when that isn't sure. */
+  area?: string | null;
+  /** A closure notice is in force. */
+  is_closed?: boolean;
+  /** Only on the trail's page. */
+  elevation?: Elevation | null;
+}
+
+/** Metres climbed and descended in the direction of the trail's line. */
+export interface Elevation {
+  up_m: number;
+  down_m: number;
+  /** All the climbing on a path to a loop: there, around and back. */
+  round_trip_up_m?: number;
 }
 
 export interface Section {
@@ -31,6 +51,7 @@ export interface Section {
   start_m: number;
   end_m: number;
   length_m: number;
+  is_one_way?: boolean;
   rating: number | null;
   rating_count: number;
 }
@@ -43,7 +64,7 @@ export interface TrailPoint {
 }
 
 export interface TrailSections {
-  trail: { id: number; name: string; length_m: number };
+  trail: { id: number; name: string; length_m: number; is_one_way?: boolean; loop_m?: number | null };
   sections: Section[];
   points: TrailPoint[];
   line: LinePoint[];
@@ -58,7 +79,7 @@ export interface Range {
 }
 
 export interface Suggestion extends Range {
-  trail: { id: number; name: string; length_m: number };
+  trail: { id: number; name: string; length_m: number; is_one_way?: boolean };
   name: string;
   existing_section: { id: number; name: string } | null;
   /** The hike covered all of the trail, usually with other paths too. */
@@ -66,13 +87,21 @@ export interface Suggestion extends Range {
 }
 
 /** What was hiked: a trail or section that exists, or a stretch that may still need creating. */
-export type Part = { name: string; length_m?: number | null } & ({ id: number } | Range);
+export type Part = { name: string; length_m?: number | null; is_one_way?: boolean } & ({ id: number } | Range);
 
 /** The name a hiker gave the route of an unmatched hike, and what an admin said to it. */
 export interface RouteProposal {
   name: string;
   status: 'pending' | 'approved' | 'declined';
   note: string | null;
+}
+
+/** A ranked hike whose recording was trimmed and doesn't follow all of its trail any more. */
+export interface OffTrail {
+  activity_id: string;
+  trail: { id: number; name: string };
+  /** The recording is on other trails too. */
+  is_one_of_several: boolean;
 }
 
 /** A trail, or part of one, that a recorded hike went along. */
@@ -82,18 +111,69 @@ export interface HikedTrail extends Suggestion {
   share: number;
 }
 
-/** "all 1.3 mi" or "1.8 of 3.8 mi", for how much of a trail was hiked. */
-export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<HikedTrail, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
-  const miles = (meters: number) => (meters / METERS_PER_MILE).toFixed(1);
-  return is_whole ? `all ${miles(trail.length_m)} mi` : `${miles(end_m - start_m)} of ${miles(trail.length_m)} mi`;
+/** "3.8 mi one way", or "3.8 mi" for a loop: how long the trail itself is, whichever way people hike it. */
+export function lineLength({ length_m, is_one_way }: { length_m: number; is_one_way?: boolean }): string {
+  return `${(length_m / METERS_PER_MILE).toFixed(1)} mi${is_one_way ? ' one way' : ''}`;
+}
+
+/** "all 1.3 mi one way" or "1.8 of 3.8 mi one way", for how much of a trail was hiked. */
+export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion, 'is_whole' | 'start_m' | 'end_m' | 'trail'>): string {
+  return is_whole ? `all ${lineLength(trail)}` : `${((end_m - start_m) / METERS_PER_MILE).toFixed(1)} of ${lineLength(trail)}`;
+}
+
+/** What a trail's length needs to be read. */
+type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'parent'>;
+
+/** Short one-way trails are hiked there and back. The distance and the climb have to agree on this. */
+function howHiked({ length_m, is_one_way, loop_m, parent }: Length) {
+  if (!is_one_way) return 'around';
+  const wayBack = (length_m ?? 0) - (loop_m ?? 0);
+  return parent || wayBack > MAX_RETURN_M ? 'one way' : 'round trip';
 }
 
 /** "4.1 mi round trip", as other sites count it, or "12.5 mi one way" for sections and long trails. */
-export function trailDistance({ length_m, is_one_way, parent }: Pick<TrailSummary, 'length_m' | 'is_one_way' | 'parent'>): string | null {
+export function trailDistance(trail: Length): string | null {
+  const { length_m } = trail;
   if (!length_m) return null;
   const miles = (meters: number) => `${(meters / METERS_PER_MILE).toFixed(1)} mi`;
-  if (!is_one_way) return miles(length_m);
-  return parent || length_m > MAX_RETURN_M ? `${miles(length_m)} one way` : `${miles(2 * length_m)} round trip`;
+  const how = howHiked(trail);
+  if (how === 'around') return miles(length_m);
+  return how === 'one way' ? `${miles(length_m)} one way` : `${miles(2 * length_m - (trail.loop_m ?? 0))} round trip`;
+}
+
+/** "2,100 ft". Heights from a map can be off by a tenth, so this doesn't look more exact than that. */
+function roughFeet(meters: number): string {
+  const feet = meters * FEET_PER_METER;
+  const step = feet < 1000 ? 50 : feet < 10_000 ? 100 : 1000;
+  const rounded = Math.round(feet / step) * step;
+  return rounded === 0 ? 'under 50 ft' : `${rounded.toLocaleString('en-US')} ft`;
+}
+
+/**
+ * "2,100 ft up", for the same hike as `trailDistance`: all the climbing there and back, or
+ * one way in the direction of the line. Then "4,300 ft up, 900 ft the other way" if that
+ * differs a lot.
+ */
+export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): string | null {
+  if (!trail.elevation || !trail.length_m) return null;
+  const { up_m, down_m, round_trip_up_m } = trail.elevation;
+  const how = howHiked(trail);
+  if (how === 'round trip') return `${roughFeet(round_trip_up_m ?? up_m + down_m)} up`; // What goes down has to be climbed on the way back
+  const difference = Math.abs(up_m - down_m);
+  const differs = how === 'one way' && difference > OTHER_WAY_M && difference > OTHER_WAY_SHARE * Math.max(up_m, down_m);
+  return `${roughFeet(up_m)} up${differs ? `, ${roughFeet(down_m)} the other way` : ''}`;
+}
+
+/**
+ * For a trail's page: its distance and climb. Which short trails people hike through, with a
+ * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft up"
+ * and "2.1 mi one way". The comma keeps the climb with the walk it is for.
+ */
+export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
+  const facts = [trailDistance(trail), trailClimb(trail)].filter((fact) => fact !== null);
+  if (!trail.length_m || howHiked(trail) !== 'round trip') return facts;
+  const roundTrip = facts.join(', ');
+  return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
 }
 
 /** Whether to ask which part of the trail was hiked. */

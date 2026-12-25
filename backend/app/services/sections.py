@@ -3,12 +3,13 @@
 import uuid
 from typing import Optional
 
+import numpy as np
 from geoalchemy2.shape import from_shape
 from sqlmodel import Session, select
 
 from app.core.config import settings
 from app.core.rate_limit import RateLimiter
-from app.models.models import CanonicalRoute, TrailPoint
+from app.models.models import CanonicalRoute, ClosureSuggestion, TrailPoint
 from app.services.trail_line import TrailLine
 
 MIN_SECTION_M = 400.0
@@ -52,14 +53,15 @@ def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
     return start_m <= tolerance and end_m >= length_m - tolerance
 
 
-def is_one_way(route: CanonicalRoute) -> bool:
+def line_facts(route: CanonicalRoute) -> dict:
     """
-    Whether its length is only one way. Not said of a trail called a loop, which other
-    trails can close.
+    What its length needs to be read. `is_one_way` if it ends elsewhere than it starts,
+    and then `loop_m`, the length of the loop at its end, which nobody walks twice. Its
+    name doesn't matter: a "Loop" can be closed by other trails, or have a path to it.
     """
-    if "loop" in route.name.casefold().split():
-        return False
-    return TrailLine.of(route.geometry).is_one_way
+    line = TrailLine.of(route.geometry)
+    loop = line.end_loop if route.parent_id is None else None
+    return {"is_one_way": line.is_one_way, "loop_m": loop and loop[1] - loop[0]}
 
 
 def trail_length(route: CanonicalRoute) -> float:
@@ -167,6 +169,7 @@ def get_or_create_section(
         name=(name or "").strip() or default_name(trail, start_m, end_m, session),
         geometry=from_shape(line.slice(start_m, end_m), srid=4326),
         length_m=end_m - start_m,
+        area=trail.area,
         parent_id=trail.id,
         start_m=start_m,
         end_m=end_m,
@@ -187,9 +190,24 @@ def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -
         "start_m": section.start_m,
         "end_m": section.end_m,
         "length_m": section.length_m,
+        **line_facts(section),
         "rating": round(rating, 2) if show_scores and rating is not None else None,
         "rating_count": count,
     }
+
+
+def forget_closed_parts(trail: CanonicalRoute, session: Session) -> None:
+    """
+    For a trail whose line changes: which parts a park closed is measured from the old
+    start. Until the park is asked again, a notice about them is shown on every section,
+    and an admin isn't offered the old miles.
+    """
+    rows = select(ClosureSuggestion).where(ClosureSuggestion.route_id == trail.id)
+    for row in session.exec(rows.with_for_update()).all():
+        row.parts = [[0.0, 1e9]]
+        if row.status == "pending" and row.kind == "caution":
+            row.text = "Part of this trail is closed. See the park's page for which."
+            row.version += 1
 
 
 def move_sections(
@@ -220,9 +238,29 @@ def move_sections(
             return False
         moves.append((section, start_m, end_m))
 
+    if not np.array_equal(TrailLine.of(trail.geometry).points, new_line.points):
+        forget_closed_parts(trail, session)
     for section, start_m, end_m in moves:
         section.start_m, section.end_m = start_m, end_m
         section.length_m = end_m - start_m
         section.geometry = from_shape(new_line.slice(start_m, end_m), srid=4326)
         session.add(section)
     return True
+
+
+def move_points(
+    trail: CanonicalRoute,
+    old: TrailLine,
+    new: TrailLine,
+    max_away_m: float,
+    session: Session,
+) -> None:
+    """
+    Keep a trail's named places where they are on the ground when its line changes. Those
+    that are only on the old line go.
+    """
+    points = select(TrailPoint).where(TrailPoint.route_id == trail.id)
+    for point in session.exec(points).all():
+        point.distance_m, away = new.locate(*old.point_at(point.distance_m))
+        if away > max_away_m:
+            session.delete(point)

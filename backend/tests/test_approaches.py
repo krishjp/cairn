@@ -1,14 +1,27 @@
 """Imported trails that start partway along another one, and an admin's answer."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
-from geoalchemy2.shape import to_shape
-from sqlmodel import select
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString
+from sqlalchemy import text
+from sqlmodel import Session, delete, select
 
 from app.api.deps import get_current_admin_user
+from app.core.db import engine
 from app.main import app
-from app.models.models import CanonicalRoute, TrailApproach, TrailPoint
+from app.models.models import (
+    Activity,
+    CanonicalRoute,
+    SectionSuggestion,
+    TrailApproach,
+    TrailPoint,
+    User,
+)
 from app.services import osm
-from app.services.approaches import PathNetwork
+from app.services.approaches import PathNetwork, join_way, keep_as_is, start_at
 from app.services.trail_line import TrailLine
 
 API = "/api/v1"
@@ -111,6 +124,23 @@ def test_the_admin_picks_where_it_starts(client, session, load, which):
     assert waiting(client)["total"] == 0
 
 
+def test_suggested_parts_are_found_again_when_the_start_changes(client, session, load):
+    route = load()
+    user = User(display_name="Hiker", username="hiker")
+    session.add(user)
+    session.flush()
+    for on in (route.id, None):
+        track = from_shape(LineString(SUMMIT), srid=4326)
+        hike = Activity(user_id=user.id, source="gpx", raw_polyline=track)
+        session.add(hike)
+        session.flush()
+        part = {"start_m": 0, "end_m": 500} if on else {}
+        session.add(SectionSuggestion(activity_id=hike.id, route_id=on, **part))
+    session.commit()
+    answer(client, route, "start", at=[*VALLEY[0]])
+    assert session.exec(select(SectionSuggestion)).all() == []
+
+
 def test_a_trail_mapped_from_its_far_end(client, session, load):
     route = load(ways(SUMMIT[::-1]))
     session.add(TrailPoint(route_id=route.id, name="Top", kind="peak", distance_m=0))
@@ -149,6 +179,29 @@ def test_a_way_there_that_no_longer_fits(client, session, load):
     assert load(ways(moved)).length_m == length  # The old line is kept
 
 
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize(
+    "line,first",
+    [
+        (SUMMIT, VALLEY),
+        ([*VALLEY[2:], SUMMIT[-1]], VALLEY[:2]),  # Has the last part of the way
+        ([*VALLEY, SUMMIT[-1]], []),  # Has all of it
+        # Comes back to 70 m from where it starts
+        ([SUMMIT[0], (6.02, 50.05), (5.999, 50.03)], VALLEY),
+        # Ends beside the way there
+        ([SUMMIT[0], (6.02, 50.03), (6.02, 50.015), (6.0005, 50.015)], VALLEY),
+    ],
+)
+def test_the_way_there_is_added_once(line, first, turned):
+    whole = join_way(VALLEY, LineString(line[::-1] if turned else line))
+    assert list(dict.fromkeys(whole.coords)) == list(dict.fromkeys([*first, *line]))
+
+
+def test_a_trail_that_starts_elsewhere_now_does_not_get_the_way_there():
+    moved = [(6.02, 50.05), (6.02, 50.015), (6.0005, 50.015)]
+    assert join_way(VALLEY, LineString(moved)) is None
+
+
 def test_ways_that_add_little_are_not_asked_about(client, load):
     # 4.4 km long, 0.8 km from the road
     side = [(6.0, 50.007), (6.01, 50.007), (6.06, 50.007)]
@@ -160,6 +213,58 @@ def test_ways_that_add_little_are_not_asked_about(client, load):
 def test_without_access_nothing_is_asked(client, session):
     osm.import_trails(ways(), [], session)
     assert waiting(client)["total"] == 0
+
+
+@pytest.mark.parametrize("action", ["start", "keep"])
+def test_an_answer_during_an_import_waits_without_blocking_it(action):
+    """Needs real commits, so it cleans up after itself."""
+    line = LineString([(-140.0, 10.0), (-140.0, 10.1)])
+    way_there = [[-140.0, 9.9], [-140.0, 10.0]]
+    with Session(engine) as session:
+        trail = CanonicalRoute(name="Race", geometry=from_shape(line, srid=4326))
+        session.add(trail)
+        session.flush()
+        trail_id = trail.id
+        joined = {"start": None, "via": None, "length_m": 11057, "line": way_there}
+        approach = TrailApproach(route_id=trail_id, ways=[joined], missing_share=1)
+        session.add(approach)
+        session.commit()
+
+    def give_answer():
+        with Session(engine) as session:
+            if action == "keep":
+                return keep_as_is(trail_id, session)
+            return start_at(trail_id, tuple(way_there[0]), session)
+
+    trails = select(CanonicalRoute).where(CanonicalRoute.id == trail_id)
+    questions = select(TrailApproach).where(TrailApproach.route_id == trail_id)
+    waits = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE wait_event_type = 'Lock' AND datname = current_database()"
+    )
+    try:
+        with ThreadPoolExecutor(1) as pool, Session(engine) as importing:
+            importing.exec(trails.with_for_update()).one()
+            answered = pool.submit(give_answer)
+            with engine.connect() as other:
+                for _ in range(100):
+                    if other.execute(waits).scalar():
+                        break
+                    other.rollback()
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("The answer didn't wait for the import")
+            try:
+                importing.exec(questions.with_for_update(nowait=True)).one()
+            finally:
+                importing.rollback()
+            answered.result(timeout=10)
+        with Session(engine) as session:
+            assert session.exec(questions).one().status != "pending"
+    finally:
+        with Session(engine) as session:
+            session.exec(delete(CanonicalRoute).where(CanonicalRoute.id == trail_id))
+            session.commit()
 
 
 @pytest.mark.parametrize("action", ["start", "keep"])

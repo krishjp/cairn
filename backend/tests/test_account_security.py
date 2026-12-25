@@ -8,6 +8,7 @@ import requests
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from app.core.config import settings
 from app.models.models import (
     Activity,
     CanonicalRoute,
@@ -21,6 +22,7 @@ LINE = "LINESTRING(0 0, 1 1)"
 EXCHANGE = "app.api.v1.endpoints.strava.strava_service.exchange_code_for_token"
 RECENT = "app.api.v1.endpoints.strava.strava_service.get_recent_activities"
 TOKEN_POST = "app.services.strava.requests.post"
+STREAM = "app.api.v1.endpoints.strava.get_activity_stream"
 
 
 def add_user(session: Session, name: str, **kwargs) -> User:
@@ -215,6 +217,38 @@ def test_sync_asks_to_reconnect_when_refresh_fails(
     recent.assert_not_called()
 
 
+def no_stream():
+    response = requests.Response()
+    response.status_code = 404  # What Strava says of a hike typed in by hand
+    return requests.HTTPError("Not Found", response=response)
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [{"latlng": {"data": [[1.0, 1.0]]}}, no_stream()],
+    ids=["a track of one point", "no track at all"],
+)
+def test_sync_goes_on_past_a_hike_without_a_line(
+    client: TestClient, session: Session, odd
+):
+    add_strava_account(session, int(time.time()) + 3600)
+    good = {"latlng": {"data": [[1.0, 1.0], [1.01, 1.0]]}}
+    hikes = [{"id": i, "type": "Hike", "name": f"Hike {i}"} for i in (1, 2)]
+
+    def stream(activity_id, token):
+        if activity_id == 2:
+            return good
+        if isinstance(odd, Exception):
+            raise odd
+        return odd
+
+    with patch(RECENT, return_value=hikes), patch(STREAM, side_effect=stream):
+        res = client.post("/api/v1/strava/sync")
+
+    assert (res.status_code, res.json().get("synced")) == (200, 1)
+    assert session.exec(select(Activity.name)).all() == ["Hike 2"]
+
+
 # --- Other users' activities ---
 
 
@@ -343,3 +377,21 @@ def test_webhook_refreshes_expired_token(client: TestClient, session: Session):
     get_stream.assert_called_once_with(5, "new-access")
     session.refresh(account)
     assert account.refresh_token == "new-refresh"
+
+
+@pytest.mark.parametrize(
+    "environment,status", [("development", 200), ("production", 404)]
+)
+def test_admins_can_sign_in_as_others_only_in_development(
+    client, session, monkeypatch, environment, status
+):
+    add_user(session, "me", is_admin=True)
+    other = add_user(session, "other")
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+
+    res = client.post("/api/v1/auth/mock-login", params={"display_name": "other"})
+
+    assert res.status_code == status
+    assert (res.json().get("user") or {}).get("id") == (
+        str(other.id) if status == 200 else None
+    )

@@ -188,6 +188,29 @@ def test_personal_leaderboard_unranked_never_cut_by_limit(session: Session, clie
     assert [r["id"] for r in routes[2:]] == [r.id for r in unranked]
 
 
+def test_trails_with_the_same_score_keep_their_order(session: Session, client):
+    user = User(display_name="Hiker", username="same_score_user")
+    session.add(user)
+    session.flush()
+    routes = {name: _route(session, name) for name in ("C", "A", "D", "B")}
+    for name, route in routes.items():
+        session.add(
+            Activity(
+                user_id=user.id,
+                raw_polyline=from_shape(LineString([(0, 0), (0.1, 0.1)]), srid=4326),
+                canonical_route_id=route.id,
+            )
+        )
+        if name in "CA":
+            _rating(session, user, route, mu=5.0)
+    session.flush()
+    _as_user(user)
+
+    response = client.get(f"{BASE}/personal-leaderboard")
+
+    assert [r["name"] for r in response.json()["routes"]] == ["A", "C", "B", "D"]
+
+
 def test_next_pair_exclude_route_ids(session: Session, client):
     user = User(display_name="Ranker", username="next_pair_user")
     session.add(user)
@@ -337,6 +360,21 @@ def test_changing_only_the_comment(session: Session, client):
     session.flush()
     res = client.put(f"{BASE}/comment/{unranked.id}", json={"public_comment": "x"})
     assert res.status_code == 404
+
+
+def test_changing_who_sees_it_keeps_the_comment(session: Session, client):
+    user, (a,) = _hiker(session, "audience", [7.0])
+    rating = session.get(UserRouteRating, (user.id, a.id))
+    rating.public_comment = "Windy at the top"
+    session.flush()
+    url = f"{BASE}/comment/{a.id}"
+
+    for sent in ({"is_private": True}, {"public_comment": None, "is_private": True}):
+        assert client.put(url, json=sent).status_code == 200
+        assert (rating.public_comment, rating.is_private) == ("Windy at the top", True)
+
+    client.put(url, json={"public_comment": ""})
+    assert (rating.public_comment, rating.is_private) == (None, True)
 
 
 def test_route_detail_counts_every_hike(session: Session, client):

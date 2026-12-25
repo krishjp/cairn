@@ -13,8 +13,18 @@ from app.services.approaches import (
     start_at,
     waiting_approaches,
 )
+from app.services.ends import end_at_place, keep_whole, waiting_ends
+from app.services.notices import (
+    NoticeError,
+    NoticeFields,
+    add_notice,
+    edit_notice,
+    end_notice,
+    open_notices,
+)
 from app.services.official import skip_official, use_official, waiting_official
 from app.services.osm import seed_canonical_routes
+from app.services.trail_lock import TrailsBusy, changing_trails
 from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
 from app.models.models import User
@@ -30,7 +40,7 @@ def seed_and_enrich(bbox: str):
 
 
 @router.post("/seed-osm")
-async def seed_osm(
+def seed_osm(
     background_tasks: BackgroundTasks,
     bbox: str = "37.70,-122.55,37.85,-122.35",
     current_admin: User = Depends(get_current_admin_user),
@@ -39,6 +49,11 @@ async def seed_osm(
     Trigger OSM seeding and Wikipedia enrichment as background tasks.
     bbox format: "lat_min,lon_min,lat_max,lon_max"
     """
+    try:  # The task can't say so any more
+        with changing_trails():
+            pass
+    except TrailsBusy as e:
+        raise HTTPException(409, str(e))
     background_tasks.add_task(seed_and_enrich, bbox)
     return {"message": "OSM seeding and enrichment started in the background."}
 
@@ -131,6 +146,44 @@ def keep_trail(
     return {"status": "success"}
 
 
+@router.get("/ends")
+def get_ends(
+    limit: int = Query(20, ge=0, le=50),
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Trails that go on past the place they are named after, and how many there are."""
+    return waiting_ends(limit, session)
+
+
+@router.post("/ends/{route_id}/end")
+def choose_end(
+    route_id: int,
+    start: StartingPlace,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """End the trail at the place it is named after, starting from this end of it."""
+    try:
+        return {"length_m": end_at_place(route_id, start.at, session)}
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/ends/{route_id}/keep")
+def keep_end(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Leave the trail as it is, and don't ask again."""
+    try:
+        keep_whole(route_id, session)
+    except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
 @router.get("/official")
 def get_official(
     limit: int = Query(20, ge=0, le=50),
@@ -165,5 +218,56 @@ def leave_official(
     try:
         skip_official(trail_id, session)
     except ApproachError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return {"status": "success"}
+
+
+@router.get("/notices")
+def get_notices(
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Notices that weren't ended, those checked longest ago first."""
+    return open_notices(session)
+
+
+@router.post("/trails/{route_id}/notices")
+def create_notice(
+    route_id: int,
+    notice: NoticeFields,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Tell hikers about a permit, a closure or something to be careful about."""
+    try:
+        return add_notice(route_id, notice, session)
+    except NoticeError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.put("/notices/{notice_id}")
+def change_notice(
+    notice_id: int,
+    notice: NoticeFields,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Replace all of a notice's fields."""
+    try:
+        return edit_notice(notice_id, notice, session)
+    except NoticeError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/notices/{notice_id}/end")
+def take_down_notice(
+    notice_id: int,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Stop showing a notice."""
+    try:
+        end_notice(notice_id, session)
+    except NoticeError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}

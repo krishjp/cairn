@@ -4,6 +4,8 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import LineString
 from sqlmodel import Session, select
 
 from app.models.models import Activity, CanonicalRoute, User
@@ -184,7 +186,7 @@ def test_time_on_each_trail(client, session):
     session.add(User(display_name="Walker", username="each_walker"))
 
     def add_trail(name, *points):
-        line = f"SRID=4326;LINESTRING({', '.join(f'{x} {y}' for x, y in points)})"
+        line = f"LINESTRING({', '.join(f'{x} {y}' for x, y in points)})"
         route = CanonicalRoute(name=name, geometry=line)
         session.add(route)
         session.flush()
@@ -226,3 +228,32 @@ def test_time_on_each_trail(client, session):
         f"{API}/strava/promote", params={"activity_id": hike["id"], "route_id": two.id}
     )
     assert recording.on_trail_m is None
+
+
+def test_times_for_a_hike_saved_with_gps_errors(client, session):
+    """Uploaded before those were left out, so its line isn't the file's line now."""
+    user = User(display_name="Walker", username="early_walker")
+    session.add(user)
+    session.flush()
+    # A point every 2 m, from side to side
+    points = [(5.0 + i % 2 * 0.00002, 5.0 + i * 0.00002) for i in range(1001)]
+    trkpts = "".join(
+        f'<trkpt lat="{y}" lon="{x}">'
+        f"<time>{(START + timedelta(seconds=2 * i)).isoformat()}Z</time></trkpt>"
+        for i, (x, y) in enumerate(points)
+    )
+    data = f"<gpx><trk><trkseg>{trkpts}</trkseg></trk></gpx>".encode()
+    hike = Activity(
+        user_id=user.id,
+        source="gpx",
+        start_date=START,
+        raw_polyline=from_shape(LineString(points), 4326),
+    )
+    session.add(hike)
+    session.commit()
+
+    assert upload(client, data)["already_logged"] is True
+
+    session.refresh(hike)
+    assert len(hike.track_times) == len(to_shape(hike.raw_polyline).coords)
+    assert hike.track_times[-1] == pytest.approx(2000, abs=30)

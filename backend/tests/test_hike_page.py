@@ -1,11 +1,13 @@
 """A hike's own page, opened from its review or the feed."""
 
+import math
 import uuid
 from datetime import datetime
 
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlalchemy import text
 
 from app.models.models import Activity, CanonicalRoute, Follow, User, UserRouteRating
 from tests.conftest import add_hike
@@ -140,6 +142,22 @@ def test_reviews_say_whether_their_hike_has_a_map(client, session, me, friend, t
     assert maps == {**expected, "Hand": False, "Strava": False}
 
 
+@pytest.mark.parametrize(
+    "points",
+    [[], [HOME, (5.02, 4.99)]],
+    ids=["an empty line", "a line nowhere near the trail"],
+)
+def test_no_map_icon_when_there_is_nothing_to_draw(client, session, me, trail, points):
+    other = add_person(session, "Other")
+    hike = review(session, other, trail, points=None, source="manual")
+    hike.source = "gpx"
+    hike.raw_polyline = from_shape(LineString(points), 4326)
+    session.commit()
+    found = client.get(f"{API}/ranking/route/{trail.id}").json()["reviews"]["global"]
+    assert [(r["activity_id"], r["has_map"]) for r in found] == [(str(hike.id), False)]
+    assert open_hike(client, hike).json()["line"] == []
+
+
 @pytest.mark.parametrize("why", ["private", "hidden", "unranked"])
 def test_hikes_that_cannot_be_opened(client, session, me, trail, why):
     other = add_person(session, "Other", is_private=why == "private")
@@ -189,3 +207,16 @@ def test_latest_recorded_hike_is_shown(client, session, friend, trail):
     add_hike(session, friend.id, trail.id, start_date=datetime(2026, 6, 1))
     assert reviews(client, trail) == {"Friend": str(old.id)}  # The newer has no track
     assert client.get(f"{API}/activities/{uuid.uuid4()}").status_code == 404
+
+
+def test_a_long_hike_away_from_its_trail(client, session, me, friend):
+    """Comparing every point of one with every point of the other took 7 seconds."""
+    winding = [(5 + math.sin(i / 300) / 100, 5 + i / 10_000) for i in range(3000)]
+    trail = CanonicalRoute(name="Long", geometry=from_shape(LineString(winding)))
+    session.add(trail)
+    session.flush()
+    beside = [(lon + 0.004, lat) for lon, lat in winding]  # 440 m east of it
+    hike = review(session, friend, trail, points=beside)
+    session.exec(text("SET LOCAL statement_timeout = '2s'"))
+
+    assert reviews(client, trail) == {"Friend": str(hike.id)}

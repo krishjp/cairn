@@ -36,7 +36,7 @@ function takeWebLoginResult(): URLSearchParams | null {
 }
 
 export default function StravaAuth() {
-  const { signIn, api, token: sessionToken, isLoading } = useAuth();
+  const { signIn, updateUser, api, token: sessionToken, isLoading } = useAuth();
   // Settings opens this screen with mode=link, to connect Strava to the signed-in account
   const isLinking = useLocalSearchParams<{ mode?: string }>().mode === 'link';
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export default function StravaAuth() {
       method: 'POST',
       body: { code: params.get('code'), state: params.get('state') },
     });
-    signIn(toSessionUser(profile, sessionToken!));
+    updateUser(profile);
     // The trip to Strava reloaded the web app, so there is no Settings screen to go back to
     if (Platform.OS === 'web') router.replace('/settings');
     else goBack();

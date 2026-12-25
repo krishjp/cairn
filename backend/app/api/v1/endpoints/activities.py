@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Annotated, Optional
+from typing import Annotated, Literal, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
@@ -18,6 +18,7 @@ from app.models.models import (
     SOURCE_MANUAL,
     Activity,
     CanonicalRoute,
+    RouteProposal,
     SectionSuggestion,
     User,
     activity_fields,
@@ -29,13 +30,23 @@ from app.services.matching import (
     describe_suggestion,
     get_suggestion,
     is_whole_trail,
+    leave_out_drive,
     match_activity_to_route,
     measure_on_trail,
     describe_part,
     trails_on_hike,
 )
-from app.services.proposals import ProposalError, propose, withdraw
+from app.services.proposals import ProposalError, propose, recheck, withdraw
 from app.services.ranking_service import lock_user
+from app.services.recordings import (
+    has_same_line,
+    is_one_of_several,
+    is_same_track,
+    measure_again,
+    off_trail_hikes,
+    replace_track,
+    unrank,
+)
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -76,6 +87,10 @@ class TrailChoices(BaseModel):
     """The trails to rank, from those the hike went along."""
 
     trail_ids: list[int] = Field(min_length=1, max_length=20)
+
+
+class OffTrailChoice(BaseModel):
+    answer: Literal["keep", "unrank"]
 
 
 class RouteName(BaseModel):
@@ -159,37 +174,51 @@ def _unhide(activity: Activity, session: Session) -> None:
 
 def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
     """Uploading a file again adds the times that weren't kept at first."""
-    line = to_shape(activity.raw_polyline)
-    if (
-        activity.track_times
-        or not track.times
-        or line.coords[:] != track.line.coords[:]
-    ):
+    if activity.track_times or not track.times:
         return
+    if not has_same_line(activity, track):
+        # GPS errors weren't left out at first, which never changes the ends
+        saved = to_shape(activity.raw_polyline).coords
+        same_ends = (saved[0], saved[-1]) == (
+            track.line.coords[0],
+            track.line.coords[-1],
+        )
+        if activity.source != SOURCE_GPX or not same_ends:
+            return
+        activity.raw_polyline = from_shape(track.line, srid=4326)
+        activity.track_breaks = track.breaks or None
     activity.track_times = track.times
-    parts = session.exec(
-        select(Activity).where(Activity.part_of_id == activity.id)
-    ).all()
-    if parts or activity.on_trail_m is not None:
-        route = session.get(CanonicalRoute, activity.canonical_route_id)
-        activity.on_trail_m, activity.on_trail_s = measure_on_trail(activity, route)
-    for part in parts:
-        route = session.get(CanonicalRoute, part.canonical_route_id)
-        part.distance, part.moving_time = measure_on_trail(activity, route)
+    measure_again(activity, session)
+    proposal = session.get(RouteProposal, activity.id)
+    if proposal:  # The times can show a drive in it
+        recheck(activity, proposal)
     session.commit()
     session.refresh(activity)
 
 
 def _find_recording(
-    track: GpxTrack, user: User, session: Session
+    track: GpxTrack,
+    user: User,
+    session: Session,
+    recording_id: Optional[uuid.UUID] = None,
 ) -> Optional[Activity]:
     """The same recording, if it was uploaded before or synced from Strava."""
+    if recording_id:
+        known = session.exec(
+            select(Activity).where(
+                Activity.user_id == user.id, Activity.recording_id == recording_id
+            )
+        ).first()
+        if known:
+            return known
     same = [Activity.start_date == track.start]
     if not track.start:  # Nothing dates it, so only the very same line counts
         same = [
             Activity.start_date.is_(None),
             Activity.distance == track.distance_m,
         ]
+    if recording_id:  # One with another id is another recording
+        same.append(Activity.recording_id.is_(None))
     candidates = session.exec(
         select(Activity).where(
             Activity.user_id == user.id, Activity.raw_polyline.is_not(None), *same
@@ -206,9 +235,29 @@ def _find_recording(
     return None
 
 
+def _update_recording(
+    activity: Activity, track: GpxTrack, recording_id: uuid.UUID, session: Session
+) -> bool:
+    """Whether the hike has a new track. One from Strava keeps the track it has."""
+    activity.recording_id = recording_id  # It has none if an older app uploaded it
+    if activity.source != SOURCE_GPX or is_same_track(activity, track):
+        session.commit()
+        session.refresh(activity)
+        return False
+    session.flush()
+    replace_track(activity, track, session)
+    session.refresh(activity)
+    return True
+
+
+class GpxUpload(NamedTuple):
+    data: bytes
+    recording_id: Optional[uuid.UUID] = None
+
+
 async def _read_gpx_upload(
     request: Request, _: User = Depends(get_current_user)
-) -> bytes:
+) -> GpxUpload:
     """
     Read the uploaded file, refusing big ones before any of the body is read.
     A `File` parameter would accept the whole upload first, signed in or not.
@@ -228,10 +277,15 @@ async def _read_gpx_upload(
         file = form.get("file")
         if not isinstance(file, UploadFile):
             raise HTTPException(status_code=400, detail="Choose a GPX file to upload.")
+        try:
+            recording_id = form.get("recording_id")
+            recording_id = uuid.UUID(recording_id) if recording_id else None
+        except (AttributeError, ValueError):  # A file, or other text
+            raise HTTPException(status_code=400, detail="recording_id must be a UUID.")
         data = await file.read()
     if len(data) > settings.GPX_MAX_BYTES:
         raise too_large
-    return data
+    return GpxUpload(data, recording_id)
 
 
 @router.post(
@@ -244,7 +298,10 @@ async def _read_gpx_upload(
                     "schema": {
                         "type": "object",
                         "required": ["file"],
-                        "properties": {"file": {"type": "string", "format": "binary"}},
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "recording_id": {"type": "string", "format": "uuid"},
+                        },
                     }
                 }
             },
@@ -252,30 +309,42 @@ async def _read_gpx_upload(
     },
 )
 def upload_gpx(
-    data: bytes = Depends(_read_gpx_upload),
+    upload: GpxUpload = Depends(_read_gpx_upload),
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Log a recorded hike. Unless its track matches a trail, it goes to the staging area."""
+    """
+    Log a recorded hike. Unless its track matches a trail, it goes to the staging area.
+    With the `recording_id` of a hike this person has, that hike gets this track.
+    `off_trail` says which trails it stays on, because they are ranked, although the
+    new track doesn't follow them.
+    """
     try:
-        track = parse_gpx(data)
+        track = parse_gpx(upload.data)
     except GpxError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Held until the commit, so the same file sent twice at once is saved once
     lock_user(current_user, session)
-    existing = _find_recording(track, current_user, session)
+    recording_id = upload.recording_id
+    existing = _find_recording(track, current_user, session, recording_id)
     if existing:
+        updated = recording_id is not None and _update_recording(
+            existing, track, recording_id, session
+        )
         _unhide(existing, session)
         _add_times(existing, track, session)
         return {
             **_result(existing, already_logged=True),
+            "updated": updated,
+            "off_trail": off_trail_hikes(existing, session),
             "suggestion": describe_suggestion(existing, session),
         }
 
     activity = Activity(
         user_id=current_user.id,
         source=SOURCE_GPX,
+        recording_id=recording_id,
         raw_polyline=from_shape(track.line, srid=4326),
         track_breaks=track.breaks or None,
         track_times=track.times,
@@ -286,11 +355,13 @@ def upload_gpx(
         start_date=track.start,
     )
     session.add(activity)
-    session.commit()
+    session.flush()  # Matching commits, so nobody finds this hike before it's matched
     match_activity_to_route(activity.id, session=session)
     session.refresh(activity)
     return {
         **_result(activity, already_logged=False),
+        "updated": False,
+        "off_trail": [],
         "suggestion": describe_suggestion(activity, session),
     }
 
@@ -332,6 +403,7 @@ def accept_section(
             if activity.canonical_route_id is None:
                 activity.canonical_route_id = trail.id
                 activity.match_confidence = 1.0  # Its owner said so
+                leave_out_drive(activity, trail)
                 session.add(activity)
                 session.commit()
                 session.refresh(activity)
@@ -367,6 +439,7 @@ def accept_section(
         raise HTTPException(status_code=e.status, detail=str(e))
     activity.canonical_route_id = section.id
     activity.match_confidence = 1.0  # Its owner said so
+    leave_out_drive(activity, section)
     session.add(activity)
     session.commit()
     session.refresh(activity)
@@ -424,6 +497,8 @@ def choose_trails(
     Put a hike on several of the trails it went along. The recording goes on the one
     it covers most of, and each other trail gets an activity that is part of it.
     """
+    # In the same order as an upload: adding a hike also needs the hiker's row
+    lock_user(current_user, session)
     # Locked so that a double tap waits, then gets the same answer
     activity = session.exec(
         select(Activity)
@@ -459,7 +534,8 @@ def choose_trails(
         raise HTTPException(status_code=e.status, detail=str(e))
     route_ids = [routes[trail.id].id for trail, _ in chosen]
 
-    if activity.canonical_route_id is not None:
+    can_move = activity.is_off_trail and not is_one_of_several(activity, session)
+    if activity.canonical_route_id is not None and not can_move:
         others = session.exec(
             select(Activity.canonical_route_id).where(
                 Activity.part_of_id == activity.id
@@ -472,6 +548,7 @@ def choose_trails(
         return {"route_ids": route_ids}  # Chosen twice
 
     activity.canonical_route_id = route_ids[0]
+    activity.is_off_trail = False
     activity.match_confidence = 1.0  # Its owner said so
     activity.on_trail_m, activity.on_trail_s = measure_on_trail(
         activity, routes[chosen[0][0].id]
@@ -497,6 +574,37 @@ def choose_trails(
         )
     session.commit()
     return {"route_ids": route_ids}
+
+
+@router.post("/{activity_id}/off-trail")
+def answer_off_trail(
+    activity_id: uuid.UUID,
+    choice: OffTrailChoice,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """
+    What to do with a ranked hike that was trimmed off its trail: keep it as it is, or
+    delete the ranking and look for its trail again. Another trail goes through
+    `/strava/promote` or `/{activity_id}/trails`. Answering twice changes nothing.
+    """
+    lock_user(current_user, session)
+    activity = session.exec(
+        select(Activity)
+        .where(Activity.id == activity_id, Activity.user_id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not activity:
+        raise HTTPException(status_code=404, detail="Activity not found")
+    if activity.is_off_trail:
+        if choice.answer == "unrank":
+            unrank(activity, current_user, session)
+        else:
+            activity.is_off_trail = False
+            session.commit()
+        session.refresh(activity)
+    return {"route_id": activity.canonical_route_id}
 
 
 @router.put("/{activity_id}/proposal")

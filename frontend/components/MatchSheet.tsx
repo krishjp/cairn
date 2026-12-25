@@ -6,8 +6,7 @@ import { useMatchActivity } from '../hooks/useMatchActivity';
 import { useOneAtATime } from '../hooks/useOneAtATime';
 import { usePartRoute } from '../hooks/usePartRoute';
 import { useTrailSearch } from '../hooks/useTrailSearch';
-import { formatMiles } from '../lib/format';
-import { hasParts, onTrail, Part, RouteProposal, Suggestion, TrailSummary } from '../lib/sections';
+import { hasParts, hikedLength, lineLength, onTrail, Part, RouteProposal, Suggestion, TrailSummary } from '../lib/sections';
 import { HikedTrails } from './HikedTrails';
 import { LoadError } from './LoadError';
 import { NameRoute } from './NameRoute';
@@ -19,18 +18,28 @@ import { Spacing } from '../constants/Layout';
 
 interface Props {
   /** The recorded hike to match, or null while the sheet is closed. */
-  activity: { id: string; name: string; source?: string; suggestion?: Suggestion | null; proposal?: RouteProposal | null } | null;
+  activity: {
+    id: string;
+    name: string;
+    source?: string;
+    suggestion?: Suggestion | null;
+    proposal?: RouteProposal | null;
+    /** Leaves out the trails the recording went along, as for a hike that is on several of them. */
+    isSearchOnly?: boolean;
+  } | null;
   onClose: () => void;
+  /** Before it closes, once the hike is on a trail. */
+  onMatched?: () => void;
 }
 
 /** Finds the trail a recorded hike belongs to, starting from Cairn's suggestion when it has one. */
-export function MatchSheet({ activity, onClose }: Props) {
-  return activity && <Match key={activity.id} activity={activity} onClose={onClose} />;
+export function MatchSheet({ activity, ...props }: Props) {
+  return activity && <Match key={activity.id} activity={activity} {...props} />;
 }
 
 type Step = 'suggestion' | 'search' | 'list' | 'range' | 'name';
 
-function Match({ activity, onClose }: Props & { activity: NonNullable<Props['activity']> }) {
+function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable<Props['activity']> }) {
   const suggestion = activity.suggestion ?? null;
   const { acceptSection, matchTo, chooseTrails, proposeRoute, withdrawRoute } = useMatchActivity();
   const getPartRoute = usePartRoute();
@@ -51,6 +60,7 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
       setError(null);
       try {
         await action();
+        onMatched?.();
         onClose();
       } catch (e: any) {
         setError(e.message);
@@ -77,8 +87,8 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
         </Text>
         <Text style={sheetStyles.sub}>
           {suggestion.is_whole
-            ? `You hiked all ${formatMiles(suggestion.trail.length_m)} of it.`
-            : `${formatMiles(suggestion.end_m - suggestion.start_m)} of ${formatMiles(suggestion.trail.length_m)}`}
+            ? `You hiked all of it, ${lineLength(suggestion.trail)}.`
+            : hikedLength(suggestion)}
         </Text>
         {error && <Text style={sheetStyles.error}>{error}</Text>}
         <SheetButton label="Yes, rank it" onPress={() => submit(() => acceptSection(activity.id))} disabled={isBusy} />
@@ -129,12 +139,14 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
 
   return (
     <Sheet visible title="find the trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
-      <HikedTrails
-        activityId={activity.id}
-        disabled={isBusy}
-        onChoose={(ids) => submit(() => chooseTrails(activity.id, ids))}
-        onLoaded={setHasTrails}
-      />
+      {!activity.isSearchOnly && (
+        <HikedTrails
+          activityId={activity.id}
+          disabled={isBusy}
+          onChoose={(ids) => submit(() => chooseTrails(activity.id, ids))}
+          onLoaded={setHasTrails}
+        />
+      )}
       {error && <Text style={sheetStyles.error}>{error}</Text>}
       {hasTrails === false && (
         <>
@@ -143,7 +155,7 @@ function Match({ activity, onClose }: Props & { activity: NonNullable<Props['act
         </>
       )}
       <Text style={[sheetStyles.sub, styles.searchHint]}>
-        {hasTrails === false && !canName ? 'Search for the one you hiked:' : 'Or search for another trail:'}
+        {activity.isSearchOnly || (hasTrails === false && !canName) ? 'Search for the one you hiked:' : 'Or search for another trail:'}
       </Text>
       <View style={styles.search}>
         <SearchField

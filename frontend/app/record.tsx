@@ -2,12 +2,13 @@ import React, { useCallback, useRef, useState } from 'react';
 import { AppState, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
+import { OffTrailNote } from '../components/OffTrailNote';
 import { PeopleHeader } from '../components/People';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../components/Screen';
 import { TrimSheet } from '../components/TrimSheet';
 import { Colors } from '../constants/Colors';
-import { Radius, Spacing } from '../constants/Layout';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
 import { useFocusBorder } from '../hooks/useFocusBorder';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -30,6 +31,7 @@ import { KEEP_DELETED_DAYS, daysLeft, type SessionSummary, type StoredPoint } fr
 import { clock, formatElapsed, hasLostSignal, recordingState, saveProblemText, statusText } from '../lib/recorder/summary';
 import { flushLive, getStore, liveSessionId, liveSince, saveProblem } from '../lib/recorder/task';
 import { Added, addToHikes } from '../lib/recorder/upload';
+import type { OffTrail } from '../lib/sections';
 
 const REFRESH_MS = 5000;
 
@@ -180,6 +182,18 @@ export default function Record() {
       }
     });
 
+  /** The hiker said what to do about a trail this recording was trimmed off. */
+  const handleSettled = async (session: Recording, hike: OffTrail, routeId?: number | null) => {
+    setAdded((prev) => {
+      const offTrail = prev[session.id].offTrail.filter((other) => other.activity_id !== hike.activity_id);
+      return { ...prev, [session.id]: { ...prev[session.id], offTrail, trailName: null } };
+    });
+    if (hike.is_one_of_several) return;
+    const moved = routeId === undefined ? await api(`/activities/${hike.activity_id}`).catch(() => null) : null;
+    getStore().markAdded(session.id, user!.id, moved ? moved.trail.id : routeId === undefined ? session.routeId : routeId, session.addedAt!);
+    refresh();
+  };
+
   const handleDelete = async (session: Recording) => {
     const start = session.addedAt === null ? "It hasn't been added to your hikes." : 'It stays in your hikes.';
     if (await confirm('Delete recording?', `${start} You can bring the recording back for ${KEEP_DELETED_DAYS} days.`, 'Delete')) {
@@ -213,6 +227,7 @@ export default function Record() {
         isAdding={addingId === s.id}
         battery={battery}
         onAdd={() => handleAdd(s)}
+        onSettled={(hike, routeId) => handleSettled(s, hike, routeId)}
         onTrim={(from, to) => setTrimming({ session: s, points: getStore().points(s.id), from, to })}
         onApplyTrim={(from, to) => {
           getStore().setTrim(s.id, from, to);
@@ -235,7 +250,7 @@ export default function Record() {
         ref={scroller}
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         automaticallyAdjustKeyboardInsets
       >
         <PeopleHeader word="record" definition="a hike" />
@@ -415,6 +430,7 @@ function PastRecording(props: {
   isAdding: boolean;
   battery: BatteryProps;
   onAdd: () => void;
+  onSettled: (hike: OffTrail, routeId?: number | null) => void;
   onTrim: (from: number | null, to: number | null) => void;
   onApplyTrim: (from: number | null, to: number | null) => void;
   onKeepAll: () => void;
@@ -455,10 +471,13 @@ function PastRecording(props: {
       {isAdded ? (
         <>
           <Text style={styles.added}>
-            {result?.alreadyLogged ? 'Already in your hikes.' : 'Added to your hikes.'}
-            {result?.trailName ? ` It matched ${result.trailName}.` : ''}
+            {result?.updated ? 'Your hike now has this track.' : result?.alreadyLogged ? 'Already in your hikes.' : 'Added to your hikes.'}
+            {result?.trailName && result.offTrail.length === 0 ? ` It matched ${result.trailName}.` : ''}
             {routeId === null ? " It didn't match a whole trail, so it needs sorting." : ''}
           </Text>
+          {result?.offTrail.map((hike) => (
+            <OffTrailNote key={hike.activity_id} hike={hike} onSettled={(routeId) => props.onSettled(hike, routeId)} />
+          ))}
           {routeId === null ? (
             <Button label="Sort it out" onPress={() => router.dismissTo('/dashboard?view=mylist')} />
           ) : result && !result.alreadyLogged ? (

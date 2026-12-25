@@ -3,8 +3,9 @@
 import uuid
 
 import numpy as np
+from geoalchemy2 import Geography, Geometry
 from geoalchemy2.shape import to_shape
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, cast, func, or_
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
@@ -21,6 +22,7 @@ from app.models.models import (
 )
 from app.services.matching import near_line
 from app.services.ranking_service import can_see_scores, visible_to
+from app.services.recordings import off_trail_fields
 from app.services.trail_line import TrailLine
 
 # A track is shown from where it first comes this close to the trail to where it last
@@ -41,10 +43,19 @@ def _visible_hikes(viewer_id: uuid.UUID):
     is_ranked = UserRouteRating.user_id.is_not(None)
     # Strava doesn't let apps show its data to anyone but its owner
     has_details = or_(is_mine, recording.source != SOURCE_STRAVA)
-    has_map = and_(has_details, recording.raw_polyline.is_not(None))
+    # The map is only the part by the trail, which a recording may not have. For a long
+    # one that has none, ST_DWithin compares every pair of points, which takes minutes.
+    by_trail = func.ST_Buffer(cast(CanonicalRoute.geometry, Geography), JOINS_WITHIN_M)
+    has_map = and_(
+        has_details,
+        func.coalesce(
+            func.ST_Intersects(recording.raw_polyline, cast(by_trail, Geometry)), False
+        ),
+    )
     hikes = (
         select(Activity, User, UserRouteRating, recording, has_details)
         .join(User, User.id == Activity.user_id)
+        .join(CanonicalRoute, CanonicalRoute.id == Activity.canonical_route_id)
         .join(
             recording, recording.id == func.coalesce(Activity.part_of_id, Activity.id)
         )
@@ -149,13 +160,20 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         "is_private": bool(rating and rating.is_private),
         "rating": round(rating.rating_score, 2) if show_score else None,
         "review": (rating.public_comment or "").strip() or None if rating else None,
+        # Only its hiker is asked about it
+        "off_trail": off_trail_fields(activity, session)
+        if hiker.id == viewer.id
+        else None,
         "reviewed_at": as_utc(rating.last_ranked_at) if rating else None,
         **details,
     }
 
 
 def _on_trail(recording: Activity, trail: TrailLine) -> list:
-    points = np.asarray(to_shape(recording.raw_polyline).coords)[:, :2]
+    shape = to_shape(recording.raw_polyline)
+    if shape.is_empty:
+        return []
+    points = np.asarray(shape.coords)[:, :2]
     joins = np.flatnonzero(near_line(points, trail, JOINS_WITHIN_M))
     if not len(joins):
         return []

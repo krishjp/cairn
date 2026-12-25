@@ -2,7 +2,7 @@ import math
 import uuid
 from typing import Tuple
 
-from sqlalchemy import case, delete, exists, or_
+from sqlalchemy import case, delete, exists, or_, update
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, func, select
 
@@ -196,6 +196,22 @@ def forget_choices(user: User, route_id: int, session: Session) -> None:
                 Comparison.loser_route_id == route_id,
             ),
         )
+    )
+
+
+def delete_rating(user: User, route_id: int, session: Session) -> None:
+    """
+    Drops the score and review of a trail and the choices about it. Hikes that were
+    trimmed off the trail have nothing to ask about any more. The caller commits.
+    """
+    rating = session.get(UserRouteRating, (user.id, route_id))
+    if rating:
+        forget_choices(user, route_id, session)
+        session.delete(rating)
+    session.exec(
+        update(Activity)
+        .where(Activity.user_id == user.id, Activity.canonical_route_id == route_id)
+        .values(is_off_trail=False)
     )
 
 

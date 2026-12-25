@@ -5,10 +5,19 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, SQLAlchemyError
 from sqlmodel import Session
-from app.api.v1.endpoints import activities, strava, admin, ranking, users, routes, auth
+from app.api.v1.endpoints import (
+    activities,
+    admin,
+    admin_closures,
+    auth,
+    ranking,
+    routes,
+    strava,
+    users,
+)
 from app.core.config import settings
 from app.core.db import get_session
-from app.core.request_guard import RequestGuard
+from app.core.request_guard import NoStore, RequestGuard
 import logging
 
 if not settings.is_development and settings.unsafe_settings():
@@ -39,6 +48,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last, so that it also covers the refusals of the two above
+app.add_middleware(NoStore)
 
 
 @app.exception_handler(RequestValidationError)
@@ -70,6 +81,9 @@ app.include_router(
     strava.router, prefix=f"{settings.API_V1_STR}/strava", tags=["strava"]
 )
 app.include_router(admin.router, prefix=f"{settings.API_V1_STR}/admin", tags=["admin"])
+app.include_router(
+    admin_closures.router, prefix=f"{settings.API_V1_STR}/admin", tags=["admin"]
+)
 app.include_router(
     ranking.router, prefix=f"{settings.API_V1_STR}/ranking", tags=["ranking"]
 )

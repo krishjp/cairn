@@ -3,6 +3,7 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy import event
 from sqlmodel import Session, select
 
 from app.api.deps import get_current_user, get_optional_user
@@ -327,3 +328,107 @@ def test_logging_a_hidden_hike_again_brings_it_back(client, session):
 def test_bookmarking_a_missing_trail_is_404(client, session):
     as_user(person(session, "hiker"))
     assert client.post(f"{API}/routes/bookmark/999999").status_code == 404
+
+
+def test_hiding_one_trail_of_a_recording_hides_it_all(client, session):
+    """Hidden alone, a part was in no list, so it could never be brought back."""
+    hiker = person(session, "hiker")
+    first, second = trail(session, "First"), trail(session, "Second")
+    recording = add_hike(session, hiker.id, first.id)
+    part = add_hike(session, hiker.id, second.id, part_of_id=recording.id)
+    as_user(hiker)
+
+    client.post(f"{API}/strava/ignore", params={"activity_id": part.id})
+    hidden = client.get(f"{API}/strava/ignored").json()
+    assert [h["id"] for h in hidden] == [str(recording.id)]
+    session.expire_all()
+    assert recording.is_ignored and part.is_ignored
+
+    client.post(f"{API}/strava/restore", params={"activity_id": part.id})
+    session.expire_all()
+    assert not recording.is_ignored and not part.is_ignored
+
+
+def test_a_hike_without_a_date_is_not_the_latest(client, session):
+    """A GPX file without times has no date, which the database sorts first."""
+    hiker = person(session, "hiker")
+    route = trail(session)
+    add_hike(
+        session, hiker.id, route.id, notes="Dated", start_date=datetime(2026, 5, 1)
+    )
+    add_hike(session, hiker.id, route.id, notes="Undated")
+    as_user(hiker)
+
+    listed = client.get(f"{API}/ranking/personal-leaderboard").json()["routes"][0]
+    assert (listed["notes"], listed["start_date"]) == ("Dated", "2026-05-01T00:00:00")
+    pair = client.get(
+        f"{API}/ranking/next-pair", params={"fixed_route_id": route.id}
+    ).json()
+    assert pair["route_a"]["strava_notes"] == "Dated"
+    recent = client.get(f"{API}/strava/activities", params={"limit": 1}).json()
+    assert [h["notes"] for h in recent] == ["Dated"]
+
+
+def test_my_rankings_asks_the_database_no_more_for_more_trails(client, session):
+    hiker = person(session, "hiker")
+    as_user(hiker)
+    queries = []
+
+    def count(*_):
+        queries.append(1)
+
+    def asked(trails: int) -> int:
+        for i in range(trails):
+            rate(session, hiker, trail(session, f"Ranked {trails} {i}"), 5.0)
+            add_hike(session, hiker.id, trail(session, f"Unranked {trails} {i}").id)
+        session.commit()
+        queries.clear()
+        event.listen(session.connection(), "before_cursor_execute", count)
+        body = client.get(f"{API}/ranking/personal-leaderboard").json()
+        event.remove(session.connection(), "before_cursor_execute", count)
+        assert all(r["start_date"] for r in body["routes"] if r["is_ranked"])
+        return len(queries)
+
+    assert asked(2) == asked(8)
+
+
+def test_a_recording_is_on_each_trail_once(client, session):
+    hiker = person(session, "hiker")
+    first, second, third = (trail(session, n) for n in ("One", "Two", "Three"))
+    line = "LINESTRING(5 5, 5 5.02)"
+    recording = add_hike(session, hiker.id, first.id, raw_polyline=line)
+    part = add_hike(session, hiker.id, second.id, part_of_id=recording.id)
+    as_user(hiker)
+
+    def move(hike, to):
+        params = {"activity_id": hike.id, "route_id": to.id}
+        return client.post(f"{API}/strava/promote", params=params).status_code
+
+    assert (move(recording, second), move(part, first)) == (409, 409)
+    assert (move(recording, first), move(part, third)) == (200, 200)
+
+
+def test_a_hikers_list_asks_once_for_its_trails(client, session):
+    hiker = person(session, "hiker")
+    for i in range(6):
+        route = CanonicalRoute(name=f"Trail {i}", geometry="LINESTRING(5 5, 5 5.02)")
+        session.add(route)
+        session.flush()
+        add_hike(session, hiker.id, route.id)
+    session.commit()
+    session.expunge_all()
+
+    def asked(limit):
+        queries = []
+
+        def count(*args):
+            queries.append(args[2])
+
+        event.listen(session.connection(), "before_cursor_execute", count)
+        hikes = client.get(f"{API}/strava/activities", params={"limit": limit}).json()
+        event.remove(session.connection(), "before_cursor_execute", count)
+        session.expunge_all()
+        assert len(hikes) == limit and all(hike["trail_name"] for hike in hikes)
+        return len(queries)
+
+    assert asked(1) == asked(6)

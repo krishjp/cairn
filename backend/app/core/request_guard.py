@@ -1,8 +1,12 @@
-"""Refuses oversized or unstorable requests before anything else reads them."""
+"""
+Refuses oversized or unstorable requests before anything else reads them, and keeps
+answers out of caches.
+"""
 
 import json
 from urllib.parse import unquote_to_bytes
 
+from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
 from app.core.config import settings
@@ -84,3 +88,26 @@ class RequestGuard:
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
         await self.app(scope, replay, send)
+
+
+class NoStore:
+    """
+    Tells browsers and proxies not to keep API answers, which can hold personal data.
+    An answer that says otherwise itself is left as it is.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith(
+            f"{settings.API_V1_STR}/"
+        ):
+            return await self.app(scope, receive, send)
+
+        async def send_unstored(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_unstored)

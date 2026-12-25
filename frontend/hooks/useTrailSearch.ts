@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import type { TrailSummary } from '../lib/sections';
+import { useReloadWhenBack } from './useReloadWhenBack';
 
 export type TrailResult = TrailSummary & { rating?: number | null };
 
@@ -44,6 +45,8 @@ export function useTrailSearch() {
       if (latestQuery.current === q) setIsSearching(false);
     }
   };
+
+  useReloadWhenBack(hasError, () => search(query));
 
   return { query, results, isSearching, hasNoResults, hasError, search, clear: () => search('') };
 }

@@ -59,9 +59,10 @@ def test_one_row_per_strava_hike(session, linked):
 
 def test_insert_on_conflict(session, linked):
     data = {"name": "Once", "start_date": "2026-01-01T10:00:00Z"}
+    track = strava.read_stream({"latlng": {"data": [[5, 5], [5.01, 5]]}})
 
-    assert strava.add_activity(session, linked.id, data, 1, WKT)
-    assert strava.add_activity(session, linked.id, data, 1, WKT) is None
+    assert strava.add_activity(session, linked.id, data, 1, track)
+    assert strava.add_activity(session, linked.id, data, 1, track) is None
     assert len(saved(session)) == 1
 
 
@@ -169,7 +170,9 @@ def test_gpx_sent_twice_at_once(monkeypatch):
     def upload(_):
         with Session(engine) as session:
             user = session.get(User, user_id)
-            return uploads.upload_gpx(gpx_without_times(), user, session)
+            return uploads.upload_gpx(
+                uploads.GpxUpload(gpx_without_times()), user, session
+            )
 
     try:
         with ThreadPoolExecutor(2) as pool:

@@ -33,6 +33,11 @@ STOP_TIMES_USUAL = 10
 # Positions further apart than this, faster than any car, are GPS finding itself again
 MIN_LEAP_M = 100.0
 LEAP_SPEED_MPS = 40.0
+# One position this far off, reached and left faster than anyone hikes, is a GPS error
+MIN_SPIKE_M = 30.0
+SPIKE_SPEED_MPS = 8.0
+# Smaller moves are mostly GPS wandering, which adds up. The phone recorder skips them too
+MIN_STEP_M = 5.0
 
 
 class GpxError(ValueError):
@@ -137,6 +142,54 @@ def _split_at_gaps(points: list) -> list[list]:
     return [*parts, points[first:]]
 
 
+def _seconds(a: tuple, b: tuple) -> float:
+    """From one point to the next, or 0 if that isn't known."""
+    return max((b[2] - a[2]).total_seconds(), 0.0) if a[2] and b[2] else 0.0
+
+
+def _without_spikes(points: list) -> list:
+    """Leaves out single positions that jump far away and back."""
+    steps = _steps(points)
+
+    def is_fast(i: int) -> bool:
+        """The step from point i, which has to be long as well."""
+        seconds = _seconds(points[i], points[i + 1])
+        return steps[i] > MIN_SPIKE_M and steps[i] > SPIKE_SPEED_MPS * seconds > 0
+
+    def is_spike(i: int) -> bool:
+        if not (is_fast(i - 1) and is_fast(i)):
+            return False
+        past_it = _steps([points[i - 1], points[i + 1]])[0]
+        return past_it < (steps[i - 1] + steps[i]) / 4
+
+    last = len(points) - 1
+    return [p for i, p in enumerate(points) if i in (0, last) or not is_spike(i)]
+
+
+def _without_wandering(points: list) -> list:
+    """
+    Leaves out points less than a step from the one before, but for the last one, and
+    the one where a rest ends. A track without times stays as it is, since only its
+    exact line tells whether it is new.
+    """
+    if not any(time for _, _, time in points):
+        return points
+    kept = points[:1]
+    steps = _steps(points)
+    away = 0.0  # From the last point kept to the one before this
+    for i in range(1, len(points)):
+        before, point = points[i - 1], points[i]
+        step = steps[i - 1] if kept[-1] is before else _steps([kept[-1], point])[0]
+        if step < MIN_STEP_M and i < len(points) - 1:
+            away = step
+            continue
+        if kept[-1] is not before:
+            if away < MIN_MOVING_SPEED_MPS * _seconds(kept[-1], before):
+                kept.append(before)
+        kept.append(point)
+    return kept
+
+
 def _join(segments: list) -> tuple[LineString, list[int], list[int]]:
     """
     One line for the database, where it crosses ground that wasn't recorded, and
@@ -187,21 +240,28 @@ def parse_gpx(data: bytes) -> GpxTrack:
 
     points = [point for segment in segments for point in segment]
     _check_size(segments, points)
-    segments = [part for segment in segments for part in _split_at_gaps(segment)]
+    return make_track(segments, name)
 
+
+def make_track(segments: list[list], name: Optional[str] = None) -> GpxTrack:
+    """From (longitude, latitude, time) points, one list for each stretch recorded."""
+    start = next((time for s in segments for _, _, time in s if time), None)
+    segments = [
+        _without_wandering(part)
+        for segment in segments
+        for part in _split_at_gaps(_without_spikes(segment))
+    ]
     distance = moving = elapsed = 0.0
     moved = []  # Moving time up to each point
     # The recorder was off between segments, so those gaps don't count.
     for segment in segments:
         moved.append(moving)
-        for (lon1, lat1, t1), (lon2, lat2, t2) in zip(segment, segment[1:]):
-            step = GEOD.inv(lon1, lat1, lon2, lat2)[2]
+        for a, b, step in zip(segment, segment[1:], _steps(segment)):
             distance += step
-            seconds = (t2 - t1).total_seconds() if t1 and t2 else 0
-            if seconds > 0:
-                elapsed += seconds
-                if step / seconds >= MIN_MOVING_SPEED_MPS:
-                    moving += seconds
+            seconds = _seconds(a, b)
+            elapsed += seconds
+            if seconds and step / seconds >= MIN_MOVING_SPEED_MPS:
+                moving += seconds
             moved.append(moving)
 
     if distance <= 0:
@@ -209,7 +269,6 @@ def parse_gpx(data: bytes) -> GpxTrack:
             "This GPX file has no recorded track. "
             "Planned routes and waypoints can't be logged as hikes."
         )
-
     line, breaks, numbers = _join(segments)
     return GpxTrack(
         name=name[:200] if name else None,
@@ -218,5 +277,5 @@ def parse_gpx(data: bytes) -> GpxTrack:
         times=[round(moved[i]) for i in numbers] if moving else None,
         distance_m=round(distance, 1),
         moving_time_s=round(moving or elapsed) or None,
-        start=next((time for _, _, time in points if time), None),
+        start=start,
     )
