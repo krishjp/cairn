@@ -112,14 +112,17 @@ docker compose exec backend python -m app.load_notices
 
 Each was read on the official page it links to, on its `checked_on` day. It finds trails by `osm_id`, with either sign, and part of the name. Running it again is safe: a trail that ever had a notice of that kind is left as it is, also if an admin ended it.
 
-There is no screen for managing them yet. Admins use the API, with a new `checked_on` only after reading the page again:
+Admins manage them under **trail notices** in the profile menu. A notice that nobody has checked for 30 days is listed first there.
+
+The same can be done through the API, with a new `checked_on` only after reading the page again:
 
 *   `GET /api/v1/admin/notices` lists them, those checked longest ago first.
 *   `POST /api/v1/admin/trails/{id}/notices` adds one, with `kind` (`permit`, `closure` or `caution`), `text`, `source_url`, `checked_on` and optionally `start_on` and `end_on`.
 *   `PUT /api/v1/admin/notices/{id}` replaces its fields, and `POST /api/v1/admin/notices/{id}/end` takes it down.
+*   `POST /api/v1/admin/notices/{id}/checked` says that its page was read today and it still holds.
 
 #### Closures from parks
-Yosemite and Great Smoky Mountains publish which trails are closed. To ask them, and save suggestions for an admin to answer through `/api/v1/admin/closures`:
+Yosemite and Great Smoky Mountains publish which trails are closed. To ask them, and save suggestions for an admin to answer under **trail notices**:
 
 ```bash
 docker compose exec backend alembic upgrade head  # Once, for the table

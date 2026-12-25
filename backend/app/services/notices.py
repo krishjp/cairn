@@ -6,11 +6,13 @@ from typing import Annotated, Iterable, Literal, Optional
 from pydantic import BaseModel, HttpUrl, StringConstraints, model_validator
 from sqlalchemy import DateTime, cast, literal
 from sqlalchemy import Date as SqlDate
-from sqlmodel import Session, func, or_, select
+from sqlmodel import Session, and_, func, or_, select
 
-from app.models.models import CanonicalRoute, TrailNotice
+from app.models.models import CanonicalRoute, ClosureSuggestion, TrailNotice
 
 MAX_TEXT_LENGTH = 300
+# A notice checked longer ago than this is due to be checked again
+CHECK_AGAIN_DAYS = 30
 
 
 class NoticeError(ValueError):
@@ -128,16 +130,39 @@ def is_over():
 
 
 def open_notices(session: Session) -> list[dict]:
-    """Every notice that wasn't ended, also outside its dates, longest unchecked first."""
+    """
+    Every notice that wasn't ended, also outside its dates, longest unchecked first.
+
+    - `is_shown`: hikers see it today.
+    - `is_over`: its last day has passed.
+    - `is_due`: someone should read its page again.
+    - `seen_on`: the last day the park's own data had its closure. Only for a notice
+      that was published from there.
+    """
     rows = session.exec(
-        select(TrailNotice, CanonicalRoute.name)
+        select(
+            TrailNotice,
+            CanonicalRoute.name,
+            and_(*_in_force()),
+            is_over(),
+            _day_at_trail(),
+            ClosureSuggestion.seen_on,
+        )
         .join(CanonicalRoute, CanonicalRoute.id == TrailNotice.route_id)
+        .outerjoin(ClosureSuggestion, ClosureSuggestion.notice_id == TrailNotice.id)
         .where(TrailNotice.ended_at.is_(None))
         .order_by(TrailNotice.checked_on, TrailNotice.id)
     ).all()
     return [
-        {**notice_fields(notice), "trail": {"id": notice.route_id, "name": name}}
-        for notice, name in rows
+        {
+            **notice_fields(notice),
+            "trail": {"id": notice.route_id, "name": name},
+            "is_shown": shown,
+            "is_over": over,
+            "is_due": not over and (today - notice.checked_on).days >= CHECK_AGAIN_DAYS,
+            "seen_on": seen_on,
+        }
+        for notice, name, shown, over, today, seen_on in rows
     ]
 
 
@@ -180,6 +205,18 @@ def set_fields(notice: TrailNotice, fields: NoticeFields) -> None:
 def edit_notice(notice_id: int, fields: NoticeFields, session: Session) -> dict:
     notice = _open_notice(notice_id, session)
     set_fields(notice, fields)
+    session.commit()
+    session.refresh(notice)
+    return notice_fields(notice)
+
+
+def check_notice(notice_id: int, session: Session) -> dict:
+    """An admin has read its page again today, and it still holds."""
+    notice = _open_notice(notice_id, session)
+    today = session.exec(
+        select(_day_at_trail()).where(CanonicalRoute.id == notice.route_id)
+    ).one()
+    notice.checked_on = max(notice.checked_on, today)
     session.commit()
     session.refresh(notice)
     return notice_fields(notice)

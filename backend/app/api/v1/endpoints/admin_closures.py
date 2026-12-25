@@ -13,7 +13,7 @@ from app.services.closures import (
     publish_closure,
     waiting_closures,
 )
-from app.services.notices import NoticeError, NoticeText
+from app.services.notices import NoticeError, NoticeText, check_notice
 
 # Every endpoint here is only for admins
 router = APIRouter(dependencies=[Depends(get_current_admin_user)])
@@ -68,3 +68,12 @@ def dismiss(
     except SuggestionError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}
+
+
+@router.post("/notices/{notice_id}/checked")
+def checked(notice_id: int, session: Session = Depends(get_session)):
+    """The admin has read the notice's page today, and it still holds."""
+    try:
+        return check_notice(notice_id, session)
+    except NoticeError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))

@@ -51,7 +51,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B24 | Import a park whose trails are already there under another id or name | Each stays one trail with its hikes and ratings, and search finds it by its other name |
 | B25 | Open a trail that needs a permit or is closed, and one of its sections | A notice near the top says so, with the day it was checked and a link to the official page. A screen reader reads all of it |
 | B26 | Search for a closed trail, and compare it with another | Both say "Closed now" |
-| B27 | As an admin, add, edit and end a notice through the API | The trail's page follows. Outside its dates, or once ended, it doesn't show |
+| B27 | As an admin, open trail notices from the profile menu, then add, edit and end one | The trail's page follows. Outside its dates, or once ended, it doesn't show. Other hikers don't see the menu item, and the page's address sends them to the feed |
 | B28 | After running `app.add_elevation`, open a trail, one of its sections and a trail in Europe | The climb is beside the distance: there and back for a round trip, one way for the section. The trail in Europe shows none |
 | B29 | Search for a loop, a path that leads to a loop, and a trail called a loop whose line ends elsewhere | "3.0 mi", "9.5 mi round trip" with the loop counted once, and "1.2 mi round trip" |
 | B30 | Open a trail that people hike through, such as Franconia Ridge or Panorama | "9.0 mi round trip" with the climb right after it, then "4.5 mi one way". Search and the comparison cards say only the round trip |
@@ -61,6 +61,11 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B34 | Import a park again that has a trail starting at its far end, with a section | The trail starts at the road, and its section, places and climb are where they were on the ground. Importing once more changes nothing |
 | B35 | Import a park again after a trail in it has closed on OpenStreetMap | It stays as it was, with its hikes and ratings, and the log names it. In a new database it isn't added |
 | B36 | Import Yosemite, then search for Forest Route 2S20 and Old Tioga Road | Only Old Tioga Road is there |
+| B37 | Run `app.check_closures`, then open trail notices as an admin | A closure from a park, with the park's words, its page and the closed part by mile or place. Hikers see nothing yet |
+| B38 | Change its text or dates and publish it, or dismiss it, then run the command again | The trail's page follows the answer. It isn't asked about again |
+| B39 | Run the command after the park has reopened the trail | The notice stays until the admin ends it |
+| B40 | Run the command without a connection | It says that it couldn't check and that nothing was changed |
+| B41 | As an admin, open trail notices when one was checked 30 days ago, and press "I checked the page today" | It moves from "Not checked for a while" to "Showing now", with today as its day |
 
 ## C. Ranking
 

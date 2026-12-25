@@ -1,6 +1,6 @@
 """Closures that parks publish: reading them, suggesting notices, and the answers."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import requests
@@ -499,6 +499,41 @@ def test_pages_never_ask_the_park(client, session, park, trail):
     assert park.asked == asked
 
 
+def test_old_notices_are_due_until_marked_as_checked(client, session, trail, now):
+    check_closures(session)
+    answer(client, waiting(client)[0], "publish")
+    url = f"{API}/admin/notices"
+    due_on = date(2026, 12, 1) + timedelta(days=notices.CHECK_AGAIN_DAYS)
+    # 11 pm in California the day before, then noon on the day
+    now(datetime(due_on.year, due_on.month, due_on.day, 7))
+    (notice,) = client.get(url).json()
+    assert (notice["is_due"], notice["is_over"]) == (False, False)
+    assert notice["is_shown"] is True
+    now(datetime(due_on.year, due_on.month, due_on.day, 20))
+    check_closures(session)
+    (notice,) = client.get(url).json()
+    # The park still has it, but only an admin says that it was checked
+    assert (notice["is_due"], notice["seen_on"]) == (True, str(due_on))
+    assert notice["checked_on"] == "2026-12-01"
+
+    res = client.post(f"{url}/{notice['id']}/checked")
+    assert res.json()["checked_on"] == str(due_on)
+    (notice,) = client.get(url).json()
+    assert notice["is_due"] is False
+    client.post(f"{url}/{notice['id']}/end")
+    assert client.post(f"{url}/{notice['id']}/checked").status_code == 409
+    assert client.post(f"{url}/0/checked").status_code == 404
+
+
+def test_a_notice_past_its_last_day_is_over_not_due(client, session, trail, now):
+    check_closures(session)
+    answer(client, waiting(client)[0], "publish", end_on="2026-12-24")
+    now(datetime(2027, 6, 1))
+    (notice,) = client.get(f"{API}/admin/notices").json()
+    assert (notice["is_due"], notice["is_over"]) == (False, True)
+    assert notice["is_shown"] is False
+
+
 def test_only_admins_see_and_answer(client, session, trail):
     check_closures(session)
     (item,) = waiting(client)
@@ -507,6 +542,7 @@ def test_only_admins_see_and_answer(client, session, trail):
     answers = [
         client.get(f"{API}/admin/closures"),
         *(answer(client, item, a) for a in ("publish", "end", "dismiss")),
+        client.post(f"{API}/admin/notices/1/checked"),
     ]
     assert {a.status_code for a in answers} == {403}
     assert shown(client, trail) == []

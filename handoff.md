@@ -11,7 +11,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **People**: following, private accounts, a feed, and circle and global scores that don't give private hikers away.
 - **Accounts**: sign-in by emailed link or code, data export, account deletion, and signing out every device.
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
-- **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page.
+- **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page. Admins manage them on a page of their own.
 - **Closures from parks**: suggested to admins from Yosemite's and Great Smoky Mountains' own data.
 - **Climb**: on trail pages, from USGS heights.
 - **Parks**: the park or forest each trail is in, from its boundary in OpenStreetMap.
@@ -20,7 +20,6 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Parks of trails imported earlier**: run `python -m app.add_areas` once. See [DEVELOPMENT.md](DEVELOPMENT.md#parks).
 - **Climb is added by hand**: run `python -m app.add_elevation` after an import. See [DEVELOPMENT.md](DEVELOPMENT.md#climb).
 - **Closures are checked by hand**: run `python -m app.check_closures`. See [DEVELOPMENT.md](DEVELOPMENT.md#closures-from-parks). For other parks and forests, admins read the official pages.
-- **Notices have no screen**: admins add and answer them through the API.
 - **Hosting**: it has only run on a developer's machine. The [production setup](DEVELOPMENT.md#production) has been rehearsed there, except for the Cloudflare Tunnel and a real mail server.
 - **Email**: no provider is set up, so sign-in codes go to the backend log.
 - **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine. Restoring has been tested.
