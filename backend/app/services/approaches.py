@@ -39,6 +39,8 @@ ACCESS_REACH_M = 75.0
 # Shorter ways there don't change the hike. Nobody means a longer one.
 MIN_WAY_M = 300.0
 MAX_WAY_M = 16_000.0
+# A trail starts at the end that is this short a walk from where people can start
+MAX_WALK_TO_END_M = MIN_WAY_M
 # Places to start this close together are one
 SAME_START_M = 400.0
 MAX_STARTS = 6
@@ -95,11 +97,21 @@ def join_way(way_there: list, line: LineString) -> Optional[LineString]:
 class PathNetwork:
     """The paths of an area, and where they can be reached without hiking."""
 
-    def __init__(self, paths: List[Dict[str, Any]], access: List[Dict[str, Any]]):
+    def __init__(
+        self,
+        paths: List[Dict[str, Any]],
+        access: List[Dict[str, Any]],
+        bbox: Optional[str] = None,
+    ):
         """
         `paths` are OSM ways and relations with their geometry. `access` is what
-        osm.fetch_access returns.
+        osm.fetch_access returns for the `bbox`. Without one, it counts as complete.
         """
+        self.known_area = None
+        if bbox:
+            south, west, north, east = (float(value) for value in bbox.split(","))
+            area = shapely.box(west, south, east, north)
+            self.known_area = area.buffer(-MAX_WALK_TO_END_M / METERS_PER_DEGREE)
         self.links: dict[tuple, dict[tuple, tuple[float, str]]] = defaultdict(dict)
         for element in paths:
             name = element.get("tags", {}).get("name", "")
@@ -134,14 +146,10 @@ class PathNetwork:
             if kind != "trailhead":
                 stops.append(place)
 
-        self.entrances = set()
-        points = list(self.links)
-        if points and stops:
-            tree = shapely.STRtree([Point(p) for p in points])
-            for stop in stops:
-                nearest = points[int(tree.nearest(Point(stop)))]
-                if geodesic_length([stop, nearest]) <= ACCESS_REACH_M:
-                    self.entrances.add(nearest)
+        self._points = list(self.links)
+        self._point_tree = shapely.STRtree([Point(p) for p in self._points])
+        near_stops = (self._nearest(stop) for stop in stops)
+        self.entrances = {found[0] for found in near_stops if found}
         self._entrance_tree = shapely.STRtree([Point(p) for p in self.entrances])
 
     def _link(self, a: tuple, b: tuple, name: str) -> None:
@@ -149,6 +157,49 @@ class PathNetwork:
             length = geodesic_length([a, b])
             self.links[a].setdefault(b, (length, name))
             self.links[b].setdefault(a, (length, name))
+
+    def _nearest(self, place: tuple) -> Optional[tuple[tuple, float]]:
+        """The point of a path nearest to a place, and how far it is, if it's close."""
+        if not self._points:
+            return None
+        nearest = self._points[int(self._point_tree.nearest(Point(place)))]
+        away = geodesic_length([place, nearest])
+        return (nearest, away) if away <= ACCESS_REACH_M else None
+
+    def _walk_to(self, end: tuple) -> Optional[float]:
+        """How far it is along the paths from where people can start, if it's short."""
+        found = self._nearest(end)
+        queue, done = [found[::-1]] if found else [], set()
+        while queue:
+            so_far, point = heapq.heappop(queue)
+            if point in self.entrances:
+                return so_far
+            if point in done:
+                continue
+            done.add(point)
+            for other, (step, _) in self.links[point].items():
+                if so_far + step <= MAX_WALK_TO_END_M:
+                    heapq.heappush(queue, (so_far + step, other))
+        return None
+
+    def starts_at_wrong_end(self, line: LineString) -> bool:
+        """
+        Whether people reach the line's last point but not its first. Not said of loops,
+        nor where we don't know what is around both ends. A path to a loop starts with
+        the path: where the loop closes is often a short walk too, but only along it.
+        """
+        ends = [tuple(line.coords[i][:2]) for i in (0, -1)]
+        trail = TrailLine.of(line)
+        if not trail.is_one_way or (
+            self.known_area
+            and not all(self.known_area.contains(Point(end)) for end in ends)
+        ):
+            return False
+        first, last = (self._walk_to(end) for end in ends)
+        if last is None or first is None:
+            return last is not None
+        starts_with_loop = trail.end_loop is not None and trail.end_loop[0] == 0
+        return starts_with_loop and last < first
 
     def can_start_on(self, line: LineString) -> bool:
         """Whether people can get onto a trail itself without hiking there."""

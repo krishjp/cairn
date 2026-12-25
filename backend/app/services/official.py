@@ -31,6 +31,7 @@ from app.services.approaches import (
     MAX_LINE_POINTS,
     MAX_SECTION_MOVE_M,
     ApproachError,
+    PathNetwork,
     join_way,
 )
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
@@ -269,11 +270,13 @@ def compare_official(
     ours: Dict[int, tuple[str, LineString]],
     bbox: str,
     session: Session,
+    network: Optional[PathNetwork] = None,
 ) -> None:
     """
     Asks an admin about official trails that differ from ours or are missing, unless one
     has decided already. `ours` has the name and line of each trail just imported, as OSM
-    has it but with the way to its start.
+    has it but with the way to its start. With a `network`, trails we don't have start
+    where people can reach them.
     """
     south, west, north, east = (float(value) for value in bbox.split(","))
     area = shapely.box(west, south, east, north)
@@ -304,6 +307,9 @@ def compare_official(
         if row and row.status != "pending":
             continue
         if is_wanted:
+            line = trail["line"]
+            if not route_id and network and network.starts_at_wrong_end(line):
+                trail["line"] = line.reverse()
             if not row or row.id in asked:
                 row = OfficialTrail()
             row.route_id, row.name = route_id, trail["name"]

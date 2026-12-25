@@ -137,6 +137,24 @@ def elevation_from(line: TrailLine, heights: list[float]) -> dict:
     }
 
 
+def turned_elevation(stored: TrailElevation, old: TrailLine, new: TrailLine) -> dict:
+    """
+    The fields that change when a trail's line is reversed. None do if the heights are
+    for another line than `old`, so that they are fetched again.
+    """
+    if stored.line_key != line_key(old):
+        return {}
+    # The last step is shorter than the rest, so the heights are between the old ones
+    from_old_start = old.length - _positions(new.length)
+    heights = np.interp(from_old_start, _positions(old.length), stored.profile)
+    return {
+        "up_m": stored.down_m,
+        "down_m": stored.up_m,
+        "profile": [round(float(height), 1) for height in heights],
+        "line_key": line_key(new),
+    }
+
+
 def elevation_of(
     route: CanonicalRoute, parent: Optional[CanonicalRoute], session: Session
 ) -> Optional[dict]:

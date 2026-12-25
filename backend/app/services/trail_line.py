@@ -40,6 +40,18 @@ def in_metres(line: LineString, latitude: float) -> LineString:
     return LineString(np.asarray(line.coords)[:, :2] * metres_per_degree(latitude))
 
 
+def facing(line: LineString, other: LineString) -> LineString:
+    """The line in the direction of another one of the same trail. Loops stay as is."""
+    if line.is_closed or other.is_closed:
+        return line
+    (start, end), (first, last) = (
+        (each.coords[0][:2], each.coords[-1][:2]) for each in (line, other)
+    )
+    same = geodesic_length([start, first]) + geodesic_length([end, last])
+    turned = geodesic_length([start, last]) + geodesic_length([end, first])
+    return line if same <= turned else line.reverse()
+
+
 class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 

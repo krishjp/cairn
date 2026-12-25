@@ -58,6 +58,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | B31 | After running `app.add_areas`, search for a name that several trails have, open one, and compare it | Its park or forest is a line of its own in all three. A trail across a park's edge and a route named by a hiker show none |
 | B32 | Look at a long trail's sections on its page, in "Which part?" and when matching a hike | Each says once that lengths are one way, not on every section. The whole trail says what its page does |
 | B33 | Search for a park | Trails with that in their name, then the others in that park |
+| B34 | Import a park again that has a trail starting at its far end, with a section | The trail starts at the road, and its section, places and climb are where they were on the ground. Importing once more changes nothing |
 
 ## C. Ranking
 

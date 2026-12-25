@@ -32,7 +32,13 @@ from app.services.official import (
 )
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_sections
-from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
+from app.services.trail_line import (
+    METERS_PER_DEGREE,
+    TrailLine,
+    facing,
+    geodesic_length,
+)
+from app.services.turning import turn_round
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +106,12 @@ class OverpassError(RuntimeError):
 
 @dataclass
 class ImportRun:
-    """The trails imported so far, and the names of others that turned out to be one."""
+    """
+    The trails imported so far, the names of others that turned out to be one, and the
+    paths and roads around them, if known.
+    """
 
+    network: Optional[PathNetwork] = None
     done: set[int] = field(default_factory=set)
     other_names: Dict[int, List[str]] = field(default_factory=dict)
 
@@ -406,6 +416,31 @@ def _same_trail(
     return max(found, key=lambda f: f[:2])[2] if found else None
 
 
+def _from_trailhead(
+    line: LineString,
+    route: Optional[CanonicalRoute],
+    network: Optional[PathNetwork],
+    session: Session,
+) -> LineString:
+    """
+    The line from the end people can reach, if that is only one of them. Otherwise it
+    keeps the direction the trail has. A trail we have is turned round to match.
+    """
+    if route:
+        line = facing(line, to_shape(route.geometry))
+    if not network or not network.starts_at_wrong_end(line):
+        return line
+    if route and not turn_round(route, session):
+        logger.warning(
+            f"{route.name} (trail {route.id}) still starts at its far end: a section's "
+            "name or a notice has a mile marker."
+        )
+        return line
+    if route:
+        logger.info(f"Turned {route.name} (trail {route.id}) round.")
+    return line.reverse()
+
+
 def import_trail(
     element: Dict[str, Any],
     context: Optional[List[Dict]],
@@ -462,6 +497,9 @@ def import_trail(
             return route
         missing_share = way["length_m"] / trail.length
         line, trail = whole, TrailLine.of(whole)
+    else:
+        line = _from_trailhead(line, route, run.network, session)
+        trail = TrailLine.of(line)
     if not route and (same := _same_trail(name, line, session)):
         if same.id in run.done or same_name(same.name) != same_name(name):
             run.other_names.setdefault(same.id, []).append(name)
@@ -507,10 +545,11 @@ def import_trails(
     official: Optional[tuple[List[Dict], str]] = None,
 ) -> int:
     """
-    With a `network`, also asks an admin about trails nobody can start on, and with
-    `official` trails and their bbox, about those that differ or are missing.
+    With a `network`, trails start where people can reach them, and an admin is asked
+    about those nobody can start on. With `official` trails and their bbox, an admin is
+    also asked about those that differ or are missing.
     """
-    count, lines, run = 0, {}, ImportRun()
+    count, lines, run = 0, {}, ImportRun(network)
 
     def order(element: Dict[str, Any]) -> int:
         """Hikes that need another trail's line right after it, so they keep their name"""
@@ -540,7 +579,7 @@ def import_trails(
     session.commit()
     if official:
         features, bbox = official
-        compare_official(features, lines, bbox, session)
+        compare_official(features, lines, bbox, session, network)
     # Hikes that matched nothing get checked against the new trails
     session.exec(delete(SectionSuggestion))
     session.commit()
@@ -567,7 +606,7 @@ def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     access = fetch_access(bbox)
     if access is None:
         logger.warning("Couldn't check where the trails can be reached.")
-    network = PathNetwork(routes + paths, access) if access is not None else None
+    network = PathNetwork(routes + paths, access, bbox) if access is not None else None
     features = fetch_official_trails(bbox)
     if features is None:
         logger.warning("Couldn't compare the trails with official ones.")

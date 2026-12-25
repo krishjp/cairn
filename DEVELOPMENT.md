@@ -92,7 +92,7 @@ It prints four hikers to [sign in](#signing-in) as. Running it again starts the 
 
 Besides hiking routes, this imports ordinary paths that have a name. Pieces with the same name close together become one trail, whose `osm_id` is minus the lowest way id. If OpenStreetMap's server is busy it tries three times, then imports nothing.
 
-Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so.
+Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ratings and sections. If a trail's new line no longer passes one of its sections, the old line is kept and the log says so. A trail that starts at its far end is turned round, with its sections, places and climb, and the log lists those too.
 
 > [!IMPORTANT]
 > Trails seeded before sections were added have wrong shapes and lengths. After running the migration, seed the same areas again to repair them.
