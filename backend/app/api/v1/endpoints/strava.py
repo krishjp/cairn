@@ -13,7 +13,11 @@ from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
-from app.services.matching import leave_out_drive, match_activity_to_route
+from app.services.matching import (
+    leave_out_drive,
+    match_activity_to_route,
+    measure_on_trail,
+)
 from app.services.ranking_service import hikes_until_scores, lock_user, visible_to
 from app.models.models import (
     User,
@@ -490,6 +494,9 @@ def promote_activity_to_route(
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
     activity.is_off_trail = False
     leave_out_drive(activity, route)
+    if activity.part_of_id:  # It only has what was on its trail
+        whole = session.get(Activity, recording)
+        activity.distance, activity.moving_time = measure_on_trail(whole, route)
     session.add(activity)
     session.commit()
     return {"status": "success"}

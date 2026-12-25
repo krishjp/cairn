@@ -395,7 +395,8 @@ def test_my_rankings_asks_the_database_no_more_for_more_trails(client, session):
 def test_a_recording_is_on_each_trail_once(client, session):
     hiker = person(session, "hiker")
     first, second, third = (trail(session, n) for n in ("One", "Two", "Three"))
-    recording = add_hike(session, hiker.id, first.id)
+    line = "LINESTRING(5 5, 5 5.02)"
+    recording = add_hike(session, hiker.id, first.id, raw_polyline=line)
     part = add_hike(session, hiker.id, second.id, part_of_id=recording.id)
     as_user(hiker)
 

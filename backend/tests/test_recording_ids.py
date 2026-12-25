@@ -429,6 +429,25 @@ def test_one_of_several_trails_trimmed_off(client, session, me, trails, upload):
     assert reviews(client, trails[0]) == ["North"]
 
 
+def test_moving_one_of_several_trails(client, session, me, trails, upload):
+    """It shows what was on the trail it is on now, not on the one it was on."""
+    halfway = CanonicalRoute(name="Halfway", geometry="LINESTRING(5 5, 5 5.01)")
+    session.add(halfway)
+    session.flush()
+    hike_id = upload(WHOLE)["activity"]["id"]
+    ids = [route.id for route in trails]
+    client.post(f"{API}/activities/{hike_id}/trails", json={"trail_ids": ids})
+    part = session.exec(select(Activity).where(Activity.part_of_id.is_not(None))).one()
+
+    params = {"activity_id": part.id, "route_id": halfway.id}
+    assert client.post(f"{API}/strava/promote", params=params).status_code == 200
+
+    page = client.get(f"{API}/activities/{part.id}").json()
+    assert page["trail"]["name"] == "Halfway"
+    assert page["distance"] == pytest.approx(1113, abs=40)
+    assert page["moving_time"] == pytest.approx(20 * 60, abs=60)
+
+
 def test_named_route(client, session, trails, upload):
     away = [(6.0 + lon, lat) for lon, lat in north(0, 60)]
     hike_id = upload(away)["activity"]["id"]
