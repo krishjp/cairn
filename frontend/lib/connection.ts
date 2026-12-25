@@ -18,7 +18,7 @@ export function answered(now = Date.now()) {
 
 /** Says nothing when another request got an answer after this one had started. */
 export function gotNoAnswer(startedAt: number) {
-  if (lastAnswerAt < startedAt) set(true);
+  if (lastAnswerAt <= startedAt) set(true);
 }
 
 export const getIsOffline = () => isOffline;
