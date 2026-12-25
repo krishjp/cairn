@@ -108,6 +108,12 @@ class StartingPlace(BaseModel):
     at: tuple[float, float]
 
 
+class Starts(StartingPlace):
+    """The first keeps the trail's hikes and ratings; `also` become trails of their own."""
+
+    also: list[tuple[float, float]] = Field(default=[], max_length=5)
+
+
 @router.get("/approaches")
 def get_approaches(
     limit: int = Query(20, ge=0, le=50),
@@ -121,13 +127,13 @@ def get_approaches(
 @router.post("/approaches/{route_id}/start")
 def choose_start(
     route_id: int,
-    place: StartingPlace,
+    place: Starts,
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Make the trail start here, adding the way to where it started before."""
     try:
-        return {"length_m": start_at(route_id, place.at, session)}
+        return {"length_m": start_at(route_id, place.at, session, place.also)}
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 

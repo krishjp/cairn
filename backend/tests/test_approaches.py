@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from datetime import date
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString
 from sqlalchemy import text
@@ -18,6 +19,7 @@ from app.models.models import (
     SectionSuggestion,
     TrailApproach,
     TrailPoint,
+    TrailNotice,
     User,
 )
 from app.services import osm
@@ -126,6 +128,45 @@ def test_the_admin_picks_where_it_starts(client, session, load, which):
     assert route.length_m == pytest.approx(length, abs=1)
     assert route.name == name
     assert waiting(client)["total"] == 0
+
+
+def test_the_admin_picks_several_starts(client, session, load):
+    route = load()
+    original = route.id
+    session.add(TrailPoint(route_id=route.id, name="Top", kind="peak", distance_m=600))
+    notice = {"kind": "permit", "text": "Permit needed", "source_url": "https://x.org/"}
+    session.add(TrailNotice(route_id=route.id, checked_on=date.today(), **notice))
+    session.commit()
+    near, far = waiting(client)["items"][0]["starts"]
+
+    res = answer(client, route, "start", at=near["at"], also=[far["at"]])
+
+    assert res.status_code == 200, res.text
+    named = select(CanonicalRoute).where(CanonicalRoute.name.startswith("Summit"))
+    first, second = session.exec(named.order_by(CanonicalRoute.id)).all()
+    assert (first.id, first.name) == (original, "Summit Trail via Valley Trail")
+    assert (second.name, second.osm_id) == ("Summit Trail via Ridge Trail", None)
+    assert second.length_m == pytest.approx(far["length_m"], abs=1)
+    assert TrailLine.of(second.geometry).points[0].tolist() == far["at"]
+    on_second = TrailPoint.route_id == second.id
+    top = session.exec(select(TrailPoint).where(on_second)).one()
+    assert top.distance_m == pytest.approx(far["way_m"] + 600, abs=1)
+    copied = select(TrailNotice).where(TrailNotice.route_id == second.id)
+    assert session.exec(copied).one().text == "Permit needed"
+
+    # Importing again leaves both as they are
+    load()
+    assert len(session.exec(named).all()) == 2
+    assert waiting(client)["total"] == 0
+
+
+def test_a_start_that_is_not_offered_changes_nothing(client, session, load):
+    route = load()
+    near = waiting(client)["items"][0]["starts"][0]
+    res = answer(client, route, "start", at=near["at"], also=[[1.0, 1.0]])
+    assert res.status_code == 409
+    assert waiting(client)["total"] == 1
+    assert len(session.exec(select(CanonicalRoute)).all()) == 3
 
 
 @pytest.mark.parametrize(
