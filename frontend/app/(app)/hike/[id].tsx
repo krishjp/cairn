@@ -11,6 +11,7 @@ import { Colors } from '../../../constants/Colors';
 import { HEADING_SCALE, Radius, Spacing } from '../../../constants/Layout';
 import { useAuth } from '../../../context/AuthContext';
 import { usePageTitle } from '../../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { ApiError } from '../../../lib/api';
 import { formatDuration, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
@@ -69,6 +70,7 @@ function HikePage({ id }: { id: string }) {
       };
     }, [api, id, attempt])
   );
+  useReloadWhenBack(error === 'failed' && !hike, () => setAttempt((n) => n + 1));
 
   const openTrail = () => hike && router.push(`/route/${hike.trail.id}`);
   const facts = hike

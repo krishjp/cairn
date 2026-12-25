@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { formatMile, formatMiles } from '../lib/format';
 import { byPopularity, parseMile, Part, pointAt, Range, searchPoints, toMileText, toRange, TrailPoint, TrailSections } from '../lib/sections';
 import { MapCredit } from './MapCredit';
@@ -44,6 +45,7 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
       isCurrent = false;
     };
   }, [api, trail.id, attempt]);
+  useReloadWhenBack(hasError, () => setAttempt((n) => n + 1));
 
   if (hasError) {
     return (

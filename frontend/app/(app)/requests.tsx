@@ -9,6 +9,7 @@ import { LoadError } from '../../components/LoadError';
 import { notify } from '../../lib/dialogs';
 import { Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadingBar } from '../../components/LoadingBar';
 
@@ -39,6 +40,8 @@ export default function RequestsScreen() {
       load();
     }, [load])
   );
+
+  useReloadWhenBack(hasError, load);
 
   const refresh = () => {
     setIsRefreshing(true);

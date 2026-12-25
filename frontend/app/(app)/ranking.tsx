@@ -16,6 +16,7 @@ import { storage } from '../../lib/storage';
 import { Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
@@ -79,6 +80,9 @@ export default function Ranking() {
   useEffect(() => {
     start();
   }, [fixed_id]);
+
+  // Nothing is typed on the error page, and starting again only reads
+  useReloadWhenBack(step === 'error', () => start());
 
   const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${routeId}`;
 

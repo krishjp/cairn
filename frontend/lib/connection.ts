@@ -29,3 +29,19 @@ export function subscribe(listener: () => void) {
     listeners.delete(listener);
   };
 }
+
+/**
+ * For something that couldn't be loaded: says when to load it again. Once for each time the connection
+ * was lost, and also when the failure comes only after it is back.
+ */
+export function reloadDecider() {
+  let wasLost = false;
+  return (isOffline: boolean, isMissing: boolean) => {
+    if (isOffline) wasLost = true;
+    else if (wasLost && isMissing) {
+      wasLost = false;
+      return true;
+    }
+    return false;
+  };
+}

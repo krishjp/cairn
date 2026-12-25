@@ -13,6 +13,7 @@ import { LoadError } from '../components/LoadError';
 import { RecordingBanner } from '../components/RecordingBanner';
 import { Radius, Spacing } from '../constants/Layout';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../constants/Layout';
 
@@ -79,6 +80,8 @@ export default function Home() {
       setIsTrendingLoading(false);
     }
   };
+
+  useReloadWhenBack(hasTrendingError && !user, () => fetchTrending());
 
   if (showSplash) {
     return (

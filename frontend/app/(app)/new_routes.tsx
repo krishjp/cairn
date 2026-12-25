@@ -15,6 +15,7 @@ import { Radius, Spacing } from '../../constants/Layout';
 import { useAuth } from '../../context/AuthContext';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { formatMiles } from '../../lib/format';
 import type { LinePoint } from '../../lib/trailMap';
 import { LoadingBar } from '../../components/LoadingBar';
@@ -62,6 +63,8 @@ export default function NewRoutesScreen() {
       if (user?.isAdmin) load();
     }, [load, user?.isAdmin])
   );
+
+  useReloadWhenBack(hasError, load);
 
   if (!user?.isAdmin) return <Redirect href="/dashboard" />;
 

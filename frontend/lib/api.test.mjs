@@ -11,6 +11,7 @@ const { getIsOffline } = await import('./connection.ts');
 let server = 'up';
 let calls = [];
 let slowPage = 0;
+let pageStatus = 200;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 globalThis.fetch = (url, { signal }) => {
   calls.push(url);
@@ -18,7 +19,8 @@ globalThis.fetch = (url, { signal }) => {
     signal.addEventListener('abort', () => reject(new Error('aborted')));
     if (server === 'down') reject(new Error('refused'));
     if (server === 'gateway') resolve(new Response('{}', { status: 502 }));
-    if (server === 'up') setTimeout(() => resolve(new Response('{"ok":true}')), url.endsWith('/health') ? 0 : slowPage);
+    const isHealth = url.endsWith('/health');
+    if (server === 'up') setTimeout(() => resolve(new Response('{"ok":true}', { status: isHealth ? 200 : pageStatus })), isHealth ? 0 : slowPage);
   });
 };
 const seconds = async (run) => {
@@ -60,4 +62,18 @@ test('an error from in front of the server counts as gone, and a hike is still s
   await apiRequest('/activities', { method: 'POST', body: {} });
   assert.equal(calls.length, 1);
   assert.equal(getIsOffline(), false);
+});
+
+test('a gateway error on a page asks whether Cairn is there', async () => {
+  server = 'up';
+  pageStatus = 502;
+  await assert.rejects(apiRequest('/strava/feed'), { status: 502 });
+  await wait(10);
+  assert.equal(getIsOffline(), false); // Cairn's own 502: it answers its health check
+  server = 'gateway';
+  await assert.rejects(apiRequest('/strava/feed'), { status: 502 });
+  await wait(10);
+  assert.equal(getIsOffline(), true);
+  server = 'up';
+  pageStatus = 200;
 });

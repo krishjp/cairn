@@ -12,6 +12,9 @@ const CHECK_TIMEOUT_MS = 2000;
 /** Pages that load together share one failed check. */
 const FAILED_CHECK_LASTS_MS = 2000;
 
+/** What stands in front of a server that is down answers with these. */
+const GATEWAY_STATUSES = [502, 503, 504];
+
 const UNREACHABLE = "Can't reach Cairn. Check your connection.";
 const TIMED_OUT = 'Cairn is taking too long to answer. Check your connection and try again.';
 
@@ -131,7 +134,9 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
     gotNoAnswer(startedAt);
     throw new ApiError(isGone ? UNREACHABLE : TIMED_OUT, 0);
   }
-  answered();
+  // Cairn uses these too, so only its health check can say whether it is there
+  if (GATEWAY_STATUSES.includes(response.status)) canReachCairn();
+  else answered();
 
   if (!response.ok) {
     const detail = typeof data?.detail === 'string' ? data.detail : `Request failed (${response.status})`;

@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Radius, Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { ApiError } from '../../lib/api';
 import { confirm, notify } from '../../lib/dialogs';
 import { saveJson } from '../../lib/download';
@@ -41,6 +42,8 @@ export default function Settings() {
   useEffect(() => {
     fetchIgnored();
   }, []);
+
+  useReloadWhenBack(hasIgnoredError, () => fetchIgnored());
 
   const handleSync = async () => {
     setIsSyncing(true);

@@ -17,6 +17,7 @@ import { useGpxUpload } from '../../hooks/useGpxUpload';
 import { useIsOffline } from '../../hooks/useIsOffline';
 import { useMatchActivity } from '../../hooks/useMatchActivity';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
 import { confirm, notify } from '../../lib/dialogs';
 import { hiddenScoresText } from '../../lib/scores';
@@ -60,6 +61,7 @@ export default function Dashboard() {
   const [hasError, setHasError] = useState(false);
   const isOffline = useIsOffline();
   const [requestCount, setRequestCount] = useState(0);
+  const [hasCountsError, setHasCountsError] = useState(false);
   // Routes named by hikers, and imported trails, that wait for an admin
   const [newRouteCount, setNewRouteCount] = useState(0);
   const [mockName, setMockName] = useState('');
@@ -125,8 +127,10 @@ export default function Dashboard() {
         );
         setNewRouteCount(waiting.reduce((sum, { total }) => sum + total, 0));
       }
+      setHasCountsError(false);
     } catch (err) {
       console.error('Failed to fetch social stats:', err);
+      setHasCountsError(true);
     }
   }, [api, user?.isAdmin]);
 
@@ -135,9 +139,10 @@ export default function Dashboard() {
     useCallback(() => {
       loadView(viewMode);
       loadSocialCounts();
-      // Also when the connection is back
-    }, [viewMode, loadView, loadSocialCounts, isOffline])
+    }, [viewMode, loadView, loadSocialCounts])
   );
+  useReloadWhenBack(hasError, () => loadView(viewMode));
+  useReloadWhenBack(hasCountsError, loadSocialCounts);
 
   // Offline, what was already loaded stays
   const hasContent = viewMode === 'feed' ? activities.length > 0 : userRankings.length + unmatchedActivities.length > 0;

@@ -18,6 +18,7 @@ import { hiddenScoresText } from '../../../lib/scores';
 import { byRating, Section, toMileText, trailClimb, trailDistance, TrailSections, TrailSummary } from '../../../lib/sections';
 import { Radius, Spacing } from '../../../constants/Layout';
 import { usePageTitle } from '../../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { HEADING_SCALE } from '../../../constants/Layout';
 import { LoadingBar } from '../../../components/LoadingBar';
 
@@ -72,6 +73,8 @@ export default function RouteDetailScreen() {
       isCurrent = false;
     };
   }, [id, api, attempt]));
+  const isMissingSomething = (!!error && error !== 'Trail not found.') || sections === 'error';
+  useReloadWhenBack(isMissingSomething, () => setAttempt((n) => n + 1));
 
   if (loading) {
     return (

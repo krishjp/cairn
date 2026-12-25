@@ -8,6 +8,7 @@ import { LoadError } from './LoadError';
 import { matchesPerson, PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from './People';
 import { SCROLL_EDGES, Screen } from './Screen';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing } from '../constants/Layout';
 import { LoadingBar } from './LoadingBar';
@@ -40,6 +41,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
   }, [api, kind]);
 
   useFocusEffect(load);
+  useReloadWhenBack(hasError && people.length === 0, load);
 
   const handleRemove = async (person: any) => {
     const name = person.display_name || person.username || 'This hiker';

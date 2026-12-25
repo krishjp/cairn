@@ -6,6 +6,7 @@ import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { LoadError } from '../../components/LoadError';
 import { confirm, notify } from '../../lib/dialogs';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing } from '../../constants/Layout';
 
@@ -45,6 +46,8 @@ export default function FindFriendsScreen() {
       if (latestQuery.current === query) setIsSearching(false);
     }
   };
+
+  useReloadWhenBack(hasError, () => handleSearch(searchQuery));
 
   const toggleFollow = async (person: any) => {
     const name = person.display_name || person.username || 'this hiker';
