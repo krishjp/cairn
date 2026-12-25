@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, TextInput } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +17,7 @@ import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../../constants/Layout';
+import { LoadingBar } from '../../components/LoadingBar';
 
 type Step = 'loading' | 'bucket' | 'compare' | 'complete' | 'error';
 
@@ -232,7 +233,7 @@ export default function Ranking() {
     return (
       <Screen>
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+          <LoadingBar />
         </View>
       </Screen>
     );

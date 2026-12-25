@@ -14,6 +14,8 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | A4 | Reload, or close and reopen the app | Still signed in |
 | A5 | Sign out, then open a signed-in page | Back at the welcome or sign-in screen |
 | A6 | Saved session is no longer valid | Signed out cleanly, never stuck on a blank or loading screen |
+| A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. After 8 seconds it goes on without the feed |
+| A8 | Tap the intro | It goes on as soon as the feed is there |
 
 ## B. Logging a hike
 

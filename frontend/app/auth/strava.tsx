@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { Platform, StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -9,6 +9,7 @@ import { apiRequest } from '../../lib/api';
 import { goBack } from '../../lib/navigation';
 import { Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { LoadingBar } from '../../components/LoadingBar';
 
 // Browsers often block pop-ups, so on the web the whole page goes to Strava and
 // comes back here. The one-time code proves this tab started the login, so a link
@@ -121,7 +122,7 @@ export default function StravaAuth() {
 
   return (
     <View style={styles.container}>
-      <ActivityIndicator size="large" color={Colors.primary} />
+      <LoadingBar />
       <Text style={styles.text}>Connecting to Strava...</Text>
       <Text style={styles.subtext}>You will be redirected to Strava to authorize Cairn.</Text>
     </View>

@@ -25,6 +25,8 @@ import { Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { AVATAR_SCALE, HEADING_SCALE } from '../../constants/Layout';
+import { LoadingBar } from '../../components/LoadingBar';
+import { takeFirstFeed } from '../../lib/firstFeed';
 
 type ViewMode = 'feed' | 'mylist';
 
@@ -45,13 +47,15 @@ export default function Dashboard() {
   // The hike just hidden, while it can still be brought back
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [activities, setActivities] = useState<any[]>([]);
+  // What the intro loaded, shown while a newer one is on its way
+  const [firstFeed] = useState(() => takeFirstFeed(user?.id));
+  const [activities, setActivities] = useState<any[]>(firstFeed?.activities ?? []);
   const [userRankings, setUserRankings] = useState<any[]>([]);
   const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>([]);
-  const [showScores, setShowScores] = useState(false);
-  const [hikesUntilScores, setHikesUntilScores] = useState(0);
-  // The spinner only shows until a view first loads; later refreshes happen in place
-  const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: false, mylist: false });
+  const [showScores, setShowScores] = useState(firstFeed?.show_scores ?? false);
+  const [hikesUntilScores, setHikesUntilScores] = useState(firstFeed?.hikes_until_scores ?? 0);
+  // The loading bar only shows until a view first loads; later refreshes happen in place
+  const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: !!firstFeed, mylist: false });
   const [hasError, setHasError] = useState(false);
   const [requestCount, setRequestCount] = useState(0);
   // Routes named by hikers, and imported trails, that wait for an admin
@@ -370,7 +374,7 @@ export default function Dashboard() {
 
           {/* Content View */}
           {!loadedViews[viewMode] ? (
-            <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+            <LoadingBar style={{ marginTop: 40 }} />
           ) : hasError ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyText}>{viewMode === 'feed' ? "Couldn't load the trail feed." : "Couldn't load your hikes."}</Text>

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineMap } from '../../components/LineMap';
@@ -17,6 +17,7 @@ import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { formatMiles } from '../../lib/format';
 import type { LinePoint } from '../../lib/trailMap';
+import { LoadingBar } from '../../components/LoadingBar';
 
 interface NewRoute {
   activity_id: string;
@@ -84,7 +85,7 @@ export default function NewRoutesScreen() {
         {hasError ? (
           <LoadError message="Couldn't load the new routes." onRetry={load} />
         ) : !routes ? (
-          <ActivityIndicator size="large" color={Colors.primary} style={styles.loading} />
+          <LoadingBar style={styles.loading} />
         ) : !route && trail ? (
           <>
             {flagged.total > 1 && <Text style={sheetStyles.sub}>{flagged.total} imported trails to check. This one is missing the most.</Text>}

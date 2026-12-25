@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, Linking, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Platform } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -18,6 +18,7 @@ import { byRating, Section, toMileText, trailDistance, TrailSections, TrailSumma
 import { Radius, Spacing } from '../../../constants/Layout';
 import { usePageTitle } from '../../../hooks/usePageTitle';
 import { HEADING_SCALE } from '../../../constants/Layout';
+import { LoadingBar } from '../../../components/LoadingBar';
 
 /** Free photos may only be shown with their credit. */
 interface Photo {
@@ -75,7 +76,7 @@ export default function RouteDetailScreen() {
     return (
       <Screen>
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={Colors.primary} />
+          <LoadingBar />
         </View>
       </Screen>
     );

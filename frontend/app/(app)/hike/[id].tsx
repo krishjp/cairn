@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { ApiError } from '../../../lib/api';
 import { formatDuration, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import type { LinePoint } from '../../../lib/trailMap';
+import { LoadingBar } from '../../../components/LoadingBar';
 
 interface Hike {
   trail: { id: number; name: string };
@@ -88,7 +89,7 @@ function HikePage({ id }: { id: string }) {
       ) : error && !hike ? (
         <LoadError message="Couldn't load this hike." onRetry={() => setAttempt((n) => n + 1)} />
       ) : !hike ? (
-        <ActivityIndicator size="large" color={Colors.primary} style={styles.loading} accessibilityLabel="Loading" />
+        <LoadingBar style={styles.loading} />
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.section }]} showsVerticalScrollIndicator={false}>
           <Text style={styles.hiker}>{hike.is_mine ? 'Your hike' : hike.hiker ?? 'Explorer'}</Text>

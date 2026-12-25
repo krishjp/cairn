@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/Colors';
@@ -10,6 +10,7 @@ import { SCROLL_EDGES, Screen } from './Screen';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing } from '../constants/Layout';
+import { LoadingBar } from './LoadingBar';
 
 const COPY = {
   followers: { definition: 'hikers tracking you', empty: 'No one is following you yet.', action: 'Remove',
@@ -64,7 +65,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets
       >
         {isLoading ? (
-          <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+          <LoadingBar style={{ marginTop: 40 }} />
         ) : hasError && people.length === 0 ? (
           <LoadError message="Couldn't load this list." onRetry={load} />
         ) : visible.length === 0 ? (

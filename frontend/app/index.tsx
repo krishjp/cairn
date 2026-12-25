@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Pressable, ActivityIndicator, Platform } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Pressable, Easing, Platform } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { CairnLogo } from '../components/CairnLogo';
 import { Ionicons } from '@expo/vector-icons';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../components/Screen';
 import { apiRequest } from '../lib/api';
+import { LoadingBar } from '../components/LoadingBar';
+import { loadFirstFeed } from '../lib/firstFeed';
 import { LoadError } from '../components/LoadError';
 import { RecordingBanner } from '../components/RecordingBanner';
 import { Radius, Spacing } from '../constants/Layout';
@@ -14,35 +16,56 @@ import { usePageTitle } from '../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../constants/Layout';
 
-/** How long the intro stays, signed in or not, unless it is tapped. */
+/** How long the intro stays at least, signed in or not, unless it is tapped. */
 const SPLASH_MS = 2500;
+/** With a bad signal it goes on without the next page's content, so that hikers can still record. */
+const MAX_SPLASH_MS = 8000;
 
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
   const [isSplashShown, setIsSplashShown] = useState(false);
-  const { user, isLoading } = useAuth();
+  const [hasSeenIntro, setHasSeenIntro] = useState(false);
+  const [isNextPageReady, setIsNextPageReady] = useState(false);
+  const { user, isLoading, api } = useAuth();
   const insets = useSafeAreaInsets();
   const fadeAnim = useRef(new Animated.Value(1)).current;
+  const progress = useRef(new Animated.Value(0)).current;
   const [trendingRoutes, setTrendingRoutes] = useState<any[]>([]);
   const [isTrendingLoading, setIsTrendingLoading] = useState(true);
   const [hasTrendingError, setHasTrendingError] = useState(false);
 
   usePageTitle('The social trail network');
 
-  const dismissSplash = () => {
-    Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => setShowSplash(false));
-  };
-
   // Counted from when it is on screen, since a phone can take a while to get there
   useEffect(() => {
     if (!isSplashShown) return;
-    const timer = setTimeout(dismissSplash, SPLASH_MS);
-    return () => clearTimeout(timer);
+    // Nearly there when the intro is over, and then waits for the rest
+    Animated.timing(progress, { toValue: 0.9, duration: SPLASH_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    const seen = setTimeout(() => setHasSeenIntro(true), SPLASH_MS);
+    const tooLong = setTimeout(() => setIsNextPageReady(true), MAX_SPLASH_MS);
+    return () => {
+      clearTimeout(seen);
+      clearTimeout(tooLong);
+    };
   }, [isSplashShown]);
 
+  // Loads the page after the intro meanwhile. If that fails, the page says so itself.
   useEffect(() => {
-    fetchTrending();
-  }, []);
+    // Signing in later, on the page above this one, loads its own
+    if (isLoading || (user && !showSplash)) return;
+    const loading = user ? loadFirstFeed(user.id, api).catch(() => {}) : fetchTrending();
+    loading.finally(() => setIsNextPageReady(true));
+    // The session can turn out to have expired meanwhile
+  }, [isLoading, user?.id]);
+
+  const isDone = hasSeenIntro && isNextPageReady && !isLoading;
+  useEffect(() => {
+    if (!isDone) return;
+    Animated.sequence([
+      Animated.timing(progress, { toValue: 1, duration: 200, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+    ]).start(() => setShowSplash(false));
+  }, [isDone]);
 
   const fetchTrending = async () => {
     setIsTrendingLoading(true);
@@ -60,7 +83,7 @@ export default function Home() {
   if (showSplash) {
     return (
       <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]} onLayout={() => setIsSplashShown(true)}>
-        <Pressable style={styles.splashContent} onPress={dismissSplash} accessibilityLabel="Skip intro">
+        <Pressable style={styles.splashContent} onPress={() => setHasSeenIntro(true)} accessibilityLabel="Skip intro">
           <CairnLogo size={120} color={Colors.primary} />
 
           <View style={styles.definitionContainer}>
@@ -73,12 +96,13 @@ export default function Home() {
               a mound of rough stones built as a memorial or landmark, typically on a hilltop or skyline.
             </Text>
           </View>
+          <LoadingBar progress={progress} style={styles.splashBar} />
         </Pressable>
       </Animated.View>
     );
   }
 
-  if (!isLoading && user) {
+  if (user) {
     return <Redirect href="/dashboard" />;
   }
 
@@ -136,7 +160,7 @@ export default function Home() {
 
             <View style={styles.previewList}>
               {isTrendingLoading ? (
-                <ActivityIndicator size="small" color={Colors.primary} />
+                <LoadingBar />
               ) : hasTrendingError ? (
                 <LoadError message="Couldn't load trending trails. Check your connection." onRetry={fetchTrending} />
               ) : trendingRoutes.length > 0 ? (
@@ -195,6 +219,9 @@ const styles = StyleSheet.create({
   definitionContainer: {
     marginTop: 40,
     width: '100%',
+  },
+  splashBar: {
+    marginTop: 48,
   },
   wordRow: {
     flexDirection: 'row',

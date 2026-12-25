@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
@@ -10,6 +10,7 @@ import { notify } from '../../lib/dialogs';
 import { Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LoadingBar } from '../../components/LoadingBar';
 
 export default function RequestsScreen() {
   const { api } = useAuth();
@@ -76,7 +77,7 @@ export default function RequestsScreen() {
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
       >
         {isLoading ? (
-          <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
+          <LoadingBar style={{ marginTop: 40 }} />
         ) : hasError ? (
           <LoadError message="Couldn't load your requests." onRetry={load} />
         ) : (
