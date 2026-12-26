@@ -117,7 +117,7 @@ def hikes_until_scores(user: User, session: Session) -> int:
 
 
 def can_see_scores(user: User, session: Session) -> bool:
-    """Scores stay hidden until someone has ranked enough hikes of their own."""
+    """Their own scores stay hidden until someone has ranked enough hikes. Others' don't."""
     return hikes_until_scores(user, session) == 0
 
 

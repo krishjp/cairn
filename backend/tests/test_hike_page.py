@@ -84,7 +84,7 @@ def test_a_friends_hike_opens_on_a_map(client, session, friend, trail):
     body = open_hike(client, hike).json()
     assert (body["hiker"], body["is_mine"], body["review"]) == ("Friend", False, "Good")
     assert body["trail"] == {"id": trail.id, "name": "Map Trail"}
-    assert body["rating"] is None  # Until I have ranked enough hikes
+    assert body["rating"] is not None  # Theirs, though I haven't ranked enough
     assert body["moving_time"] == 1200
     assert body["start_date"].startswith("2026-05-01")
     assert body["line"][0] == [5.0, 5.0, 0.0]

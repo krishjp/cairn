@@ -181,7 +181,9 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
     elif rating and not written:
         text, reviewed_at = rating.public_comment, rating.last_ranked_at
         score = rating.rating_score
-    show_score = rating and can_see_scores(viewer, session)
+    show_score = rating and (
+        hiker.id != viewer.id or can_see_scores(viewer, session)
+    )
     return {
         "id": activity.id,
         "trail": {"id": trail.id, "name": trail.name},
