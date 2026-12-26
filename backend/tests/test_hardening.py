@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select, text
 
-from app.api.deps import get_current_admin_user, get_current_user, get_optional_user
+from app.api.deps import get_current_user, get_optional_user
 from app.core.config import settings
 from app.core.db import get_session
 from app.core.destructive import confirm_destruction
@@ -257,16 +257,6 @@ def test_review_length(client, session):
 
 
 # --- Public trails and sections ---
-
-
-def test_only_admins_promote_tracks(client, session):
-    me = person(session)
-    hike = add_hike(session, me.id, None)
-    app.dependency_overrides.pop(get_current_admin_user)
-
-    res = client.post(f"{API}/routes/promote-activity/{hike.id}?name=Mine")
-
-    assert res.status_code == 403
 
 
 def test_new_sections_are_rate_limited(client, session, monkeypatch):

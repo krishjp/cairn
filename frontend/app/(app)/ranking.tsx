@@ -541,7 +541,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSecondary
   },
   promptText: { fontSize: 11, fontWeight: '800', color: Colors.primary, textTransform: 'uppercase', letterSpacing: 1 },
-  vsText: { fontSize: 10, fontWeight: '900', color: Colors.textSecondary },
+  vsText: { fontSize: 11, fontWeight: '900', color: Colors.textSecondary },
   skipText: { fontSize: 14, color: Colors.textSecondary, fontWeight: '300', textDecorationLine: 'underline' },
   emptyState: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Spacing.screen },
   emptyTitle: { fontSize: 24, fontWeight: '300', color: Colors.text, marginTop: 24, marginBottom: 12 },

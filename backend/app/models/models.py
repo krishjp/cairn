@@ -17,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from app.core.secret_text import SecretText
 
 # Where an activity came from. Only a manual log may have no track.
 SOURCE_MANUAL = "manual"
@@ -97,8 +98,8 @@ class StravaAccount(SQLModel, table=True):
     strava_id: int = Field(unique=True, index=True, primary_key=True)
     user_id: uuid.UUID = Field(foreign_key="users.id", unique=True)
 
-    access_token: Optional[str] = None
-    refresh_token: Optional[str] = None
+    access_token: Optional[str] = Field(default=None, sa_column=Column(SecretText))
+    refresh_token: Optional[str] = Field(default=None, sa_column=Column(SecretText))
     expires_at: Optional[int] = None
 
     # Relationship
@@ -164,6 +165,9 @@ class CanonicalRoute(SQLModel, table=True):
         default=None, sa_column=Column(BigInteger, unique=True, nullable=True)
     )
     name: str = Field(sa_column=Column(Text, nullable=False))
+    # Set when an admin has renamed a trail: what it would be called otherwise, which
+    # imports know it by. They leave its name alone.
+    map_name: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     geometry: str = Field(
         sa_column=Column(Geometry("LINESTRING", srid=4326), nullable=False)
     )

@@ -1,15 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Camera, CameraRef, GeoJSONSource, Layer, Map, MapRef } from '@maplibre/maplibre-react-native';
-import { mapStyle, nameLayer, NAMES_SOURCE, TRAIL_SOURCE, trailLayers } from '../lib/mapStyle';
+import { mapStyle, nameLayer, offlineStyle, NAMES_SOURCE, TRAIL_SOURCE, trailLayers } from '../lib/mapStyle';
 import { boundsOf, MAP_PADDING, trailFeatures, TrailMapProps, ZOOM_STEP } from '../lib/trailMap';
 import { ZoomButtons } from './ZoomButtons';
 
 /** The map on phones. TrailMap.web.tsx is the one for browsers. */
-export default function TrailMap({ line, places, start, end, routes, smooth, onTap, onView }: TrailMapProps) {
+export default function TrailMap({ line, places, start, end, routes, smooth, tiles, onTap, onView }: TrailMapProps) {
   const map = useRef<MapRef>(null);
   const camera = useRef<CameraRef>(null);
   const [initialViewState] = useState(() => ({ bounds: boundsOf(line, start, end, routes), padding: MAP_PADDING }));
+  const style = useMemo(() => (tiles ? offlineStyle(tiles) : mapStyle), [tiles]);
   const data = useMemo(() => trailFeatures({ line, places, start, end, routes, smooth }), [line, places, start, end, routes, smooth]);
 
   return (
@@ -17,7 +18,7 @@ export default function TrailMap({ line, places, start, end, routes, smooth, onT
       <Map
         ref={map}
         style={styles.fill}
-        mapStyle={mapStyle}
+        mapStyle={style}
         touchRotate={false}
         touchPitch={false}
         // PartMap shows the credit in full

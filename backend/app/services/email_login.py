@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import logging
+import math
 import secrets
 import smtplib
 import ssl
@@ -27,9 +28,17 @@ CODE_MINUTES = 5
 LINK_MINUTES = 15
 MAX_CODE_ATTEMPTS = 5
 
-# Limits per email address. Once out of guesses, an address can still use the link,
-# so nobody can lock someone else out by guessing.
-MAX_EMAILS_PER_HOUR = 5
+# Between two emails to one address from one network
+RESEND_SECONDS = 15
+# Nobody should be able to use up someone else's sign-ins, so the hourly limit on an
+# address is for each network that asks. Past what an address gets in all, a network
+# that hasn't asked yet still gets one, which keeps its owner able to sign in. The
+# ceiling stops an inbox being flooded from very many networks.
+MAX_EMAILS_PER_REQUESTER_HOUR = 5
+MAX_EMAILS_PER_HOUR = 10
+EMAIL_CEILING_PER_HOUR = 30
+# Once out of guesses, an address can still use the link, so nobody can lock someone
+# else out by guessing.
 MAX_WRONG_CODES_PER_DAY = 10
 # Limits per network address, against someone trying many email addresses
 MAX_EMAILS_PER_IP_HOUR = 20
@@ -42,6 +51,11 @@ REQUEST_PURPOSE = "email-request"
 
 class TooManyEmails(Exception):
     pass
+
+
+class TooSoon(Exception):
+    def __init__(self, seconds: int):
+        self.seconds = seconds
 
 
 class TooManyGuesses(Exception):
@@ -128,7 +142,7 @@ def _send(email: str, link: str, code: str) -> None:
 def start(email: str, redirect_uri: str, ip: str, session: Session) -> str:
     """
     Email a link and code. Returns a token that ties the code to whoever asked for it.
-    Raises TooManyEmails, EmailUnavailable, or OSError if sending fails.
+    Raises TooSoon, TooManyEmails, EmailUnavailable, or OSError if sending fails.
     """
     if not settings.SMTP_HOST and not settings.is_development:
         raise EmailUnavailable
@@ -141,18 +155,34 @@ def start(email: str, redirect_uri: str, ip: str, session: Session) -> str:
             EmailLogin.created_at < now - timedelta(hours=KEEP_HOURS)
         )
     )
-    for match, limit in (
-        (EmailLogin.email == email, MAX_EMAILS_PER_HOUR),
-        (EmailLogin.ip_hash == ip_hash, MAX_EMAILS_PER_IP_HOUR),
-    ):
-        recent = session.exec(
+    hour_ago = now - timedelta(hours=1)
+    mine, latest = session.exec(
+        select(func.count(EmailLogin.id), func.max(EmailLogin.created_at)).where(
+            EmailLogin.email == email,
+            EmailLogin.ip_hash == ip_hash,
+            EmailLogin.created_at > hour_ago,
+        )
+    ).one()
+    wait = RESEND_SECONDS - (now - latest).total_seconds() if latest else 0
+    if wait > 0:
+        session.commit()  # Releases the lock
+        raise TooSoon(math.ceil(wait))
+    to_address, from_network = (
+        session.exec(
             select(func.count(EmailLogin.id)).where(
-                match, EmailLogin.created_at > now - timedelta(hours=1)
+                match, EmailLogin.created_at > hour_ago
             )
         ).one()
-        if recent >= limit:
-            session.commit()  # Releases the lock
-            raise TooManyEmails
+        for match in (EmailLogin.email == email, EmailLogin.ip_hash == ip_hash)
+    )
+    if (
+        mine >= MAX_EMAILS_PER_REQUESTER_HOUR
+        or from_network >= MAX_EMAILS_PER_IP_HOUR
+        or to_address >= EMAIL_CEILING_PER_HOUR
+        or (to_address >= MAX_EMAILS_PER_HOUR and mine)
+    ):
+        session.commit()
+        raise TooManyEmails
 
     token = secrets.token_urlsafe(32)
     code = f"{secrets.randbelow(1_000_000):06d}"

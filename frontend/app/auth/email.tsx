@@ -20,13 +20,17 @@ type Step = 'email' | 'code' | 'link' | 'name';
 // asks first, so nobody can be signed in to someone else's account by a link they were sent.
 const REQUEST_KEY = 'cairn.emailRequest';
 const CODE_LENGTH = 6;
+/** The server waits this long between emails to an address. */
+const RESEND_SECONDS = 15;
 
 const INTRO: Record<Step, { word: string; part: string; definition: string }> = {
   email: { word: 'sign in', part: 'verb', definition: "Enter your email and we'll send you a link and a code. No password needed." },
   code: { word: 'check your email', part: 'verb', definition: '' },
   link: { word: 'sign in', part: 'verb', definition: 'Checking your link.' },
-  name: { word: 'welcome', part: 'noun', definition: 'What should other hikers call you?' },
+  name: { word: 'welcome', part: 'noun', definition: 'Your email is verified. What should other hikers call you?' },
 };
+// The same steps either way: the address is checked before there is any account
+const CREATE_INTRO = { word: 'create account', part: 'verb', definition: "Enter your email. We'll send a link and a code to check it's yours before the account is made." };
 
 export default function EmailAuth() {
   const { signIn } = useAuth();
@@ -34,6 +38,14 @@ export default function EmailAuth() {
   const insets = useSafeAreaInsets();
   const { token: linkToken } = useLocalSearchParams<{ token?: string }>();
   const [step, setStep] = useState<Step>(linkToken ? 'link' : 'email');
+  const [isCreating, setIsCreating] = useState(false);
+  // Until another email can be asked for
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const tick = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(tick);
+  }, [wait]);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -85,6 +97,7 @@ export default function EmailAuth() {
       request.current = sent.request;
       await storage.set(REQUEST_KEY, sent.request).catch(() => {});
       setCode('');
+      setWait(RESEND_SECONDS);
       setStep('code');
     });
 
@@ -124,13 +137,19 @@ export default function EmailAuth() {
     router.setParams({ token: undefined });
   };
 
+  const switchTo = (creating: boolean) => {
+    setError(null);
+    setIsCreating(creating);
+  };
+
   const goBack = () => {
     if (step !== 'email') startOver();
+    else if (isCreating) switchTo(false);
     else if (router.canGoBack()) router.back();
     else router.replace('/');
   };
 
-  const intro = INTRO[step];
+  const intro = step === 'email' && isCreating ? CREATE_INTRO : INTRO[step];
   return (
     <Screen edges={SCROLL_EDGES}>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
@@ -164,7 +183,12 @@ export default function EmailAuth() {
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <PrimaryButton label="Email me a link" onPress={sendEmail} isBusy={isBusy} disabled={!email.trim()} />
+            <PrimaryButton label={isCreating ? 'Verify email' : 'Email me a link'} onPress={sendEmail} isBusy={isBusy} disabled={!email.trim()} />
+            {!isCreating && (
+              <TouchableOpacity style={styles.outlined} onPress={() => switchTo(true)} accessibilityRole="button">
+                <Text style={styles.outlinedText}>Create account</Text>
+              </TouchableOpacity>
+            )}
           </>
         )}
         {step === 'code' && (
@@ -181,7 +205,7 @@ export default function EmailAuth() {
               style={styles.code}
             />
             <PrimaryButton
-              label="Sign in"
+              label={isCreating ? 'Verify email' : 'Sign in'}
               onPress={() => verify({ request: request.current, code })}
               isBusy={isBusy}
               disabled={code.length < CODE_LENGTH}
@@ -205,15 +229,18 @@ export default function EmailAuth() {
               autoCapitalize="words"
               maxLength={50}
             />
-            <PrimaryButton label="Start ranking hikes" onPress={signUp} isBusy={isBusy} disabled={!name.trim()} />
+            <PrimaryButton label="Create account" onPress={signUp} isBusy={isBusy} disabled={!name.trim()} />
           </>
         )}
 
         {error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
 
-        {step === 'code' && <QuietButton label="Send a new code" onPress={sendEmail} />}
+        {step === 'code' && (
+          <QuietButton label={wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'} onPress={sendEmail} disabled={wait > 0} />
+        )}
         {(step === 'code' || linkEmail || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
-        {step === 'email' && (
+        {step === 'email' && isCreating && <QuietButton label="Already have an account? Sign in" onPress={() => switchTo(false)} />}
+        {step === 'email' && !isCreating && (
           <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
         )}
       </ScrollView>
@@ -250,9 +277,9 @@ function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; on
   );
 }
 
-function QuietButton({ label, onPress }: { label: string; onPress: () => void }) {
+function QuietButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <TouchableOpacity style={styles.quiet} onPress={onPress} accessibilityRole="button">
+    <TouchableOpacity style={[styles.quiet, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled} accessibilityRole="button">
       <Text style={styles.quietText}>{label}</Text>
     </TouchableOpacity>
   );
@@ -271,6 +298,8 @@ const styles = StyleSheet.create({
   code: { fontSize: 24 },
   button: { height: 56, borderRadius: Radius.control, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
+  outlined: { height: 56, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  outlinedText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },
   quiet: { minHeight: 44, justifyContent: 'center', marginTop: 12 },
   quietText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },

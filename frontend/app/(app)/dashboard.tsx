@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { toSessionUser, useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityCard } from '../../components/ActivityCard';
@@ -30,14 +30,18 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { AVATAR_SCALE, HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
 import { takeFirstFeed } from '../../lib/firstFeed';
+import { readCached, writeCached } from '../../lib/pageCache';
 
 type ViewMode = 'feed' | 'mylist';
 
 /** From this width the profile menu drops from the avatar instead of rising from the bottom. */
 const WIDE_SCREEN = 768;
 
+/** Unranked hikes go first, since they need the user's attention. */
+const unrankedFirst = (routes: any[]) => [...routes.filter((r) => !r.is_ranked), ...routes.filter((r) => r.is_ranked)];
+
 export default function Dashboard() {
-  const { user, api, signOut, signIn } = useAuth();
+  const { user, api, signOut } = useAuth();
   const [showProfile, setShowProfile] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
@@ -46,19 +50,21 @@ export default function Dashboard() {
   const insets = useSafeAreaInsets();
   const isWide = width >= WIDE_SCREEN;
   const searchFocus = useFocusBorder();
-  const mockFocus = useFocusBorder();
   // The hike just hidden, while it can still be brought back
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // What the intro loaded, shown while a newer one is on its way
   const [firstFeed] = useState(() => takeFirstFeed(user?.id));
-  const [activities, setActivities] = useState<any[]>(firstFeed?.activities ?? []);
-  const [userRankings, setUserRankings] = useState<any[]>([]);
-  const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>([]);
-  const [showScores, setShowScores] = useState(firstFeed?.show_scores ?? false);
-  const [hikesUntilScores, setHikesUntilScores] = useState(firstFeed?.hikes_until_scores ?? 0);
+  // Else what was seen last time, until the server answers
+  const [keptFeed] = useState(() => firstFeed ?? readCached<any>('feed', user?.id));
+  const [keptList] = useState(() => readCached<any>('mylist', user?.id));
+  const [activities, setActivities] = useState<any[]>(keptFeed?.activities ?? []);
+  const [userRankings, setUserRankings] = useState<any[]>(keptList ? unrankedFirst(keptList.routes) : []);
+  const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>(keptList?.unmatched_activities ?? []);
+  const [showScores, setShowScores] = useState(keptFeed?.show_scores ?? false);
+  const [hikesUntilScores, setHikesUntilScores] = useState(keptFeed?.hikes_until_scores ?? 0);
   // The loading bar only shows until a view first loads; later refreshes happen in place
-  const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: !!firstFeed, mylist: false });
+  const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: !!keptFeed, mylist: !!keptList });
   const [hasError, setHasError] = useState(false);
   const isOffline = useIsOffline();
   const [requestCount, setRequestCount] = useState(0);
@@ -67,7 +73,6 @@ export default function Dashboard() {
   const [newRouteCount, setNewRouteCount] = useState(0);
   // Closures from parks to answer, and notices to check again
   const [noticeCount, setNoticeCount] = useState(0);
-  const [mockName, setMockName] = useState('');
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
@@ -92,16 +97,14 @@ export default function Dashboard() {
       try {
         if (mode === 'feed') {
           const data = await api('/strava/feed');
+          writeCached('feed', user?.id, data);
           setActivities(data.activities);
           setShowScores(data.show_scores);
           setHikesUntilScores(data.hikes_until_scores);
         } else {
           const data = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
-          // Unranked hikes go first, since they need the user's attention
-          setUserRankings([
-            ...data.routes.filter((r: any) => !r.is_ranked),
-            ...data.routes.filter((r: any) => r.is_ranked),
-          ]);
+          writeCached('mylist', user?.id, data);
+          setUserRankings(unrankedFirst(data.routes));
           setUnmatchedActivities(data.unmatched_activities);
           setShowScores(data.show_scores);
           setHikesUntilScores(data.hikes_until_scores);
@@ -114,7 +117,7 @@ export default function Dashboard() {
         setLoadedViews((prev) => ({ ...prev, [mode]: true }));
       }
     },
-    [api]
+    [api, user?.id]
   );
 
   const loadSocialCounts = useCallback(async () => {
@@ -160,17 +163,6 @@ export default function Dashboard() {
     setIsRefreshing(true);
     await Promise.all([loadView(viewMode), loadSocialCounts()]);
     setIsRefreshing(false);
-  };
-
-  const handleMockLogin = async () => {
-    if (!mockName.trim()) return;
-    try {
-      const data = await api('/auth/mock-login', { method: 'POST', query: { display_name: mockName.trim() } });
-      setShowProfile(false);
-      signIn(toSessionUser(data.user, data.token));
-    } catch (err: any) {
-      notify('Mock login failed', err.message);
-    }
   };
 
   const acceptSuggestion = (activityId: string) =>
@@ -228,7 +220,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/settings' | '/record') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/settings' | '/record') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -596,24 +588,6 @@ export default function Dashboard() {
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
               )}
-              {user?.isAdmin && (
-                <View style={styles.devPortal}>
-                  <Text style={styles.devTitle}>developer portal</Text>
-                  <View style={styles.mockInputRow}>
-                    <TextInput
-                      style={[styles.mockInput, { outlineStyle: 'none' } as any, mockFocus.focusStyle]}
-                      {...mockFocus.focusProps}
-                      placeholder="Mock Hiker Name..."
-                      value={mockName}
-                      onChangeText={setMockName}
-                      placeholderTextColor={Colors.textSecondary}
-                    />
-                    <TouchableOpacity style={styles.mockButton} onPress={handleMockLogin} accessibilityRole="button" accessibilityLabel="Switch hiker">
-                      <Ionicons name="swap-horizontal" size={18} color={Colors.onPrimary} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
               {user?.stravaLinked && <TouchableOpacity
                 style={styles.menuItem}
                 accessibilityRole="link"
@@ -628,6 +602,16 @@ export default function Dashboard() {
                 <Ionicons name="open-outline" size={18} color={Colors.border} />
               </TouchableOpacity>}
 
+              {Platform.OS !== 'web' && (
+                <TouchableOpacity style={styles.menuItem} accessibilityRole="button" onPress={() => openFromProfile('/saved_trails')}>
+                  <Ionicons name="download-outline" size={22} color={Colors.primary} />
+                  <View style={styles.menuItemContent}>
+                    <Text style={styles.menuItemTitle}>saved trails</Text>
+                    <Text style={styles.menuItemSub}>Open without a connection</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+                </TouchableOpacity>
+              )}
               {Platform.OS !== 'web' && (
                 <TouchableOpacity
                   style={styles.menuItem}
@@ -802,46 +786,6 @@ const styles = StyleSheet.create({
   menuItemContent: { flex: 1 },
   menuItemTitle: { fontSize: 16, fontWeight: '300', color: Colors.text },
   menuItemSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
-  devPortal: {
-    padding: Spacing.card,
-    borderRadius: Radius.card,
-    backgroundColor: 'rgba(67, 160, 71, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(67, 160, 71, 0.2)',
-    marginBottom: 16,
-  },
-  devTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 1.5,
-    marginBottom: 10,
-  },
-  mockInputRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  mockInput: {
-    flex: 1,
-    minWidth: 0,
-    height: 44,
-    borderRadius: Radius.control,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
-    color: Colors.text,
-    fontSize: 16,
-  },
-  mockButton: {
-    backgroundColor: Colors.primary,
-    width: 44,
-    height: 44,
-    borderRadius: Radius.control,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   retryButton: { padding: 16 },
   undoBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.gap, marginHorizontal: Spacing.screen, marginBottom: Spacing.gap, paddingLeft: Spacing.card, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card },
   undoText: { color: Colors.text, fontSize: 14 },

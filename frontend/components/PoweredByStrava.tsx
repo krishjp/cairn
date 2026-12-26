@@ -23,7 +23,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   text: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     color: Colors.textSecondary,
     letterSpacing: 2,

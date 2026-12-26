@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OfflineNote } from '../components/OfflineNote';
 import { ResumeRecording } from '../components/ResumeRecording';
+import { ResumeSaves } from '../components/ResumeSaves';
 import { SendQueued } from '../components/SendQueued';
 import { Colors } from '../constants/Colors';
 import { AuthProvider } from '../context/AuthContext';
@@ -20,6 +21,7 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <ResumeRecording />
         <SendQueued />
+        <ResumeSaves />
         <Stack
           screenOptions={{
             headerStyle: {

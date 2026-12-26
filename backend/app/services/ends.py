@@ -27,6 +27,7 @@ from app.services.approaches import (
     ApproachError,
     PathNetwork,
 )
+from app.services.renaming import rename
 from app.services.sections import MIN_SECTION_M, covers_whole, move_sections
 from app.services.trail_line import TrailLine, geodesic_length
 from app.services.trail_rules import same_name
@@ -180,9 +181,10 @@ def _lock_pending(route_id: int, session: Session) -> tuple[TrailEnd, CanonicalR
     return end, route
 
 
-def keep_whole(route_id: int, session: Session) -> None:
+def keep_whole(route_id: int, session: Session, name: Optional[str] = None) -> None:
     """People hike all of it. Later imports don't ask again."""
-    end, _ = _lock_pending(route_id, session)
+    end, route = _lock_pending(route_id, session)
+    rename(route, name, session)
     end.status, end.decided_at = "kept", datetime.utcnow()
     session.commit()
 
@@ -211,7 +213,12 @@ def _fit_sections(
             )
 
 
-def end_at_place(route_id: int, at: tuple[float, float], session: Session) -> float:
+def end_at_place(
+    route_id: int,
+    at: tuple[float, float],
+    session: Session,
+    name: Optional[str] = None,
+) -> float:
     """
     Makes the trail go from the end at `at` to the place it is named after, and returns
     its new length. Its hikes and ratings stay, and later imports end it there too.
@@ -232,6 +239,7 @@ def end_at_place(route_id: int, at: tuple[float, float], session: Session) -> fl
             session.delete(point)
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
+    rename(route, name, session)
     end.status, end.starts, end.decided_at = "ended", [start], datetime.utcnow()
     session.commit()
     # Suggested parts can be past the end. Hikes on them get checked again. After the

@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import type { LinePoint, MapRoute, TrailMapProps } from '../lib/trailMap';
+import type { TrailPoint } from '../lib/sections';
 import { TileCredit } from './MapCredit';
 
 interface Props {
@@ -12,10 +13,16 @@ interface Props {
   routes?: MapRoute[];
   /** Round off the corners, for a recording. */
   smooth?: boolean;
+  /** Named places to mark. */
+  places?: TrailPoint[];
+  /** For a saved trail: the address its map was saved from. */
+  tiles?: string;
 }
 
+const NO_PLACES: TrailPoint[] = [];
+
 /** A whole route on a map, only to look at. */
-export function LineMap({ line, height = 260, routes, smooth }: Props) {
+export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -28,7 +35,6 @@ export function LineMap({ line, height = 260, routes, smooth }: Props) {
       isCurrent = false;
     };
   }, []);
-  const places = useMemo(() => [], []);
 
   if (hasFailed) return <Text style={styles.failed}>The map can't be shown right now.</Text>;
   return (
@@ -39,6 +45,7 @@ export function LineMap({ line, height = 260, routes, smooth }: Props) {
           routes={routes}
           smooth={smooth}
           places={places}
+          tiles={tiles}
           start={0}
           end={line[line.length - 1][2]}
           onTap={() => null}

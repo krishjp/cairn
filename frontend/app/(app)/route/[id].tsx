@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,19 +21,29 @@ import { usePageTitle } from '../../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { HEADING_SCALE } from '../../../constants/Layout';
 import { LoadingBar } from '../../../components/LoadingBar';
+import { SavedTrailView } from '../../../components/SavedTrailView';
+import { SaveOffline } from '../../../components/SaveOffline';
+import { LineMap } from '../../../components/LineMap';
+import { PhotoHeader } from '../../../components/PhotoHeader';
+import { PhotoViewer, type Photo } from '../../../components/PhotoViewer';
+import { ShareTrail } from '../../../components/ShareTrail';
+import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../../components/TrailActions';
+import { readSaved } from '../../../lib/offline/saved';
 
 /** Free photos may only be shown with their credit. */
-interface Photo {
-  url: string;
-  credit: string;
-  license: string;
-  /** The photo's own page, with its full licence */
-  source: string;
-}
-
 const formatRating = (rating?: number | null) => (typeof rating === 'number' ? rating.toFixed(2) : '--');
 
-export default function RouteDetailScreen() {
+export default function RouteScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  // A negative number is a route imported onto this phone, which the server doesn't have
+  if (Number(id) < 0) {
+    const imported = readSaved(Number(id));
+    if (imported) return <SavedTrailView saved={imported} />;
+  }
+  return <RouteDetailScreen />;
+}
+
+function RouteDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -43,7 +53,10 @@ export default function RouteDetailScreen() {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   // Null when the trail has none; 'error' when they couldn't be loaded
   const [sections, setSections] = useState<Section[] | 'error' | null>(null);
+  // The trail's line and named places, for its map
+  const [drawn, setDrawn] = useState<(Pick<TrailSections, 'line' | 'points'> & { id: string }) | null>(null);
   const [logging, setLogging] = useState<TrailSummary | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   usePageTitle(route?.name ?? 'Trail');
   const insets = useSafeAreaInsets();
@@ -58,10 +71,15 @@ export default function RouteDetailScreen() {
         if (!isCurrent) return;
         setRoute(data);
         setError(null);
-        if (!data.section_count) return setSections(null);
+        if (!data.section_count) setSections(null);
         return api<TrailSections>(`/routes/${id}/sections`)
-          .then((result) => isCurrent && setSections([...result.sections].sort(byRating)))
-          .catch(() => isCurrent && setSections('error'));
+          .then((result) => {
+            if (!isCurrent) return;
+            setDrawn({ id, line: result.line, points: result.points });
+            setSections(data.section_count ? [...result.sections].sort(byRating) : null);
+          })
+          // Without sections to miss, the page only goes without its map
+          .catch(() => isCurrent && data.section_count && setSections('error'));
       })
       .catch((e) => {
         if (!isCurrent) return;
@@ -85,6 +103,10 @@ export default function RouteDetailScreen() {
       </Screen>
     );
   }
+
+  // Without a connection, the copy on the phone
+  const saved = error && error !== 'Trail not found.' ? readSaved(Number(id)) : null;
+  if (saved && !route) return <SavedTrailView saved={saved} />;
 
   if (error || !route) {
     return (
@@ -114,12 +136,10 @@ export default function RouteDetailScreen() {
   // Photos saved before credits were have only an address, so they can't be shown
   const images: Photo[] = (route.images ?? []).filter((photo: any) => photo.credit);
   const image = images[currentImageIndex % images.length];
-  const showImage = (offset: number) =>
-    setCurrentImageIndex((prev) => (prev + offset + images.length) % images.length);
   // Older ratings may have been saved with an empty comment
   const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
   // The photo runs behind the status bar, so what sits on it starts below
-  const headerHeight = (image ? 300 : 88) + insets.top;
+  const headerHeight = (image ? 230 : 72) + insets.top;
   const controlTop = insets.top + (Platform.OS === 'web' ? 16 : 8);
 
   return (
@@ -131,11 +151,13 @@ export default function RouteDetailScreen() {
       >
         <View style={{ height: headerHeight, width: '100%' }}>
           {image && (
-            <Image
-              source={{ uri: image.url }}
-              style={styles.headerImage}
-              resizeMode="cover"
-              accessibilityLabel={`Photo of ${route.name}`}
+            <PhotoHeader
+              photos={images}
+              name={route.name}
+              height={headerHeight}
+              index={currentImageIndex % images.length}
+              onChange={setCurrentImageIndex}
+              onOpen={() => setViewing(currentImageIndex % images.length)}
             />
           )}
           {image && (
@@ -149,65 +171,27 @@ export default function RouteDetailScreen() {
           <TouchableOpacity style={[styles.backCircle, { top: controlTop }]} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="chevron-back" size={24} color={Colors.text} />
           </TouchableOpacity>
-
-          {images.length > 1 && (
-            <View style={[styles.sliderControls, { top: controlTop }]}>
-              <TouchableOpacity onPress={() => showImage(-1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Previous photo">
-                <Ionicons name="chevron-back" size={18} color={Colors.text} />
-              </TouchableOpacity>
-              <Text style={styles.sliderText}>{currentImageIndex + 1} / {images.length}</Text>
-              <TouchableOpacity onPress={() => showImage(1)} style={styles.sliderBtn} accessibilityRole="button" accessibilityLabel="Next photo">
-                <Ionicons name="chevron-forward" size={18} color={Colors.text} />
-              </TouchableOpacity>
-            </View>
-          )}
         </View>
 
-        {/* Overlaps the photo by a fixed amount and grows downward for long names */}
-        <View style={[styles.titleBox, !image && styles.titleBoxPlain]}>
-          <Text
-            style={[styles.routeName, route.name.length > 24 && styles.routeNameLong]}
-            accessibilityRole="header"
-            maxFontSizeMultiplier={HEADING_SCALE}
-          >
-            {route.name}
-          </Text>
-          <Text style={styles.titleSub}>
-            noun • {route.parent ? 'section' : 'trail'}
-            {pageFacts(route).map((fact) => ` • ${fact}`)}
-          </Text>
-          {route.area && <Text style={styles.area}>{route.area}</Text>}
-          {route.parent && (
-            <TouchableOpacity
-              style={styles.parentLink}
-              onPress={() => router.push(`/route/${route.parent.id}`)}
-              accessibilityRole="link"
-            >
-              <Text style={styles.parentText}>
-                part of <Text style={styles.parentName}>{route.parent.name}</Text>
-                {typeof route.start_m === 'number' && typeof route.end_m === 'number'
-                  ? `, ${formatMile(route.start_m)} to ${toMileText(route.end_m)}`
-                  : ''}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {image && (
-          <TouchableOpacity style={styles.photoCredit} onPress={() => Linking.openURL(image.source)} accessibilityRole="link">
-            <Text style={styles.photoCreditText}>
-              Photo: {image.credit}, {image.license}, via Wikimedia Commons
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.screen }]}>
+        <View style={[styles.content, image && styles.panel, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]}>
+          <View style={styles.title}>
+            <Text style={styles.sectionTitle}>{route.parent ? 'section' : 'trail'}</Text>
+            <Text style={styles.routeName} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{route.name}</Text>
+            <Text style={styles.titleSub}>{pageFacts(route).join(' • ')}</Text>
+            {route.area && <Text style={styles.area}>{route.area}</Text>}
+            {route.parent && (
+              <TouchableOpacity style={styles.parentLink} onPress={() => router.push(`/route/${route.parent.id}`)} accessibilityRole="link">
+                <Text style={styles.parentText}>
+                  part of <Text style={styles.parentName}>{route.parent.name}</Text>
+                  {typeof route.start_m === 'number' && typeof route.end_m === 'number'
+                    ? `, ${formatMile(route.start_m)} to ${toMileText(route.end_m)}`
+                    : ''}
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+              </TouchableOpacity>
+            )}
+          </View>
           <TrailNotices notices={route.notices ?? []} />
-          <TouchableOpacity style={styles.logButton} onPress={() => setLogging(route)} accessibilityRole="button">
-            <Ionicons name="checkmark" size={20} color={Colors.onPrimary} />
-            <Text style={styles.logButtonText}>{route.times_hiked > 0 ? 'I hiked this again' : 'I hiked this'}</Text>
-          </TouchableOpacity>
           {route.times_hiked > 0 && (
             <Text style={styles.timesHiked}>
               You've hiked this {route.times_hiked === 1 ? 'once' : `${route.times_hiked} times`}
@@ -238,10 +222,18 @@ export default function RouteDetailScreen() {
                 style={styles.changeRating}
                 onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
                 accessibilityRole="button"
+                accessibilityLabel="Rerank or edit my review"
               >
-                <Text style={styles.changeRatingText}>Rerank or edit my review</Text>
+                <Text style={styles.changeRatingText}>Rerank or edit</Text>
               </TouchableOpacity>
-              <DeleteRankingButton trail={route} onDeleted={() => setAttempt((n) => n + 1)} />
+              <DeleteRankingButton trail={route} label="Delete ranking" onDeleted={() => setAttempt((n) => n + 1)} />
+            </View>
+          )}
+
+          {drawn?.id === id && drawn.line.length > 1 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Map</Text>
+              <LineMap key={id} line={drawn.line} places={drawn.points} height={300} />
             </View>
           )}
 
@@ -349,9 +341,28 @@ export default function RouteDetailScreen() {
             )}
           </View>
           <MapCredit />
+          {image && (
+            <TouchableOpacity style={styles.photoCredit} onPress={() => setViewing(currentImageIndex % images.length)} accessibilityRole="button">
+              <Text style={styles.photoCreditText}>Photo credits are in the full photo view.</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
+      <TrailActions>
+        <SaveOffline key={route.id} trail={route} />
+        <ShareTrail id={route.id} name={route.name} />
+        <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
+      </TrailActions>
       {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}
+      <PhotoViewer
+        photos={images}
+        index={viewing}
+        onChange={(index) => {
+          setViewing(index);
+          setCurrentImageIndex(index);
+        }}
+        onClose={() => setViewing(null)}
+      />
       <LogHikeSheet trail={logging} onClose={() => setLogging(null)} />
     </Screen>
   );
@@ -381,45 +392,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  sliderControls: {
-    position: 'absolute',
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: Radius.control,
-  },
-  sliderBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sliderText: {
-    color: Colors.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  titleBox: {
-    marginTop: -64,
-    marginHorizontal: Spacing.screen,
-    backgroundColor: Colors.cardBackground,
-    padding: Spacing.card,
-    borderRadius: Radius.card,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  titleBoxPlain: {
-    marginTop: 0,
-  },
+  panel: { marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: Colors.background, paddingTop: Spacing.gap + 10 },
+  title: { marginBottom: Spacing.section },
   routeName: {
     color: Colors.text,
-    fontSize: 40, // Large dictionary word
-    fontWeight: '300',
-    letterSpacing: -1,
-  },
-  routeNameLong: {
     fontSize: 28,
+    fontWeight: '300',
     letterSpacing: -0.5,
   },
   titleSub: {
@@ -493,24 +471,9 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: Spacing.screen,
-    paddingTop: Spacing.section,
+    paddingTop: Spacing.gap,
   },
-  logButton: {
-    flexDirection: 'row',
-    minHeight: 48,
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.control,
-    marginBottom: Spacing.section,
-  },
-  logButtonText: {
-    color: Colors.onPrimary,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  timesHiked: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: 12 - Spacing.section, marginBottom: Spacing.section },
+  timesHiked: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginBottom: Spacing.section },
   hiddenScores: {
     color: Colors.textSecondary,
     fontSize: 13,
@@ -550,17 +513,13 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: Colors.background,
   },
-  photoCredit: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.screen,
-  },
+  photoCredit: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
   photoCreditText: {
     color: Colors.textSecondary,
     fontSize: 11,
   },
   changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
-  myRanking: { marginBottom: Spacing.gap },
+  myRanking: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16, marginTop: -12, marginBottom: Spacing.gap },
   changeRatingText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
   ratingGrid: {
     flexDirection: 'row',
@@ -580,7 +539,7 @@ const styles = StyleSheet.create({
     fontWeight: '300',
   },
   ratingLabel: {
-    fontSize: 10,
+    fontSize: 11,
     color: Colors.textSecondary,
     marginTop: 4,
     textTransform: 'uppercase',
@@ -622,7 +581,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
   },
   toggleText: {
-    fontSize: 10,
+    fontSize: 11,
     color: Colors.textSecondary,
     fontWeight: '600',
     textTransform: 'uppercase',

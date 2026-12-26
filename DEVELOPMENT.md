@@ -241,17 +241,7 @@ Reset all comparison history and personal scores for testing:
 ```bash
 docker compose exec backend python -m app.wipe_rankings
 ```
-`app.wipe_db` drops every table. These, and `manage_mock_data`, run only with `ENVIRONMENT=development` and ask for the database name first. Without a terminal, pass `--yes-really <name>`.
-
-### Mock Data Management
-Populate your feed with test activities from Yosemite (Mist Trail, etc.):
-```bash
-# Attach mock hikes to a specific username
-docker compose exec backend python -m app.manage_mock_data --attach-user <USERNAME>
-
-# Or via User ID
-docker compose exec backend python -m app.manage_mock_data --attach <YOUR_USER_ID>
-```
+`app.wipe_db` drops every table. Both run only with `ENVIRONMENT=development` and ask for the database name first. Without a terminal, pass `--yes-really <name>`.
 
 ### Signing In
 People sign in with a link or a six-digit code sent by email. Without `SMTP_HOST` in `.env`, the email is written to the backend log instead:

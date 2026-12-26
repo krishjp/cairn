@@ -303,25 +303,28 @@ async def _read_gpx_upload(
     return GpxUpload(data, recording_id)
 
 
+GPX_UPLOAD_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {
+                        "file": {"type": "string", "format": "binary"},
+                        "recording_id": {"type": "string", "format": "uuid"},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
 @router.post(
     "/gpx",
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "multipart/form-data": {
-                    "schema": {
-                        "type": "object",
-                        "required": ["file"],
-                        "properties": {
-                            "file": {"type": "string", "format": "binary"},
-                            "recording_id": {"type": "string", "format": "uuid"},
-                        },
-                    }
-                }
-            },
-        }
-    },
+    openapi_extra=GPX_UPLOAD_BODY,
 )
 def upload_gpx(
     upload: GpxUpload = Depends(_read_gpx_upload),

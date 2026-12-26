@@ -1,9 +1,13 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { Colors } from '../constants/Colors';
+import { HILLS_MAX_ZOOM } from './offline/area';
 
 /** OpenFreeMap: free, no key. Needs the credit in MapCredit.tsx. */
 export const TILES_SOURCE = 'tiles';
 export const TILES_URL = 'https://tiles.openfreemap.org/planet';
+/** Heights for the shading of hills. AWS Open Data: free, no key. Credit in MapCredit.tsx. */
+const TERRAIN_SOURCE = 'terrain';
+const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const TRAIL_SOURCE = 'trail';
 /** The same data again. Phones hold back a whole source until its lettering has downloaded. */
 export const NAMES_SOURCE = 'trail-names';
@@ -15,18 +19,37 @@ const HALO = { 'text-halo-color': Colors.background, 'text-halo-width': 1.5 };
 
 const tiles = { source: TILES_SOURCE } as const;
 
+/** What covers the ground, in shades dim enough for the trail to stand out. */
+const ground = (kind: string, color: string): LayerSpecification => (
+  { id: kind, type: 'fill', ...tiles, 'source-layer': 'landcover', filter: ['==', ['get', 'class'], kind], paint: { 'fill-color': color } }
+);
+
 /**
  * Part of the app rather than downloaded, so the trail can be drawn without a connection.
  * Only the tiles and the lettering come from the network.
  */
 export const mapStyle: StyleSpecification = {
   version: 8,
-  sources: { [TILES_SOURCE]: { type: 'vector', url: TILES_URL } },
+  sources: {
+    [TILES_SOURCE]: { type: 'vector', url: TILES_URL },
+    // Closer in than 13 the same tiles are stretched: hills don't need more, and it saves downloads
+    [TERRAIN_SOURCE]: { type: 'raster-dem', tiles: [TERRAIN_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 13 },
+  },
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   layers: [
     { id: 'background', type: 'background', paint: { 'background-color': Colors.surface } },
-    { id: 'wood', type: 'fill', ...tiles, 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wood'], paint: { 'fill-color': '#1C261C' } },
-    { id: 'ice', type: 'fill', ...tiles, 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'ice'], paint: { 'fill-color': '#2A3336' } },
+    ground('grass', '#1A2318'),
+    ground('wood', '#1C2A1C'),
+    ground('wetland', '#172620'),
+    ground('rock', '#26261F'),
+    ground('sand', '#2B271B'),
+    ground('ice', '#323D42'),
+    {
+      id: 'hills',
+      type: 'hillshade',
+      source: TERRAIN_SOURCE,
+      paint: { 'hillshade-exaggeration': 0.6, 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#4A574A', 'hillshade-accent-color': '#000000' },
+    },
     { id: 'water', type: 'fill', ...tiles, 'source-layer': 'water', paint: { 'fill-color': WATER } },
     { id: 'waterway', type: 'line', ...tiles, 'source-layer': 'waterway', minzoom: 9, paint: { 'line-color': WATER, 'line-width': 1.5 } },
     {
@@ -62,7 +85,13 @@ export const mapStyle: StyleSpecification = {
       ...tiles,
       'source-layer': 'mountain_peak',
       minzoom: 10,
-      layout: { 'text-field': NAME, 'text-font': FONT, 'text-size': 11, 'text-max-width': 7 },
+      // Its height below the name, where that is known
+      layout: {
+        'text-field': ['case', ['has', 'ele_ft'], ['concat', NAME, '\n', ['to-string', ['get', 'ele_ft']], ' ft'], NAME],
+        'text-font': FONT,
+        'text-size': 11,
+        'text-max-width': 7,
+      },
       paint: { 'text-color': '#8D9A8D', ...HALO },
     },
     {
@@ -76,6 +105,21 @@ export const mapStyle: StyleSpecification = {
     },
   ],
 };
+
+/**
+ * The same map, held to one day's tiles. A saved trail's map is only found under the
+ * address it was saved from, and that changes every week.
+ */
+export function offlineStyle(tiles: string): StyleSpecification {
+  return {
+    ...mapStyle,
+    sources: {
+      [TILES_SOURCE]: { type: 'vector', tiles: [tiles], maxzoom: 14 },
+      // Coarser than online, to keep the download small
+      [TERRAIN_SOURCE]: { type: 'raster-dem', tiles: [TERRAIN_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: HILLS_MAX_ZOOM },
+    },
+  };
+}
 
 const hasRole = (role: string): ExpressionSpecification => ['==', ['get', 'role'], role];
 const round = { 'line-cap': 'round', 'line-join': 'round' } as const;

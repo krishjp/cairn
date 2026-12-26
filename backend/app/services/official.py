@@ -428,7 +428,7 @@ def added_before(
         .where(OfficialTrail.status == "used", CanonicalRoute.osm_id.is_(None))
     ).all()
     for row, route in rows:
-        names = {same_name(row.name), same_name(route.name)}
+        names = {same_name(n) for n in (row.name, route.name, route.map_name) if n}
         if same_name(name) in names and _is_near(LineString(row.line), line):
             return route
     return None

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useOneAtATime } from '../hooks/useOneAtATime';
 import type { LinePoint } from '../lib/trailMap';
 import { LineChoice } from './LineChoice';
+import { ReviewField } from './ReviewField';
 import { reviewCard } from './reviewCard';
 import { SheetButton, sheetStyles } from './Sheet';
 
@@ -33,14 +34,16 @@ export function EndReview({ trail, onDone }: { trail: LongTrail; onDone: () => P
   const [chosen, setChosen] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const start: Start | undefined = trail.starts[chosen];
+  const [name, setName] = useState(trail.name);
 
   const save = () =>
     run(async () => {
       setError(null);
       try {
         const path = `/admin/ends/${trail.route_id}`;
-        if (start) await api(`${path}/end`, { method: 'POST', body: { at: start.at } });
-        else await api(`${path}/keep`, { method: 'POST' });
+        const renamed = name.trim() === trail.name ? null : name.trim();
+        if (start) await api(`${path}/end`, { method: 'POST', body: { at: start.at, name: renamed } });
+        else await api(`${path}/keep`, { method: 'POST', body: { name: renamed } });
       } catch (e: any) {
         setError(e.message);
         return;
@@ -64,8 +67,9 @@ export function EndReview({ trail, onDone }: { trail: LongTrail; onDone: () => P
         On OpenStreetMap it goes on past {trail.place}, so it may be longer than the hike people mean. Lengths are one way.
       </Text>
       <LineChoice label="Where does the hike end?" options={options} chosen={chosen} onChoose={setChosen} disabled={isBusy} />
+      <ReviewField label="Trail name" value={name} onChange={setName} maxLength={100} />
       {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
-      <SheetButton label={start ? 'End the trail here' : 'Keep all of it'} onPress={save} disabled={isBusy} />
+      <SheetButton label={start ? 'End the trail here' : 'Keep all of it'} onPress={save} disabled={isBusy || name.trim().length < 3} />
     </View>
   );
 }

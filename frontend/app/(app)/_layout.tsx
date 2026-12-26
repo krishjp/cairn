@@ -31,6 +31,7 @@ export default function AppLayout() {
       <Stack.Screen name="find_friends" />
       <Stack.Screen name="new_routes" />
       <Stack.Screen name="trail_notices" />
+      <Stack.Screen name="saved_trails" />
       <Stack.Screen name="hike/[id]" />
     </Stack>
   );

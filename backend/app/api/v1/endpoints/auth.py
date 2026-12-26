@@ -7,9 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select, update
+from sqlmodel import Session, update
 from app.core.client_ip import client_ip
-from app.core.config import settings
 from app.core.db import get_session
 from app.models.models import AuthIdentity, User
 from app.core.redirects import require_allowed_redirect
@@ -18,7 +17,7 @@ from app.core.security import (
     create_purpose_token,
     read_purpose_token,
 )
-from app.api.deps import get_current_admin_user, get_current_user
+from app.api.deps import get_current_user
 from app.services import email_login
 from app.services.accounts import (
     EMAIL_PROVIDER,
@@ -90,10 +89,16 @@ def start_email_login(
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     try:
         token = email_login.start(email, body.redirect_uri, client_ip(request), session)
+    except email_login.TooSoon as e:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Please wait {e.seconds} seconds before asking for another email.",
+            headers={"Retry-After": str(e.seconds)},
+        )
     except email_login.TooManyEmails:
         raise HTTPException(
             status_code=429,
-            detail="Too many sign-in emails. Please try again in an hour.",
+            detail="Too many sign-in emails. Use the link in one already sent, or try again in an hour.",
         )
     except email_login.EmailUnavailable:
         logger.error("SMTP_HOST is not set, so nobody can sign in by email")
@@ -189,41 +194,6 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
         session.rollback()
         raise HTTPException(status_code=409, detail="Please try that again.")
     return _signed_in(user, session)
-
-
-@router.post("/mock-login")
-def mock_login(
-    display_name: str,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_admin_user),
-):
-    """
-    Mock login for development/testing.
-    Creates a user if it doesn't exist and returns a JWT token.
-    'display_name' is used as the username.
-    """
-    if not settings.is_development:  # An admin would be able to read anyone's hikes
-        raise HTTPException(status_code=404, detail="Not Found")
-    uname = display_name.lower().replace(" ", "")
-    if uname.startswith("@"):
-        uname = uname[1:]
-
-    # Try to find user by username
-    stmt = select(User).where(User.username == uname)
-    user = session.exec(stmt).first()
-
-    if not user:
-        user = User(display_name=display_name, username=uname)
-        session.add(user)
-        session.commit()
-        session.refresh(user)
-
-    access_token = create_access_token(subject=str(user.id), version=user.token_version)
-    return {
-        "status": "success",
-        "token": access_token,
-        "user": own_profile(user, session),
-    }
 
 
 @router.post("/sign-out-everywhere", status_code=204)

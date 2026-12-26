@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiOptions } from '../lib/api';
+import { clearCached } from '../lib/pageCache';
 import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
 
@@ -47,7 +48,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const token = user?.token ?? null;
-  const [session] = useState(() => createSession<User>({ storage, show: setUser, toUser: toSessionUser }));
+  const [session] = useState(() =>
+    createSession<User>({
+      storage,
+      show: (next) => {
+        // Signed out: what was kept of their pages goes too
+        if (!next) clearCached();
+        setUser(next);
+      },
+      toUser: toSessionUser,
+    })
+  );
   const { signIn } = session;
   // These are for the session on screen now, and do nothing once it has been replaced
   const signOut = useCallback(() => session.signOutOf(token), [session, token]);

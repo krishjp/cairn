@@ -45,8 +45,11 @@ class RequestGuard:
 
     def __init__(self, app):
         self.app = app
-        # This one has its own, larger limit
-        self.unlimited = {f"{settings.API_V1_STR}/activities/gpx"}
+        # These two have their own, larger limit
+        self.unlimited = {
+            f"{settings.API_V1_STR}/{path}"
+            for path in ("activities/gpx", "routes/plan")
+        }
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

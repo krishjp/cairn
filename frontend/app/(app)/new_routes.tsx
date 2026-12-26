@@ -101,7 +101,7 @@ export default function NewRoutesScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="new routes" definition={route || !(trail || longer || other) ? 'named by hikers' : 'imported trails'} />
+      <PeopleHeader word="new routes" compact />
       <ScrollView
         ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
@@ -111,7 +111,6 @@ export default function NewRoutesScreen() {
         {(inAll > 1 || search !== '') && (
           <SearchField placeholder="search waiting trails..." value={query} onChangeText={(text) => { setQuery(text); setPicked(null); }} />
         )}
-        {!search && !hasError && routes && inAll > 1 && <Text style={sheetStyles.sub}>{inAll} waiting: {breakdown.join(', ')}.</Text>}
         {picked ? (
           <>
             <SheetButton label="Back to the results" quiet onPress={() => setPicked(null)} />
@@ -124,27 +123,18 @@ export default function NewRoutesScreen() {
         ) : !routes ? (
           <LoadingBar style={styles.loading} />
         ) : !route && trail ? (
-          <>
-            {flagged.total > 1 && <Text style={sheetStyles.sub}>Trail starts come first. This one is missing the most.</Text>}
-            <StartReview key={trail.route_id} trail={trail} onDone={load} />
-          </>
+          <StartReview key={trail.route_id} trail={trail} onDone={load} />
         ) : !route && longer ? (
-          <>
-            <Text style={sheetStyles.sub}>This trail goes on past the place it is named after.</Text>
-            <EndReview key={longer.route_id} trail={longer} onDone={load} />
-          </>
+          <EndReview key={longer.route_id} trail={longer} onDone={load} />
         ) : !route && other ? (
-          <>
-            <Text style={sheetStyles.sub}>Compare this trail with the official map.</Text>
-            <OfficialReview key={other.id} trail={other} onDone={load} />
-          </>
+          <OfficialReview key={other.id} trail={other} onDone={load} />
         ) : !route ? (
           <Text style={peopleStyles.emptyText}>No routes are waiting.</Text>
         ) : (
-          <>
-            {total > 1 && <Text style={sheetStyles.sub}>New names come first. This one has waited longest.</Text>}
-            <Review key={route.activity_id} route={route} onDone={load} />
-          </>
+          <Review key={route.activity_id} route={route} onDone={load} />
+        )}
+        {!search && !hasError && routes && inAll > 1 && (
+          <Text style={[sheetStyles.sub, styles.waiting]}>{inAll} waiting: {breakdown.join(', ')}.</Text>
         )}
       </ScrollView>
     </Screen>
@@ -215,6 +205,7 @@ function Review({ route, onDone }: { route: NewRoute; onDone: () => Promise<void
 }
 
 const styles = StyleSheet.create({
+  waiting: { textAlign: 'center', marginTop: Spacing.section },
   loading: { marginTop: 40 },
   card: { padding: Spacing.card, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, backgroundColor: Colors.surface },
   facts: { fontSize: 16, color: Colors.text, marginBottom: 16 },

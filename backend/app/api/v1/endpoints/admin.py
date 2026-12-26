@@ -1,8 +1,8 @@
 import uuid
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session
 
 from app.api.v1.endpoints.activities import RouteName
@@ -23,39 +23,12 @@ from app.services.notices import (
     open_notices,
 )
 from app.services.official import skip_official, use_official, waiting_official
-from app.services.osm import seed_canonical_routes
-from app.services.trail_lock import TrailsBusy, changing_trails
+from app.services.renaming import rename
 from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
-from app.models.models import User
-from app.enrich_routes import enrich
+from app.models.models import CanonicalRoute, User
 
 router = APIRouter()
-
-
-def seed_and_enrich(bbox: str):
-    """Sequence seeding followed by automated enrichment."""
-    seed_canonical_routes(bbox)
-    enrich()
-
-
-@router.post("/seed-osm")
-def seed_osm(
-    background_tasks: BackgroundTasks,
-    bbox: str = "37.70,-122.55,37.85,-122.35",
-    current_admin: User = Depends(get_current_admin_user),
-):
-    """
-    Trigger OSM seeding and Wikipedia enrichment as background tasks.
-    bbox format: "lat_min,lon_min,lat_max,lon_max"
-    """
-    try:  # The task can't say so any more
-        with changing_trails():
-            pass
-    except TrailsBusy as e:
-        raise HTTPException(409, str(e))
-    background_tasks.add_task(seed_and_enrich, bbox)
-    return {"message": "OSM seeding and enrichment started in the background."}
 
 
 class Declined(BaseModel):
@@ -109,10 +82,27 @@ class StartingPlace(BaseModel):
     at: tuple[float, float]
 
 
+TrailName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=3, max_length=100)
+]
+
+
+class Renamed(BaseModel):
+    """A name for the trail, if the admin changed it."""
+
+    name: Optional[TrailName] = None
+
+
+class Ending(StartingPlace, Renamed):
+    pass
+
+
 class Starts(StartingPlace):
     """The first keeps the trail's hikes and ratings; `also` become trails of their own."""
 
     also: list[tuple[float, float]] = Field(default=[], max_length=5)
+    # For `at` and then each of `also`, where the admin changed the name
+    names: list[Optional[TrailName]] = Field(default=[], max_length=6)
 
 
 @router.get("/approaches")
@@ -135,7 +125,8 @@ def choose_start(
 ):
     """Make the trail start here, adding the way to where it started before."""
     try:
-        return {"length_m": start_at(route_id, place.at, session, place.also)}
+        length = start_at(route_id, place.at, session, place.also, place.names)
+        return {"length_m": length}
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
@@ -143,12 +134,13 @@ def choose_start(
 @router.post("/approaches/{route_id}/keep")
 def keep_trail(
     route_id: int,
+    new: Optional[Renamed] = None,
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Leave the trail as it is, and don't ask again."""
     try:
-        keep_as_is(route_id, session)
+        keep_as_is(route_id, session, new and new.name)
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}
@@ -168,13 +160,13 @@ def get_ends(
 @router.post("/ends/{route_id}/end")
 def choose_end(
     route_id: int,
-    start: StartingPlace,
+    start: Ending,
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """End the trail at the place it is named after, starting from this end of it."""
     try:
-        return {"length_m": end_at_place(route_id, start.at, session)}
+        return {"length_m": end_at_place(route_id, start.at, session, start.name)}
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
@@ -182,12 +174,13 @@ def choose_end(
 @router.post("/ends/{route_id}/keep")
 def keep_end(
     route_id: int,
+    new: Optional[Renamed] = None,
     session: Session = Depends(get_session),
     current_admin: User = Depends(get_current_admin_user),
 ):
     """Leave the trail as it is, and don't ask again."""
     try:
-        keep_whole(route_id, session)
+        keep_whole(route_id, session, new and new.name)
     except ApproachError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}
@@ -281,3 +274,19 @@ def take_down_notice(
     except NoticeError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     return {"status": "success"}
+
+
+@router.put("/trails/{route_id}/name")
+def rename_trail(
+    route_id: int,
+    new: Renamed,
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """Call a trail something else. Its old name still finds it."""
+    route = session.get(CanonicalRoute, route_id, with_for_update=True)
+    if not route or route.parent_id is not None:
+        raise HTTPException(status_code=404, detail="Trail not found")
+    rename(route, new.name, session)
+    session.commit()
+    return {"name": route.name}

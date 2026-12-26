@@ -9,7 +9,18 @@ import { AVATAR_SCALE, HEADING_SCALE } from '../constants/Layout';
 
 /** Shared building blocks for the followers, following, requests and find-hikers screens. */
 
-export function PeopleHeader({ word, definition }: { word: string; definition: string }) {
+/** `compact` is one row, for screens that need the room. */
+export function PeopleHeader({ word, definition, compact }: { word: string; definition?: string; compact?: boolean }) {
+  if (compact) {
+    return (
+      <View style={styles.headerRow}>
+        <TouchableOpacity onPress={goBack} style={styles.backButtonInRow} accessibilityRole="button" accessibilityLabel="Go back">
+          <Ionicons name="arrow-back" size={24} color={Colors.text} />
+        </TouchableOpacity>
+        <Text style={styles.headerWordInRow} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{word}</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.header}>
       <TouchableOpacity onPress={goBack} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Go back">
@@ -121,6 +132,9 @@ export const peopleStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   header: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 20 },
   backButton: { width: 44, height: 44, justifyContent: 'center', marginBottom: 8 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingTop: 4, paddingBottom: 8 },
+  backButtonInRow: { width: 44, height: 44, justifyContent: 'center' },
+  headerWordInRow: { flex: 1, fontSize: 24, color: Colors.text, letterSpacing: -0.5, fontWeight: '300' },
   headerWord: { fontSize: 48, color: Colors.text, letterSpacing: -1, fontWeight: '300' },
   headerPart: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   headerDefinition: { fontWeight: '600', color: Colors.textSecondary, fontStyle: 'normal' },
