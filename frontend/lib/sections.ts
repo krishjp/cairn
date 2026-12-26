@@ -143,16 +143,8 @@ export function trailDistance(trail: Length): string | null {
   return how === 'one way' ? `${miles(length_m)} one way` : `${miles(2 * length_m - (trail.loop_m ?? 0))} round trip`;
 }
 
-/** "2,100 ft". Heights from a map can be off by a tenth, so this doesn't look more exact than that. */
-function roughFeet(meters: number): string {
-  const feet = meters * FEET_PER_METER;
-  const step = feet < 1000 ? 50 : feet < 10_000 ? 100 : 1000;
-  const rounded = Math.round(feet / step) * step;
-  return rounded === 0 ? 'under 50 ft' : `${rounded.toLocaleString('en-US')} ft`;
-}
-
 /**
- * "2,100 ft elevation gain", for the same hike as `trailDistance`: all the climbing there and back, or
+ * "2,110 ft elevation gain", for the same hike as `trailDistance`: all the climbing there and back, or
  * one way in the direction of the line. Then "4,300 ft elevation gain, 900 ft the other
  * way" if that differs a lot.
  */
@@ -160,10 +152,10 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
   if (!trail.elevation || !trail.length_m) return null;
   const { up_m, down_m, round_trip_up_m } = trail.elevation;
   const how = howHiked(trail);
-  if (how === 'round trip') return `${roughFeet(round_trip_up_m ?? up_m + down_m)} elevation gain`; // What goes down has to be climbed on the way back
+  if (how === 'round trip') return `${elevationFeet(round_trip_up_m ?? up_m + down_m)} elevation gain`; // What goes down has to be climbed on the way back
   const difference = Math.abs(up_m - down_m);
   const differs = how === 'one way' && difference > OTHER_WAY_M && difference > OTHER_WAY_SHARE * Math.max(up_m, down_m);
-  return `${roughFeet(up_m)} elevation gain${differs ? `, ${roughFeet(down_m)} the other way` : ''}`;
+  return `${elevationFeet(up_m)} elevation gain${differs ? `, ${elevationFeet(down_m)} the other way` : ''}`;
 }
 
 /**
@@ -177,8 +169,6 @@ export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): stri
   const roundTrip = facts.join(', ');
   return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
 }
-
-const FEET = (meters: number) => `${(Math.round((meters * FEET_PER_METER) / 10) * 10).toLocaleString('en-US')} ft`;
 
 // The server's smallest change that counts as climbing: see services/elevation.py
 const MIN_CHANGE_M = 2;
@@ -224,8 +214,8 @@ export function elevationWalk(trail: Length & { length_m: number }, elevation: E
     heights,
     at: thereAndBack(profileAt),
     meters,
-    gain: roughFeet(isRoundTrip ? total : up_m),
-    loss: roughFeet(isRoundTrip ? total : down_m),
+    gain: elevationFeet(isRoundTrip ? total : up_m),
+    loss: elevationFeet(isRoundTrip ? total : down_m),
     soFar: climbedSoFar(heights, isRoundTrip ? total : up_m, isRoundTrip ? total : down_m),
     steepness: heights.slice(1).map((height, i) => {
       const grade = Math.abs(height - heights[i]) / step;
@@ -234,7 +224,11 @@ export function elevationWalk(trail: Length & { length_m: number }, elevation: E
   };
 }
 
-export const elevationFeet = (meters: number) => `${(Math.round((meters * FEET_PER_METER) / 10) * 10).toLocaleString('en-US')} ft`;
+/** "2,110 ft", to the nearest 10. */
+export const elevationFeet = (meters: number) => {
+  const rounded = Math.round((meters * FEET_PER_METER) / 10) * 10;
+  return rounded === 0 ? 'under 10 ft' : `${rounded.toLocaleString('en-US')} ft`;
+};
 
 /** Whether to ask which part of the trail was hiked. */
 export function hasParts(trail: TrailSummary): boolean {
