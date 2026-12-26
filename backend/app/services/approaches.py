@@ -404,6 +404,7 @@ def _add_trail(trail: CanonicalRoute, way: dict, name: str, session: Session) ->
         area=trail.area,
         aliases=trail.aliases,
         description=trail.description,
+        description_source=trail.description_source,
         images=trail.images,
         difficulty_rating=trail.difficulty_rating,
         rating_sigma=settings.RANKING_INITIAL_SIGMA,

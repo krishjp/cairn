@@ -1,18 +1,14 @@
 import React from 'react';
 import { Linking, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 
-/** The credit OpenStreetMap's licence asks for wherever its trails are shown, and the one USGS asks for, in its words. */
+/** Opens the page that credits every source. Maps keep their own short credit in a corner. */
 export function MapCredit() {
   return (
-    <TouchableOpacity
-      style={styles.credit}
-      onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}
-      accessibilityRole="link"
-    >
-      <Text style={styles.text}>Trail data © OpenStreetMap contributors.</Text>
-      <Text style={styles.text}>Map services and data available from U.S. Geological Survey, National Geospatial Program.</Text>
+    <TouchableOpacity style={styles.credit} onPress={() => router.push('/credits')} accessibilityRole="link">
+      <Text style={styles.text}>Data sources and credits</Text>
     </TouchableOpacity>
   );
 }

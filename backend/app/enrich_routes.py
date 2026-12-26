@@ -11,6 +11,7 @@ from app.services.trail_line import TrailLine
 SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/"
 # An article about somewhere this far from the trail is about another place
 MAX_ARTICLE_AWAY_M = 3000.0
+ARTICLE_URL = "https://en.wikipedia.org/wiki/"
 
 
 def fetch_wikipedia_summary(title: str, trail: TrailLine) -> Optional[str]:
@@ -36,12 +37,16 @@ def fetch_wikipedia_summary(title: str, trail: TrailLine) -> Optional[str]:
         return None
 
 
-def find_summary(name: str, trail: TrailLine) -> Optional[str]:
+def find_summary(name: str, trail: TrailLine) -> Optional[tuple[str, str]]:
+    """The description and the address of the article it is from."""
     titles = [name, f"{name} Trail"]
     if " Trail" in name:  # "Half Dome Trail" -> "Half Dome"
         titles.append(name.replace(" Trail", ""))
-    found = (fetch_wikipedia_summary(title, trail) for title in titles)
-    return next((summary for summary in found if summary), None)
+    for title in titles:
+        if summary := fetch_wikipedia_summary(title, trail):
+            address = requests.utils.quote(title.replace(" ", "_"))
+            return summary, ARTICLE_URL + address
+    return None
 
 
 def enrich():
@@ -57,17 +62,24 @@ def enrich():
             if not route:  # Removed meanwhile
                 continue
             name, trail = without_via(route.name), TrailLine.of(route.geometry)
-            has_description = bool(route.description)
+            description = route.description
+            # Descriptions saved before their article was are looked up again
+            needs_words = not description or not route.description_source
             # Photos can be missing, or saved before they had credits
             has_photos = any(isinstance(p, dict) for p in route.images or [])
             session.commit()  # Holds nothing in the database during the slow part
-            if has_description and has_photos:
+            if not needs_words and has_photos:
                 continue
             print(f"Processing {name}...")
             found = {}
-            if not has_description and (summary := find_summary(name, trail)):
-                found["description"] = summary
-                print(f"  Added description for {name}")
+            if needs_words and (article := find_summary(name, trail)):
+                summary, url = article
+                if not description:
+                    found.update(description=summary, description_source=url)
+                    print(f"  Added description for {name}")
+                elif summary[:80] == description[:80]:  # Edited a little, perhaps
+                    found["description_source"] = url
+                    print(f"  Found the article for {name}")
             if not has_photos:
                 found["images"] = find_photos(name, trail)
                 print(f"  Found {len(found['images'])} photos for {name}")

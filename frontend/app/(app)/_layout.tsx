@@ -24,6 +24,7 @@ export default function AppLayout() {
     >
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="settings" />
+      <Stack.Screen name="credits" />
       <Stack.Screen name="ranking" />
       <Stack.Screen name="following" />
       <Stack.Screen name="followers" />
