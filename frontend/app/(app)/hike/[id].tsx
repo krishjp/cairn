@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +19,7 @@ import { goBack } from '../../../lib/navigation';
 import type { OffTrail } from '../../../lib/sections';
 import type { LinePoint } from '../../../lib/trailMap';
 import { LoadingBar } from '../../../components/LoadingBar';
+import { ElevationProfile } from '../../../components/ElevationProfile';
 
 interface Hike {
   trail: { id: number; name: string };
@@ -81,6 +82,20 @@ function HikePage({ id }: { id: string }) {
     }, [api, id, attempt])
   );
   useReloadWhenBack(error === 'failed' && !hike, () => setAttempt((n) => n + 1));
+
+  // The trail's climbs, which the page does without if they can't be had
+  const [trail, setTrail] = useState<any>(null);
+  const trailId = hike?.trail.id;
+  useEffect(() => {
+    if (!trailId) return;
+    let isCurrent = true;
+    api(`/ranking/route/${trailId}`)
+      .then((found) => isCurrent && setTrail(found))
+      .catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
+  }, [api, trailId]);
 
   // Without a trail it has no page, and waits in My Rankings
   const leaveOrReload = (routeId?: number | null) =>
@@ -148,6 +163,13 @@ function HikePage({ id }: { id: string }) {
               <Text style={[styles.note, { marginTop: -8 }]}>Only the part on this trail is shown.</Text>
             </View>
           )}
+
+          {trail?.id === hike.trail.id && trail.elevation && trail.elevation_profile && trail.length_m ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Trail elevation</Text>
+              <ElevationProfile trail={trail} elevation={trail.elevation} profile={trail.elevation_profile} profileAt={trail.elevation_at} onPick={() => {}} />
+            </View>
+          ) : null}
 
           {hike.review && (
             <View style={styles.section}>
