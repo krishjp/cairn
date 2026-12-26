@@ -61,6 +61,8 @@ function RouteDetailScreen() {
   const [attempt, setAttempt] = useState(0);
   usePageTitle(route?.name ?? 'Trail');
   // Where on the trail the elevation chart is being looked at, to mark on the map
+  // The page holds still while a finger is on the elevation chart
+  const [isOnChart, setIsOnChart] = useState(false);
   const [spot, setSpot] = useState<{ id: string; meters: number } | null>(null);
   const insets = useSafeAreaInsets();
   // Once the photo has scrolled away, the status bar needs a background of its own
@@ -148,6 +150,7 @@ function RouteDetailScreen() {
   return (
     <Screen edges={['left', 'right']}>
       <ScrollView
+        scrollEnabled={!isOnChart}
         showsVerticalScrollIndicator={false}
         onScroll={(event) => setIsPastPhoto(event.nativeEvent.contentOffset.y > headerHeight - 64 - insets.top)}
         scrollEventThrottle={32}
@@ -271,7 +274,8 @@ function RouteDetailScreen() {
                 elevation={route.elevation}
                 profile={route.elevation_profile}
                 profileAt={route.elevation_at}
-                onPick={(meters) => setSpot({ id, meters })}
+                onHold={setIsOnChart}
+                onPick={(meters) => setSpot(meters === null ? null : { id, meters })}
               />
             </View>
           ) : null}
