@@ -122,14 +122,10 @@ def test_log_rejects_bad_input(client, session, me, trail):
     assert session.exec(select(Activity)).all() == []
 
 
-def test_trackless_activity_is_not_matched_or_promoted(client, session, me, trail):
+def test_trackless_activity_is_not_matched(client, session, me, trail):
     activity_id = log(client, trail).json()["activity"]["id"]
 
     assert match_activity_to_route(activity_id, session=session) is None
-    res = client.post(
-        f"/api/v1/routes/promote-activity/{activity_id}", params={"name": "New"}
-    )
-    assert res.status_code == 400
 
 
 # --- GPX files ---

@@ -7,10 +7,12 @@ import { confirm, notify } from '../lib/dialogs';
 interface Props {
   trail: { id: number; name: string };
   onDeleted: () => void;
+  /** Shorter, where it shares a line */
+  label?: string;
 }
 
 /** Deletes the user's score and review of a trail, once they confirm. */
-export function DeleteRankingButton({ trail, onDeleted }: Props) {
+export function DeleteRankingButton({ trail, onDeleted, label = 'Delete my ranking and review' }: Props) {
   const { api } = useAuth();
   const [isDeleting, setIsDeleting] = useState(false);
   // State updates too late to stop a fast double tap from asking twice
@@ -43,8 +45,9 @@ export function DeleteRankingButton({ trail, onDeleted }: Props) {
       onPress={remove}
       disabled={isDeleting}
       accessibilityRole="button"
+      accessibilityLabel="Delete my ranking and review"
     >
-      <Text style={styles.text}>Delete my ranking and review</Text>
+      <Text style={styles.text}>{label}</Text>
     </TouchableOpacity>
   );
 }

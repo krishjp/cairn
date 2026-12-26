@@ -428,7 +428,7 @@ def added_before(
         .where(OfficialTrail.status == "used", CanonicalRoute.osm_id.is_(None))
     ).all()
     for row, route in rows:
-        names = {same_name(row.name), same_name(route.name)}
+        names = {same_name(n) for n in (row.name, route.name, route.map_name) if n}
         if same_name(name) in names and _is_near(LineString(row.line), line):
             return route
     return None
@@ -449,15 +449,26 @@ def _with_way(route: CanonicalRoute, line: LineString, session: Session):
     return line if ends[0] <= ends[1] else line.reverse()
 
 
-def _waiting(columns):
+def _waiting(columns, name: str = ""):
     """Where a trail starts is asked first, since that changes its line."""
     asks_start = select(TrailApproach.route_id).where(TrailApproach.status == "pending")
-    return select(*columns).where(
+    query = select(*columns).where(
         OfficialTrail.status == "pending",
         or_(
             OfficialTrail.route_id.is_(None), OfficialTrail.route_id.not_in(asks_start)
         ),
     )
+    if name:  # Theirs, or what we call the trail it is compared with
+        ours = select(CanonicalRoute.id).where(
+            CanonicalRoute.name.icontains(name, autoescape=True)
+        )
+        query = query.where(
+            or_(
+                OfficialTrail.name.icontains(name, autoescape=True),
+                OfficialTrail.route_id.in_(ours),
+            )
+        )
+    return query
 
 
 def _drawn(line: LineString) -> dict:
@@ -465,10 +476,10 @@ def _drawn(line: LineString) -> dict:
     return {"length_m": trail.length, "line": trail.simplified(MAX_LINE_POINTS)}
 
 
-def waiting_official(limit: int, session: Session) -> dict:
+def waiting_official(limit: int, session: Session, name: str = "") -> dict:
     """Trails that differ from ours, then missing ones, and how many there are."""
     rows = session.exec(
-        _waiting((OfficialTrail,))
+        _waiting((OfficialTrail,), name)
         .order_by(OfficialTrail.route_id.is_(None), OfficialTrail.length_m.desc())
         .limit(limit)
     ).all()
@@ -488,7 +499,7 @@ def waiting_official(limit: int, session: Session) -> dict:
                 **_drawn(line),
             }
         )
-    total = session.exec(_waiting((func.count(OfficialTrail.id),))).one()
+    total = session.exec(_waiting((func.count(OfficialTrail.id),), name)).one()
     return {"total": total, "items": items}
 
 

@@ -21,6 +21,7 @@ from app.services.notices import (
     NoticeFields,
     NoticeText,
     is_over,
+    locked_notice,
     new_notice,
     notice_fields,
     set_fields,
@@ -471,7 +472,7 @@ def publish_closure(
         source_url=row.source_url,
         checked_on=row.seen_on,
     )
-    notice = row.notice_id and session.get(TrailNotice, row.notice_id)
+    notice = row.notice_id and locked_notice(row.notice_id, session)
     if notice and not notice.ended_at:
         set_fields(notice, fields)
     else:
@@ -486,7 +487,7 @@ def publish_closure(
 def end_closure(suggestion_id: int, version: int, session: Session) -> None:
     """End the notice of a closure that is gone. If it comes back, it is a new one."""
     row = _answered(suggestion_id, version, True, session)
-    notice = row.notice_id and session.get(TrailNotice, row.notice_id)
+    notice = row.notice_id and locked_notice(row.notice_id, session)
     if notice:
         notice.ended_at = notice.ended_at or datetime.utcnow()
     session.delete(row)

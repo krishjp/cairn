@@ -5,6 +5,7 @@ import { useOneAtATime } from '../hooks/useOneAtATime';
 import { formatMiles } from '../lib/format';
 import type { LinePoint } from '../lib/trailMap';
 import { LineChoice } from './LineChoice';
+import { ReviewField } from './ReviewField';
 import { reviewCard } from './reviewCard';
 import { SheetButton, sheetStyles } from './Sheet';
 
@@ -13,6 +14,8 @@ interface Start {
   at: [number, number];
   name: string;
   via: string | null;
+  /** What the trail would be called from here. */
+  trail_name: string;
   way_m: number;
   length_m: number;
   line: LinePoint[];
@@ -36,6 +39,11 @@ export function StartReview({ trail, onDone }: { trail: FlaggedTrail; onDone: ()
   const [picked, setPicked] = useState([0]);
   const [shown, setShown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Names the admin has typed, by option. An option without one keeps the suggested name
+  const [typed, setTyped] = useState<Record<number, string>>({});
+  const nameOf = (i: number) => typed[i] ?? trail.starts[i]?.trail_name ?? trail.name;
+  const changed = (i: number) => (typed[i] === undefined ? null : typed[i].trim());
+  const isTooShort = picked.some((i) => nameOf(i).trim().length < 3);
   // In the order listed: the first one keeps the hikes and ratings
   const starts = [...picked].sort((a, b) => a - b).flatMap((i) => trail.starts[i] ?? []);
   const [first, ...others] = starts;
@@ -55,8 +63,9 @@ export function StartReview({ trail, onDone }: { trail: FlaggedTrail; onDone: ()
       setError(null);
       try {
         const path = `/admin/approaches/${trail.route_id}`;
-        if (first) await api(`${path}/start`, { method: 'POST', body: { at: first.at, also: others.map((s) => s.at) } });
-        else await api(`${path}/keep`, { method: 'POST' });
+        const names = [...picked].sort((a, b) => a - b).map(changed);
+        if (first) await api(`${path}/start`, { method: 'POST', body: { at: first.at, also: others.map((s) => s.at), names } });
+        else await api(`${path}/keep`, { method: 'POST', body: { name: changed(keep) } });
       } catch (e: any) {
         setError(e.message);
         return;
@@ -78,11 +87,20 @@ export function StartReview({ trail, onDone }: { trail: FlaggedTrail; onDone: ()
       <Text style={reviewCard.name} accessibilityRole="header">{trail.name}</Text>
       <Text style={reviewCard.about}>No road or parking reaches it, so the first part of the hike may be missing. Lengths are one way.</Text>
       <LineChoice label="Where do people set out? Pick all that apply." options={options} chosen={shown} picked={picked} onChoose={choose} disabled={isBusy} />
+      {[...picked].sort((a, b) => a - b).map((i) => (
+        <ReviewField
+          key={i}
+          label={picked.length > 1 ? `Trail name from ${trail.starts[i].name}` : 'Trail name'}
+          value={nameOf(i)}
+          onChange={(name) => setTyped((now) => ({ ...now, [i]: name }))}
+          maxLength={100}
+        />
+      ))}
       {first && others.length > 0 && (
         <Text style={reviewCard.about}>The trail from {first.name} keeps the hikes and ratings. {others.length === 1 ? 'The other becomes a new trail.' : 'The others become new trails.'}</Text>
       )}
       {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
-      <SheetButton label={others.length ? `Make ${starts.length} trails` : first ? 'Start the trail here' : 'Keep it as it is'} onPress={save} disabled={isBusy} />
+      <SheetButton label={others.length ? `Make ${starts.length} trails` : first ? 'Start the trail here' : 'Keep it as it is'} onPress={save} disabled={isBusy || isTooShort} />
     </View>
   );
 }

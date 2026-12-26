@@ -14,7 +14,6 @@ from sqlalchemy.exc import InternalError, OperationalError
 from sqlmodel import Session, delete, func, or_, select, text
 
 from app import add_areas, add_elevation, seed_osm
-from app.api.v1.endpoints import admin
 from app.core.db import engine
 from app.models.models import (
     Activity,
@@ -375,9 +374,6 @@ def test_a_second_import_is_refused(trails, client, monkeypatch, capsys):
             seed_osm.main()
         with pytest.raises(TrailsBusy):
             preview.preview_import(osm.fetch_map_data(BBOX))
-        monkeypatch.setattr(admin, "seed_and_enrich", lambda _: pytest.fail("Ran"))
-        answer = client.post("/api/v1/admin/seed-osm")
-        assert answer.status_code == 409 and "Another import" in answer.json()["detail"]
     assert state() == before
     assert osm.seed_canonical_routes(BBOX) == 3
 

@@ -466,7 +466,7 @@ def _same_trail(
     ).all()
     found = []
     for route in routes:
-        is_same_name = have_same_name(route.name, name)
+        is_same_name = have_same_name(route.map_name or route.name, name)
         share, reach_m = SAME_NAME_OVERLAP if is_same_name else OTHER_NAME_OVERLAP
         lines = [to_shape(route.geometry)]
         approach = session.get(TrailApproach, route.id)
@@ -502,12 +502,10 @@ def _is_known(element: Dict[str, Any], name: str):
         return CanonicalRoute.osm_id == osm_id
     # From named_trails, whose lowest way can change
     ways = [member["ref"] for member in element["members"]]
+    known_as = func.coalesce(CanonicalRoute.map_name, CanonicalRoute.name)
     return CanonicalRoute.osm_id.in_([-way for way in ways]) | (
         CanonicalRoute.osm_id.in_(ways)
-        & (
-            (CanonicalRoute.name == name)
-            | CanonicalRoute.name.startswith(f"{name} via ", autoescape=True)
-        )
+        & ((known_as == name) | known_as.startswith(f"{name} via ", autoescape=True))
     )
 
 
@@ -526,7 +524,7 @@ def _left_as_it_is(
     ).first()
     if not route and line:
         route = _same_trail(element, line, run, session)
-        if route and not have_same_name(route.name, name):
+        if route and not have_same_name(route.map_name or route.name, name):
             route = None
     if not route:
         run.left_out.append((name, why, None))
@@ -631,7 +629,7 @@ def import_trail(
         line = _from_trailhead(line, route, run, session)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
-        if same.id in run.done or not have_same_name(same.name, name):
+        if same.id in run.done or not have_same_name(same.map_name or same.name, name):
             run.other_names.setdefault(same.id, []).append(name)
             return None
         # Keeps its hikes and ratings, and is updated from this element from now on
@@ -669,7 +667,12 @@ def import_trail(
     aliases = _aliases(tags, name)
     # Where an admin picked the start, the name says which way it goes
     picked = approach and approach.status == "joined" and approach.decided_at
-    route.name = name_via(name, way) if picked else name
+    mapped = name_via(name, way) if picked else name
+    if route.map_name is None:
+        route.name = mapped
+    else:  # An admin's name stays
+        route.map_name = mapped
+        aliases = [a for a in dict.fromkeys([*aliases, mapped]) if a != route.name]
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length

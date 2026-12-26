@@ -24,6 +24,8 @@ export interface TrailMapProps {
   smooth?: boolean;
   line: LinePoint[];
   places: TrailPoint[];
+  /** For a saved trail: the address its map was saved from. */
+  tiles?: string;
   /** Metres from the start of the trail. Null until chosen. */
   start: number | null;
   end: number | null;

@@ -26,6 +26,7 @@ from app.models.models import (
     TrailNotice,
     TrailPoint,
 )
+from app.services.renaming import rename
 from app.services.sections import default_name, move_sections, trail_length
 from app.services.trail_line import (
     METERS_PER_DEGREE,
@@ -306,13 +307,18 @@ def suggest_approach(
         session.delete(known)
 
 
-def waiting_approaches(limit: int, session: Session) -> dict:
+def waiting_approaches(limit: int, session: Session, name: str = "") -> dict:
     """Trails that wait for an answer, most incomplete first, and how many there are."""
-    waiting = TrailApproach.status == "pending"
+    waiting = [TrailApproach.status == "pending"]
+    if name:
+        named = select(CanonicalRoute.id).where(
+            CanonicalRoute.name.icontains(name, autoescape=True)
+        )
+        waiting.append(TrailApproach.route_id.in_(named))
     found = session.exec(
         select(TrailApproach, CanonicalRoute)
         .join(CanonicalRoute, CanonicalRoute.id == TrailApproach.route_id)
-        .where(waiting)
+        .where(*waiting)
         .order_by(TrailApproach.missing_share.desc(), TrailApproach.route_id)
         .limit(limit)
     ).all()
@@ -330,6 +336,7 @@ def waiting_approaches(limit: int, session: Session) -> dict:
                     "at": way["line"][0],
                     "name": way["start"],
                     "via": way["via"],
+                    "trail_name": name_via(route.name, way),
                     "way_m": way["length_m"],
                     "length_m": trail.length,
                     "line": trail.simplified(MAX_LINE_POINTS),
@@ -344,7 +351,7 @@ def waiting_approaches(limit: int, session: Session) -> dict:
                 "starts": starts,
             }
         )
-    total = session.exec(select(func.count(TrailApproach.route_id)).where(waiting))
+    total = session.exec(select(func.count(TrailApproach.route_id)).where(*waiting))
     return {"total": total.one(), "items": items}
 
 
@@ -374,9 +381,10 @@ def _lock_pending(
     return approach, route
 
 
-def keep_as_is(route_id: int, session: Session) -> None:
+def keep_as_is(route_id: int, session: Session, name: Optional[str] = None) -> None:
     """The trail is a side trail. Later imports don't ask again."""
-    approach, _ = _lock_pending(route_id, session)
+    approach, route = _lock_pending(route_id, session)
+    rename(route, name, session)
     approach.status, approach.ways = "kept", []
     approach.decided_at = datetime.utcnow()
     session.commit()
@@ -452,11 +460,13 @@ def start_at(
     at: tuple[float, float],
     session: Session,
     also: Sequence[tuple[float, float]] = (),
+    given: Sequence[Optional[str]] = (),
 ) -> float:
     """
     Makes the trail start at one of the suggested places, and returns its new length.
-    Its name then says which way it goes. Its hikes and ratings stay, and later imports
-    add the same way there. Each of the `also` starts becomes a trail of its own.
+    Its name then says which way it goes, unless one is `given` for that start, in the
+    order of `at` and `also`. Its hikes and ratings stay, and later imports add the
+    same way there. Each of the `also` starts becomes a trail of its own.
     """
     approach, route = _lock_pending(route_id, session)
     by_start = {tuple(way["line"][0]): way for way in approach.ways}
@@ -478,7 +488,9 @@ def start_at(
         )
     if not move_sections(route, new, MAX_SECTION_MOVE_M, session):
         raise ApproachError("This trail has sections that the new line doesn't pass.")
+    chosen = dict(zip([at, *also], given))
     name, *names = _names(route.name, [way, *others])
+    names = [chosen.get(start) or made for start, made in zip(starts[1:], names)]
     for other, its_name in zip(others, names):  # From the line as it still is
         _add_trail(route, other, its_name, session)
     is_turned = not old.points[-1].tolist() == new.points[-1].tolist()
@@ -492,6 +504,7 @@ def start_at(
     session.flush()
     for section in ours:
         section.name = default_name(route, section.start_m, section.end_m, session)
+    rename(route, chosen.get(starts[0]), session)
     approach.status, approach.ways = "joined", [way]
     approach.decided_at = datetime.utcnow()
     session.commit()

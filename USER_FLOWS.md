@@ -8,7 +8,7 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| A1 | New hiker: email, code, name | Lands on an empty feed that says what to do next |
+| A1 | New hiker: "Sign In", "Create account", email, code, name | Lands on an empty feed that says what to do next |
 | A2 | Returning hiker: email, code | Lands on the feed; no name question |
 | A3 | Wrong code, then the right one | Clear error, then signed in |
 | A4 | Reload, or close and reopen the app | Still signed in |
@@ -145,6 +145,27 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F9 | Add a hike, lose the connection before the answer, trim it, then add it again | One hike, with the trimmed track, distance and time |
 | F10 | Like F9, but rank the hike on the web before trimming off part of its trail and adding it again | Says that the track doesn't cover the whole trail any more, on the recorder and on the hike's page, until answered |
 | F11 | Answer it: keep it, pick another trail, or delete the ranking | Kept as it was; moved, and the old ranking is hidden; or the ranking is gone, and the hike is on the trail it follows or waits in My Rankings |
+
+## Saved trails (phone)
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| S1 | Open a trail and tap "Save" in the bar at the bottom | A progress bar, then the arrow in the circle fills in |
+| S2 | Leave the page, or put the app in the background, while it saves | The bar is where the download is on return, and it finishes |
+| S3 | Close the app while it saves, then open it | It carries on by itself from where it was |
+| S4 | Open a saved trail without a connection, from "saved trails" in the profile | Alerts, map with hill shading and named places, with the date saved |
+| S5 | Save a long trail | One tap saves every part, one after the other, each within the providers' size limits |
+| S6 | "Share" on a trail, then "GPX file" or "Link" | The share sheet, or in a browser a download or a copied link. The file has the line and named places. A saved trail needs no connection |
+| S7 | "Import a GPX route" under saved trails, with a track or a planned route | It shows on a map and can be saved for offline. Nothing is stored on the server |
+| S8 | Open the app without a connection after using it | The feed and rankings as last seen, for up to 7 days. Signing out removes them |
+
+## Trail names (admin)
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| N1 | Change the name while reviewing a trail's start or end | The trail has that name; its old one still finds it |
+| N2 | A trail reviewed already | Renamed from the server: `PUT /api/v1/admin/trails/{id}/name`. Later imports keep the name |
+| N3 | Open any trail page | The trail and its named places on a map |
 
 ## G. When things go wrong
 

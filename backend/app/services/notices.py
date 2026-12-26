@@ -213,8 +213,15 @@ def add_notice(route_id: int, fields: NoticeFields, session: Session) -> dict:
     return notice_fields(notice)
 
 
+def locked_notice(notice_id: int, session: Session) -> Optional[TrailNotice]:
+    """Held until the change is saved, or two admins could change it at once."""
+    return session.get(
+        TrailNotice, notice_id, with_for_update=True, populate_existing=True
+    )
+
+
 def _notice(notice_id: int, session: Session) -> TrailNotice:
-    notice = session.get(TrailNotice, notice_id)
+    notice = locked_notice(notice_id, session)
     if not notice:
         raise NoticeError("Notice not found", 404)
     return notice

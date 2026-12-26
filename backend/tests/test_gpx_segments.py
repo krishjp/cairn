@@ -103,16 +103,6 @@ def test_export_splits_at_gaps(client, session, trail):
     assert [len(line) for line in track["coordinates"]] == [2, 2]
 
 
-def test_track_with_gaps_is_not_published(client, session, trail):
-    activity_id = upload(client, gpx(walk(0, 4), walk(36, 40)))["activity"]["id"]
-
-    res = client.post(
-        f"{API}/routes/promote-activity/{activity_id}", params={"name": "False"}
-    )
-
-    assert res.status_code == 400
-
-
 def test_jumps_between_segments():
     far = [(5.0, 6.0), (5.0, 6.001)]  # 110 km north
     assert parse_gpx(gpx(walk(0, 4), far)).distance_m < 400

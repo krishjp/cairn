@@ -48,6 +48,8 @@ export interface ApiOptions {
   token?: string | null;
   /** How long to wait for the whole answer. Uploads get longer by default. */
   timeoutMs?: number;
+  /** For an answer that isn't JSON, such as a GPX file. */
+  asText?: boolean;
 }
 
 interface Check {
@@ -143,7 +145,7 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
       body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-    data = await response.json().catch(() => null);
+    data = await (options.asText && response.ok ? response.text() : response.json().catch(() => null));
   } catch {
     gotNoAnswer(startedAt);
     throw new ApiError(controller.signal.aborted && !isGone ? TIMED_OUT : UNREACHABLE, 0);

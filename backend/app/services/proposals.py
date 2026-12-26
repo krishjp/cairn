@@ -147,9 +147,9 @@ def withdraw(activity_id: uuid.UUID, user: User, session: Session) -> None:
     session.commit()
 
 
-def _waiting(columns):
+def _waiting(columns, name: str = ""):
     """Leaves out hikes that were hidden or put on a trail since."""
-    return (
+    query = (
         select(*columns)
         .select_from(RouteProposal)
         .join(Activity, Activity.id == RouteProposal.activity_id)
@@ -160,17 +160,20 @@ def _waiting(columns):
             Activity.is_ignored.is_(False),
         )
     )
+    if name:
+        query = query.where(RouteProposal.name.icontains(name, autoescape=True))
+    return query
 
 
-def waiting_proposals(limit: int, session: Session) -> dict:
+def waiting_proposals(limit: int, session: Session, name: str = "") -> dict:
     """How many routes wait for an admin, and the ones that have waited longest."""
     rows = session.exec(
-        _waiting((RouteProposal, Activity, User))
+        _waiting((RouteProposal, Activity, User), name)
         .order_by(RouteProposal.created_at, RouteProposal.activity_id)
         .limit(limit)
     ).all()
     return {
-        "total": session.exec(_waiting((func.count(),))).one(),
+        "total": session.exec(_waiting((func.count(),), name)).one(),
         "items": [_describe(*row, session) for row in rows],
     }
 

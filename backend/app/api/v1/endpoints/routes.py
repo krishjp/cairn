@@ -1,16 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, and_, func, or_, select
 from app.core.db import get_session
-from app.core.config import settings
-from app.models.models import Activity, Bookmark, CanonicalRoute, TrailPoint, User
+from app.models.models import Bookmark, CanonicalRoute, TrailPoint, User
 from app.api.deps import (
-    get_current_admin_user,
     get_current_user,
     get_optional_user,
 )
-from app.services.geometry import trim_linestring_by_meters, simplify_geometry
 from app.services.notices import closed_routes
 from app.services.ranking_service import can_see_scores, lock_user, public_ratings
 from app.services.sections import (
@@ -22,9 +19,12 @@ from app.services.sections import (
     trail_length,
 )
 from app.services.trail_line import TrailLine
-from geoalchemy2.shape import to_shape, from_shape
+from app.services.gpx import GpxError, parse_planned, write_gpx
+from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
+from geoalchemy2.shape import to_shape
+from shapely import wkb, wkt
+from functools import lru_cache
 from typing import Optional
-import uuid
 import logging
 
 router = APIRouter()
@@ -33,6 +33,33 @@ logger = logging.getLogger(__name__)
 MAX_SEARCH_RESULTS = 50
 # For drawing. Keeps the 207-mile John Muir Trail within 30 m of its real line.
 MAX_LINE_POINTS = 1500
+# For following a route someone brought: finer than for drawing a known trail
+MAX_PLAN_POINTS = 5000
+TRAIL_SOURCE = (
+    "Trail data © OpenStreetMap contributors, under the ODbL. "
+    "It may include U.S. Geological Survey data."
+)
+
+
+# Building a long trail's download takes a moment, and popular ones are asked for again
+# and again. Both are kept by what they are made from, so a changed trail is made anew.
+@lru_cache(maxsize=128)
+def _drawn(shape: bytes) -> list:
+    return TrailLine.of(wkb.loads(shape)).simplified(MAX_LINE_POINTS)
+
+
+@lru_cache(maxsize=32)  # Up to about 1 MB each
+def _trail_gpx(name: str, shape: bytes, places: tuple) -> str:
+    line = TrailLine.of(wkb.loads(shape))
+    marks = [(*line.point_at(at), place, kind) for at, place, kind in places]
+    return write_gpx(name, line.vertices.tolist(), marks, TRAIL_SOURCE)
+
+
+def _shape(geometry) -> bytes:
+    """A geometry column's value: the text it was set to, or what was loaded."""
+    if isinstance(geometry, str):
+        return wkt.loads(geometry).wkb
+    return to_shape(geometry).wkb
 
 
 class NewSection(BaseModel):
@@ -98,6 +125,50 @@ def search_routes(
     ]
 
 
+@router.post("/plan", openapi_extra=GPX_UPLOAD_BODY)
+def read_planned_route(upload: GpxUpload = Depends(_read_gpx_upload)):
+    """
+    Read a route from a GPX file, to follow on the phone. Nothing is saved here. Its
+    line is [longitude, latitude, metres from the start].
+    """
+    try:
+        name, points = parse_planned(upload.data)
+    except GpxError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    trail = TrailLine(points)
+    line = trail.simplified(MAX_PLAN_POINTS, tolerance_m=2)
+    name = name or "Imported route"
+    return {
+        "name": name,
+        "length_m": trail.length,
+        "line": line,
+        "gpx": write_gpx(name, line),
+    }
+
+
+@router.get("/{route_id}/gpx")
+def export_trail(
+    route_id: int,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The trail's full line and named places as a GPX file, for other apps."""
+    trail = session.get(CanonicalRoute, route_id)
+    if not trail:
+        raise HTTPException(status_code=404, detail="Trail not found")
+    points = session.exec(
+        select(TrailPoint)
+        .where(TrailPoint.route_id == route_id)
+        .order_by(TrailPoint.distance_m, TrailPoint.id)
+    ).all()
+    places = tuple((p.distance_m, p.name, p.kind) for p in points)
+    return Response(
+        _trail_gpx(trail.name, _shape(trail.geometry), places),
+        media_type="application/gpx+xml",
+        headers={"Content-Disposition": f'attachment; filename="trail-{route_id}.gpx"'},
+    )
+
+
 @router.get("/{route_id}/sections")
 def get_sections(
     route_id: int,
@@ -141,7 +212,7 @@ def get_sections(
         "points": [
             p.model_dump(include={"id", "name", "kind", "distance_m"}) for p in points
         ],
-        "line": TrailLine.of(trail.geometry).simplified(MAX_LINE_POINTS),
+        "line": _drawn(_shape(trail.geometry)),
     }
 
 
@@ -223,77 +294,3 @@ def get_bookmarks(
         }
         for r in results
     ]
-
-
-@router.post("/promote-activity/{activity_id}")
-def promote_activity(
-    activity_id: uuid.UUID,
-    name: str,
-    trim_start_m: float = 50.0,
-    trim_end_m: float = 50.0,
-    session: Session = Depends(get_session),
-    current_user: User = Depends(get_current_admin_user),
-):
-    """
-    Promotes a user activity to a new Canonical Route.
-    Trims the start and end of the activity to clean up trailhead noise.
-    """
-    # Fetch activity
-    activity = session.get(Activity, activity_id)
-    if not activity:
-        raise HTTPException(status_code=404, detail="Activity not found.")
-
-    if activity.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="You do not own this activity.")
-
-    if activity.raw_polyline is None:
-        raise HTTPException(
-            status_code=400,
-            detail="This hike was logged without a track, so it can't become a trail.",
-        )
-
-    if activity.track_breaks:
-        raise HTTPException(
-            status_code=400,
-            detail="This recording has gaps, so it can't become a trail.",
-        )
-
-    try:
-        # Convert to Shapely and Clean
-        # activity.raw_polyline is a WKBElement
-        shape = to_shape(activity.raw_polyline)
-
-        # Trim
-        cleaned_shape = trim_linestring_by_meters(shape, trim_start_m, trim_end_m)
-
-        # Simplify (Douglas-Peucker)
-        final_shape = simplify_geometry(cleaned_shape)
-
-        # Create Canonical Route
-        new_route = CanonicalRoute(
-            name=name,
-            geometry=from_shape(final_shape, srid=4326),
-            length_m=TrailLine.of(final_shape).length,
-            rating_mu=5.0,
-            rating_sigma=settings.RANKING_INITIAL_SIGMA,
-            rating_score=5.0,
-        )
-
-        session.add(new_route)
-        session.commit()
-        session.refresh(new_route)
-
-        # Link activity to the new route
-        activity.canonical_route_id = new_route.id
-        activity.match_confidence = 1.0  # 100% match since it DEFINES the route
-        session.add(activity)
-        session.commit()
-
-        logger.info(
-            f"Activity {activity_id} promoted to new route: {name} (ID: {new_route.id})"
-        )
-        return {"status": "success", "route_id": new_route.id, "name": new_route.name}
-
-    except Exception as e:
-        logger.error(f"Error promoting activity: {e}")
-        raise HTTPException(status_code=500, detail="Promotion failed.")

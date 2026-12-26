@@ -137,23 +137,14 @@ export default function Home() {
             </Text>
           </View>
 
-          {/* Primary CTA */}
-          <View style={styles.actionContainer}>
-            <TouchableOpacity
-              style={styles.beginButton}
-              onPress={() => router.push('/auth/email')}
-              accessibilityRole="button"
-            >
-              <Ionicons name="mail-outline" size={20} color={Colors.text} />
-              <Text style={styles.beginButtonText}>Begin with email</Text>
-            </TouchableOpacity>
-            {/* Needs no account and no signal, so it must be reachable while sign-in can't finish */}
-            {Platform.OS !== 'web' && (
+          {/* Needs no account and no signal, so it must be reachable while sign-in can't finish */}
+          {Platform.OS !== 'web' && (
+            <View style={styles.actionContainer}>
               <TouchableOpacity onPress={() => router.push('/record')} style={styles.textButton} accessibilityRole="button">
                 <Text style={styles.loginText}>Record a hike</Text>
               </TouchableOpacity>
-            )}
-          </View>
+            </View>
+          )}
 
           <View style={styles.divider} />
 
@@ -317,22 +308,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.screen,
     marginTop: 20,
     marginBottom: 40,
-  },
-  beginButton: {
-    backgroundColor: Colors.surface,
-    flexDirection: 'row',
-    height: 64,
-    borderRadius: Radius.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 12,
-  },
-  beginButtonText: {
-    color: Colors.text,
-    fontSize: 18,
-    fontWeight: '700',
   },
   divider: {
     height: 1,

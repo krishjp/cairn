@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from statistics import median
 from typing import Optional
 from xml.etree.ElementTree import ParseError
+from xml.sax.saxutils import escape
 
 import numpy as np
 import pyproj
@@ -216,12 +217,7 @@ def _join(segments: list) -> tuple[LineString, list[int], list[int]]:
 
 
 def parse_gpx(data: bytes, step_m: float = MIN_STEP_M) -> GpxTrack:
-    try:
-        root = fromstring(data, forbid_dtd=True)
-    except (ParseError, DefusedXmlException, ValueError, LookupError):
-        raise GpxError("This file isn't a readable GPX file.")
-    if _local_name(root) != "gpx":
-        raise GpxError("This file isn't a readable GPX file.")
+    root = _read(data)
 
     name = None
     segments = []
@@ -246,6 +242,74 @@ def parse_gpx(data: bytes, step_m: float = MIN_STEP_M) -> GpxTrack:
     points = [point for segment in segments for point in segment]
     _check_size(segments, points)
     return make_track(segments, name, step_m)
+
+
+def parse_planned(data: bytes) -> tuple[Optional[str], list]:
+    """
+    The name and line of a route to follow: its tracks, or else its planned routes,
+    as (longitude, latitude) points. Times are not needed. Untrusted like any upload.
+    """
+    root = _read(data)
+    for kind, holder, point in (("trk", "trkseg", "trkpt"), ("rte", "rte", "rtept")):
+        name, segments, count = None, [], 0
+        for route in root:
+            if _local_name(route) != kind:
+                continue
+            name = name or _child_text(route, "name")
+            for segment in [route] if kind == holder else route:
+                if _local_name(segment) != holder:
+                    continue
+                elements = [p for p in segment if _local_name(p) == point]
+                count += len(elements)
+                if count > MAX_POINTS:
+                    raise GpxError(
+                        f"This GPX file has more than {MAX_POINTS:,} points."
+                    )
+                if elements:
+                    segments.append([_parse_point(p) for p in elements])
+        points = [(lon, lat) for segment in segments for lon, lat, _ in segment]
+        if len(set(points)) > 1:
+            _check_size(segments, [p for segment in segments for p in segment])
+            return name[:200] if name else None, points
+    raise GpxError("This GPX file has no route or track to follow.")
+
+
+def _read(data: bytes):
+    """The file's root element."""
+    try:
+        root = fromstring(data, forbid_dtd=True)
+    except (ParseError, DefusedXmlException, ValueError, LookupError):
+        raise GpxError("This file isn't a readable GPX file.")
+    if _local_name(root) != "gpx":
+        raise GpxError("This file isn't a readable GPX file.")
+    return root
+
+
+def write_gpx(name: str, line: list, places: list = (), source: str = "") -> str:
+    """A route as GPX 1.1, from (longitude, latitude) points and named places."""
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">',
+        "  <metadata>",
+        f"    <name>{_text(name)}</name>",
+    ]
+    if source:
+        lines.append(f"    <desc>{_text(source)}</desc>")
+    lines.append("  </metadata>")
+    for lon, lat, place, kind in places:
+        lines.append(
+            f'  <wpt lat="{lat:.6f}" lon="{lon:.6f}">'
+            f"<name>{_text(place)}</name><type>{_text(kind)}</type></wpt>"
+        )
+    lines += ["  <trk>", f"    <name>{_text(name)}</name>", "    <trkseg>"]
+    lines += [f'      <trkpt lat="{p[1]:.6f}" lon="{p[0]:.6f}"/>' for p in line]
+    lines += ["    </trkseg>", "  </trk>", "</gpx>", ""]
+    return "\n".join(lines)
+
+
+def _text(value: str) -> str:
+    """For between XML tags. Characters that XML can't hold are left out."""
+    return escape("".join(c for c in value if c >= " " or c in "\t\n"))
 
 
 def _times_at(points: list, measured: list, moved: list) -> list:

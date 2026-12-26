@@ -13,6 +13,7 @@ from app.api.deps import get_current_user
 from app.core.config import Settings, settings
 from app.main import app
 from app.models.models import EmailLogin, StravaAccount, User
+from app.services import email_login
 
 APP_URL = "http://localhost:8081/auth/email"
 EMAIL = "ada@example.com"
@@ -31,6 +32,8 @@ def development(monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     monkeypatch.setattr(settings, "SMTP_HOST", None)
     monkeypatch.setattr(settings, "CLIENT_IP_HEADER", None)
+    # Its own tests turn the wait back on
+    monkeypatch.setattr(email_login, "RESEND_SECONDS", 0)
 
 
 def start(client, email=EMAIL, redirect_uri=APP_URL, headers=None):
@@ -42,6 +45,12 @@ def start(client, email=EMAIL, redirect_uri=APP_URL, headers=None):
             headers=headers,
         )
     return (res, *send.call_args.args[1:]) if send.called else (res, None, None)
+
+
+def ask(client, email, network=None):
+    """Ask for a sign-in email from a network, when the header for it is set."""
+    headers = {"x-real-ip": network} if network else None
+    return start(client, email, headers=headers)[0]
 
 
 def token_of(link):
@@ -71,7 +80,9 @@ def verify(client, **body):
 
 def sign_up(client, email=EMAIL, name="Ada Hiker") -> dict:
     sent, _, code = start(client, email)
-    signup_token = verify(client, request=request_of(sent), code=code).json()["signup_token"]
+    signup_token = verify(client, request=request_of(sent), code=code).json()[
+        "signup_token"
+    ]
     res = client.post(
         "/api/v1/auth/email/signup",
         json={"signup_token": signup_token, "display_name": name},
@@ -272,7 +283,9 @@ def test_link_targets(anon):
     assert link.startswith(settings.PUBLIC_API_URL)
     url = urlsplit(link)
     opened = anon.get(f"{url.path}?{url.query}", follow_redirects=False)
-    assert opened.headers["location"] == f"cairn-app://auth/email?token={token_of(link)}"
+    assert (
+        opened.headers["location"] == f"cairn-app://auth/email?token={token_of(link)}"
+    )
 
     bad = anon.get(
         "/api/v1/auth/email/open",
@@ -392,3 +405,37 @@ def test_strava_cannot_be_linked_to_someone_else(anon):
     # Ada's Strava account can't also be Bo's
     assert finish_link(anon, ada, link_state(anon, ada)).status_code == 200
     assert finish_link(anon, bo, link_state(anon, bo)).status_code == 409
+
+
+def test_a_new_email_waits_a_little(anon, monkeypatch):
+    monkeypatch.setattr(email_login, "RESEND_SECONDS", 15)
+    assert ask(anon, "me@example.com").status_code == 200
+
+    again = ask(anon, "me@example.com")
+
+    assert again.status_code == 429
+    assert 0 < int(again.headers["Retry-After"]) <= 15
+    assert ask(anon, "you@example.com").status_code == 200  # Each address has its own
+
+
+def test_a_stranger_cannot_use_up_someones_sign_ins(anon, monkeypatch):
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", "x-real-ip")
+    stranger = [ask(anon, "me@example.com", "10.0.0.1") for _ in range(8)]
+    assert [r.status_code for r in stranger] == [200] * 5 + [429] * 3
+
+    assert ask(anon, "me@example.com", "10.0.0.2").status_code == 200
+
+
+def test_an_inbox_cannot_be_flooded(anon, monkeypatch):
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", "x-real-ip")
+    sent = [
+        ask(anon, "me@example.com", f"10.0.{network}.1").status_code
+        for network in range(7)
+        for _ in range(5)
+    ]
+    # Ten to the address, then one for each network that hasn't had one
+    assert sent.count(200) == 10 + 5
+
+    late = [ask(anon, "me@example.com", f"10.1.{n}.1") for n in range(20)]
+
+    assert [r.status_code for r in late].count(200) == 30 - 15

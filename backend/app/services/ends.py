@@ -27,6 +27,7 @@ from app.services.approaches import (
     ApproachError,
     PathNetwork,
 )
+from app.services.renaming import rename
 from app.services.sections import MIN_SECTION_M, covers_whole, move_sections
 from app.services.trail_line import TrailLine, geodesic_length
 from app.services.trail_rules import same_name
@@ -123,13 +124,18 @@ def suggest_end(
         session.delete(known)
 
 
-def waiting_ends(limit: int, session: Session) -> dict:
+def waiting_ends(limit: int, session: Session, name: str = "") -> dict:
     """Trails that wait for an answer, longest first, and how many there are."""
-    waiting = TrailEnd.status == "pending"
+    waiting = [TrailEnd.status == "pending"]
+    if name:
+        named = select(CanonicalRoute.id).where(
+            CanonicalRoute.name.icontains(name, autoescape=True)
+        )
+        waiting.append(TrailEnd.route_id.in_(named))
     found = session.exec(
         select(TrailEnd, CanonicalRoute)
         .join(CanonicalRoute, CanonicalRoute.id == TrailEnd.route_id)
-        .where(waiting)
+        .where(*waiting)
         .order_by(CanonicalRoute.length_m.desc(), TrailEnd.route_id)
         .limit(limit)
     ).all()
@@ -150,7 +156,7 @@ def waiting_ends(limit: int, session: Session) -> dict:
                 "starts": starts,
             }
         )
-    total = session.exec(select(func.count(TrailEnd.route_id)).where(waiting)).one()
+    total = session.exec(select(func.count(TrailEnd.route_id)).where(*waiting)).one()
     return {"total": total, "items": items}
 
 
@@ -175,9 +181,10 @@ def _lock_pending(route_id: int, session: Session) -> tuple[TrailEnd, CanonicalR
     return end, route
 
 
-def keep_whole(route_id: int, session: Session) -> None:
+def keep_whole(route_id: int, session: Session, name: Optional[str] = None) -> None:
     """People hike all of it. Later imports don't ask again."""
-    end, _ = _lock_pending(route_id, session)
+    end, route = _lock_pending(route_id, session)
+    rename(route, name, session)
     end.status, end.decided_at = "kept", datetime.utcnow()
     session.commit()
 
@@ -206,7 +213,12 @@ def _fit_sections(
             )
 
 
-def end_at_place(route_id: int, at: tuple[float, float], session: Session) -> float:
+def end_at_place(
+    route_id: int,
+    at: tuple[float, float],
+    session: Session,
+    name: Optional[str] = None,
+) -> float:
     """
     Makes the trail go from the end at `at` to the place it is named after, and returns
     its new length. Its hikes and ratings stay, and later imports end it there too.
@@ -227,6 +239,7 @@ def end_at_place(route_id: int, at: tuple[float, float], session: Session) -> fl
             session.delete(point)
     route.geometry = from_shape(line, srid=4326)
     route.length_m = new.length
+    rename(route, name, session)
     end.status, end.starts, end.decided_at = "ended", [start], datetime.utcnow()
     session.commit()
     # Suggested parts can be past the end. Hikes on them get checked again. After the
