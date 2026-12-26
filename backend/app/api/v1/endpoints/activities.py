@@ -42,6 +42,7 @@ from app.services.matching import (
     measure_on_trail,
     describe_part,
     trails_on_hike,
+    without_repeats,
 )
 from app.services.proposals import ProposalError, propose, recheck, withdraw
 from app.services.ranking_service import lock_user
@@ -504,7 +505,7 @@ def get_trails_on_hike(
             **describe_part(trail, fit.start_m, fit.end_m, session),
             "share": round(fit.on_trail, 2),
         }
-        for trail, fit in trails_on_hike(activity, session)
+        for trail, fit in without_repeats(activity, trails_on_hike(activity, session))
     ]
 
 

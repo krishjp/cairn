@@ -675,6 +675,22 @@ def test_trails_on_a_hike(client, three_trails):
     assert all(t["trail"]["is_one_way"] for t in found)  # Said beside the lengths
 
 
+def test_trails_sharing_a_path_are_offered_once(client, session, three_trails):
+    boat, ridge, _, hike = three_trails
+    line = from_shape(LineString([(6, 50.02), (6, 50.075)]), 4326)
+    longer = CanonicalRoute(
+        name="Ridge from further", geometry=line, length_m=TrailLine.of(line).length
+    )
+    session.add(longer)
+    session.commit()
+
+    url = f"{API}/activities/{hike.id}/trails"
+    offered = [t["trail"]["id"] for t in client.get(url).json()]
+    assert offered == [ridge.id, boat.id]  # Ridge was hiked more completely
+    # The other can still be chosen
+    assert client.post(url, json={"trail_ids": [longer.id]}).status_code == 200
+
+
 def test_choosing_several_trails(client, session, three_trails):
     boat, ridge, crossing, hike = three_trails
     url = f"{API}/activities/{hike.id}/trails"
