@@ -431,6 +431,40 @@ def find_match(
     return None, None
 
 
+def without_repeats(
+    activity: Activity, found: list[tuple[CanonicalRoute, Fit]]
+) -> list[tuple[CanonicalRoute, Fit]]:
+    """
+    Of the trails a hike went along, those that each account for a stretch of it the
+    others don't. Trails that share a path would otherwise all be offered.
+    """
+    if not found:
+        return []
+    hike = _Hike(hike_line(activity))
+    masks = []
+    for trail, _ in found:
+        flat = hike.local(TrailLine.of(trail.geometry).points)
+        segments = _tree(flat[:-1], flat[1:])
+        masks.append(_near(hike.points, segments, settings.MATCH_BUFFER_METERS))
+    covered = np.zeros(len(hike.weight), dtype=bool)
+    kept: set[int] = set()
+    while True:
+        new = [float(hike.weight[mask & ~covered].sum()) for mask in masks]
+        # Of those with about the most new ground, the one hiked most completely
+        best = max(
+            (i for i in range(len(found)) if new[i] >= 0.95 * max(new)),
+            key=lambda i: (
+                found[i][1].covered_m / trail_length(found[i][0]),
+                -found[i][0].id,
+            ),
+        )
+        # One is always offered, however short the hike
+        if best in kept or (kept and new[best] < MIN_SECTION_M):
+            return [f for i, f in enumerate(found) if i in kept]
+        kept.add(best)
+        covered |= masks[best]
+
+
 def trails_on_hike(
     activity: Activity, session: Session
 ) -> list[tuple[CanonicalRoute, Fit]]:

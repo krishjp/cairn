@@ -37,7 +37,7 @@ export function MatchSheet({ activity, ...props }: Props) {
   return activity && <Match key={activity.id} activity={activity} {...props} />;
 }
 
-type Step = 'suggestion' | 'search' | 'list' | 'range' | 'name';
+type Step = 'unmatched' | 'suggestion' | 'search' | 'list' | 'range' | 'name';
 
 function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable<Props['activity']> }) {
   const suggestion = activity.suggestion ?? null;
@@ -45,14 +45,16 @@ function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable
   const getPartRoute = usePartRoute();
   const { isBusy, run } = useOneAtATime();
   const search = useTrailSearch();
-  const [step, setStep] = useState<Step>(activity.proposal?.status === 'pending' ? 'name' : suggestion ? 'suggestion' : 'search');
+  // Strava doesn't let others see what comes from it
+  const canName = activity.source === 'gpx';
+  // With no one trail to suggest, say so first, and offer both ways on
+  const first: Step = suggestion ? 'suggestion' : canName && !activity.isSearchOnly ? 'unmatched' : 'search';
+  const [step, setStep] = useState<Step>(activity.proposal?.status === 'pending' ? 'name' : first);
   // The trail whose parts are being chosen from: the suggested one, or one found by searching
   const [trail, setTrail] = useState<TrailSummary | null>(suggestion?.trail ?? null);
   const [error, setError] = useState<string | null>(null);
   // Not known until the trails on this hike have loaded
   const [hasTrails, setHasTrails] = useState<boolean | null>(null);
-  // Strava doesn't let others see what comes from it
-  const canName = activity.source === 'gpx';
   const isSuggestedTrail = suggestion !== null && trail?.id === suggestion.trail.id;
 
   const submit = (action: () => Promise<void>) =>
@@ -78,6 +80,17 @@ function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable
     setError(null);
     setStep(next);
   };
+
+  if (step === 'unmatched') {
+    return (
+      <Sheet visible title="no matching trail" onClose={onClose}>
+        <Text style={styles.suggestion}>This hike doesn't match any one trail we know.</Text>
+        <Text style={sheetStyles.sub}>Pick the trails you hiked, or add it as a new route.</Text>
+        <SheetButton label="Select trails" onPress={() => goTo('search')} />
+        <SheetButton quiet label="Create a new route" onPress={() => goTo('name')} />
+      </Sheet>
+    );
+  }
 
   if (step === 'suggestion' && suggestion) {
     return (
@@ -125,7 +138,7 @@ function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable
 
   if (step === 'name') {
     return (
-      <Sheet visible title="name your route" onClose={onClose} onBack={() => goTo('search')}>
+      <Sheet visible title="name your route" onClose={onClose} onBack={() => goTo(first === 'unmatched' ? first : 'search')}>
         {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
         <NameRoute
           proposal={activity.proposal ?? null}
@@ -138,7 +151,7 @@ function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable
   }
 
   return (
-    <Sheet visible title="find the trail" onClose={onClose} onBack={suggestion ? () => goTo('suggestion') : undefined}>
+    <Sheet visible title="find the trail" onClose={onClose} onBack={first === 'search' ? undefined : () => goTo(first)}>
       {!activity.isSearchOnly && (
         <HikedTrails
           activityId={activity.id}
