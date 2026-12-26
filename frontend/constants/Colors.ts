@@ -1,6 +1,5 @@
 export const Colors = {
   background: '#0B0D0B', // Deepest Forest
-  backgroundGlow: '#17241A', // Canopy: the top of a page, fading into the background
   surface: '#161B16',    // Dark Foliage
   surfaceSecondary: '#212921', // Mossy Bark
   text: '#F5F7F5',       // Alpine Mist (Off-white)
