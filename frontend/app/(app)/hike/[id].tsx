@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +19,7 @@ import { goBack } from '../../../lib/navigation';
 import type { OffTrail } from '../../../lib/sections';
 import type { LinePoint } from '../../../lib/trailMap';
 import { LoadingBar } from '../../../components/LoadingBar';
+import { ElevationProfile } from '../../../components/ElevationProfile';
 
 interface Hike {
   trail: { id: number; name: string };
@@ -27,8 +28,12 @@ interface Hike {
   is_ranked: boolean;
   /** Only friends can see it. */
   is_private: boolean;
-  /** Hidden until the viewer has ranked enough hikes. */
+  /** Whether this hike has a review of its own. */
+  is_reviewed: boolean;
+  /** This hike's score. Hidden until the viewer has ranked enough hikes. */
   rating: number | null;
+  /** The one score of the trail, from all their reviews. */
+  trail_rating: number | null;
   review: string | null;
   reviewed_at: string | null;
   // Hikes from Strava show these only to the hiker
@@ -78,6 +83,20 @@ function HikePage({ id }: { id: string }) {
   );
   useReloadWhenBack(error === 'failed' && !hike, () => setAttempt((n) => n + 1));
 
+  // The trail's climbs, which the page does without if they can't be had
+  const [trail, setTrail] = useState<any>(null);
+  const trailId = hike?.trail.id;
+  useEffect(() => {
+    if (!trailId) return;
+    let isCurrent = true;
+    api(`/ranking/route/${trailId}`)
+      .then((found) => isCurrent && setTrail(found))
+      .catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
+  }, [api, trailId]);
+
   // Without a trail it has no page, and waits in My Rankings
   const leaveOrReload = (routeId?: number | null) =>
     routeId === null ? router.dismissTo('/dashboard?view=mylist') : setAttempt((n) => n + 1);
@@ -88,7 +107,8 @@ function HikePage({ id }: { id: string }) {
         { label: 'Time', value: (hike.elapsed_time ?? hike.moving_time) && formatDuration(hike.elapsed_time ?? hike.moving_time) },
         // Said only when rests make the two differ
         { label: 'Moving', value: hike.elapsed_time && hike.moving_time && hike.elapsed_time - hike.moving_time >= 60 ? formatDuration(hike.moving_time) : null },
-        { label: hike.is_mine ? 'Your score' : 'Their score', value: hike.rating?.toFixed(2) },
+        { label: 'This hike', value: hike.rating?.toFixed(2) },
+        { label: hike.is_mine ? 'Your trail score' : 'Their trail score', value: hike.trail_rating?.toFixed(2) },
       ].filter((fact) => fact.value)
     : [];
 
@@ -144,6 +164,13 @@ function HikePage({ id }: { id: string }) {
             </View>
           )}
 
+          {trail?.id === hike.trail.id && trail.elevation && trail.elevation_profile && trail.length_m ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Trail elevation</Text>
+              <ElevationProfile trail={trail} elevation={trail.elevation} profile={trail.elevation_profile} profileAt={trail.elevation_at} onPick={() => {}} />
+            </View>
+          ) : null}
+
           {hike.review && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Review</Text>
@@ -158,14 +185,14 @@ function HikePage({ id }: { id: string }) {
           {hike.is_mine && (
             <TouchableOpacity
               style={styles.textButton}
-              onPress={() => router.push(`/ranking?fixed_id=${hike.trail.id}${hike.is_ranked ? '&again=1' : ''}`)}
+              onPress={() => router.push(`/ranking?fixed_id=${hike.trail.id}&activity_id=${id}${hike.is_reviewed ? '&again=1' : ''}`)}
               accessibilityRole="button"
             >
-              <Text style={styles.textButtonText}>{hike.is_ranked ? 'Rerank or edit my review' : 'Rank this hike'}</Text>
+              <Text style={styles.textButtonText}>{hike.is_reviewed ? 'Rerank or edit this review' : hike.is_ranked ? 'Review this hike' : 'Rank this hike'}</Text>
             </TouchableOpacity>
           )}
-          {hike.is_mine && hike.is_ranked && (
-            <DeleteRankingButton trail={hike.trail} onDeleted={() => setAttempt((n) => n + 1)} />
+          {hike.is_mine && hike.is_reviewed && (
+            <DeleteRankingButton trail={hike.trail} hikeId={id} onDeleted={() => setAttempt((n) => n + 1)} />
           )}
         </ScrollView>
       )}

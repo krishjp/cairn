@@ -32,6 +32,7 @@ from app.services.gpx import (
 )
 from app.services.hike_page import describe_hike
 from app.services.hikes import set_hidden
+from app.services.reviews import averages, settle
 from app.services.matching import (
     describe_suggestion,
     get_suggestion,
@@ -568,6 +569,9 @@ def choose_trails(
             )
         return {"route_ids": route_ids}  # Chosen twice
 
+    before = averages(
+        current_user.id, {activity.canonical_route_id, route_ids[0]}, session
+    )
     activity.canonical_route_id = route_ids[0]
     activity.is_off_trail = False
     activity.match_confidence = 1.0  # Its owner said so
@@ -593,6 +597,7 @@ def choose_trails(
                 is_ignored=activity.is_ignored,
             )
         )
+    settle(current_user.id, before, session)
     session.commit()
     return {"route_ids": route_ids}
 

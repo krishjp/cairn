@@ -41,6 +41,8 @@ export interface TrailSummary {
 export interface Elevation {
   up_m: number;
   down_m: number;
+  low_m: number;
+  high_m: number;
   /** All the climbing on a path to a loop: there, around and back. */
   round_trip_up_m?: number;
 }
@@ -150,23 +152,23 @@ function roughFeet(meters: number): string {
 }
 
 /**
- * "2,100 ft up", for the same hike as `trailDistance`: all the climbing there and back, or
- * one way in the direction of the line. Then "4,300 ft up, 900 ft the other way" if that
- * differs a lot.
+ * "2,100 ft elevation gain", for the same hike as `trailDistance`: all the climbing there and back, or
+ * one way in the direction of the line. Then "4,300 ft elevation gain, 900 ft the other
+ * way" if that differs a lot.
  */
 export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): string | null {
   if (!trail.elevation || !trail.length_m) return null;
   const { up_m, down_m, round_trip_up_m } = trail.elevation;
   const how = howHiked(trail);
-  if (how === 'round trip') return `${roughFeet(round_trip_up_m ?? up_m + down_m)} up`; // What goes down has to be climbed on the way back
+  if (how === 'round trip') return `${roughFeet(round_trip_up_m ?? up_m + down_m)} elevation gain`; // What goes down has to be climbed on the way back
   const difference = Math.abs(up_m - down_m);
   const differs = how === 'one way' && difference > OTHER_WAY_M && difference > OTHER_WAY_SHARE * Math.max(up_m, down_m);
-  return `${roughFeet(up_m)} up${differs ? `, ${roughFeet(down_m)} the other way` : ''}`;
+  return `${roughFeet(up_m)} elevation gain${differs ? `, ${roughFeet(down_m)} the other way` : ''}`;
 }
 
 /**
  * For a trail's page: its distance and climb. Which short trails people hike through, with a
- * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft up"
+ * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft elevation gain"
  * and "2.1 mi one way". The comma keeps the climb with the walk it is for.
  */
 export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
@@ -175,6 +177,64 @@ export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): stri
   const roundTrip = facts.join(', ');
   return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
 }
+
+const FEET = (meters: number) => `${(Math.round((meters * FEET_PER_METER) / 10) * 10).toLocaleString('en-US')} ft`;
+
+// The server's smallest change that counts as climbing: see services/elevation.py
+const MIN_CHANGE_M = 2;
+
+/** Climbing and descending up to each height, ending at the totals the server worked out. */
+function climbedSoFar(heights: number[], totalUp: number, totalDown: number) {
+  let last = heights[0];
+  let up = 0;
+  let down = 0;
+  const soFar = heights.map((height) => {
+    const change = height - last;
+    if (Math.abs(change) > MIN_CHANGE_M) {
+      up += Math.max(change, 0);
+      down += Math.max(-change, 0);
+      last = height;
+    }
+    return { up, down };
+  });
+  // The chart has fewer heights than the totals came from, so it misses some bumps
+  return soFar.map((at) => ({ up: up ? (at.up / up) * totalUp : 0, down: down ? (at.down / down) * totalDown : 0 }));
+}
+
+// Grades from which a stretch is shaded as a climb or a steep one
+const HILLY = 0.08;
+const STEEP = 0.15;
+
+/**
+ * What the elevation chart draws for the same hike as `trailDistance`: its heights from
+ * start to finish, how far that is, the climbing and descending, and how steep each step
+ * between heights is (0 gentle, 1 hilly, 2 steep). `profile` and `profileAt`, how far
+ * along the line each height is, are what the server sends.
+ */
+export function elevationWalk(trail: Length & { length_m: number }, elevation: Elevation, profile: number[], profileAt: number[] = []) {
+  const { up_m, down_m, round_trip_up_m } = elevation;
+  const isRoundTrip = howHiked(trail) === 'round trip';
+  // The server already sends a path to a loop there, around and back
+  const thereAndBack = (values: number[]) => (isRoundTrip && !trail.loop_m ? [...values, ...[...values].reverse()] : values);
+  const heights = thereAndBack(profile);
+  const meters = isRoundTrip ? 2 * trail.length_m - (trail.loop_m ?? 0) : trail.length_m;
+  const total = round_trip_up_m ?? up_m + down_m;
+  const step = meters / (heights.length - 1);
+  return {
+    heights,
+    at: thereAndBack(profileAt),
+    meters,
+    gain: roughFeet(isRoundTrip ? total : up_m),
+    loss: roughFeet(isRoundTrip ? total : down_m),
+    soFar: climbedSoFar(heights, isRoundTrip ? total : up_m, isRoundTrip ? total : down_m),
+    steepness: heights.slice(1).map((height, i) => {
+      const grade = Math.abs(height - heights[i]) / step;
+      return grade >= STEEP ? 2 : grade >= HILLY ? 1 : 0;
+    }),
+  };
+}
+
+export const elevationFeet = (meters: number) => `${(Math.round((meters * FEET_PER_METER) / 10) * 10).toLocaleString('en-US')} ft`;
 
 /** Whether to ask which part of the trail was hiked. */
 export function hasParts(trail: TrailSummary): boolean {

@@ -29,6 +29,8 @@ export interface TrailMapProps {
   /** Metres from the start of the trail. Null until chosen. */
   start: number | null;
   end: number | null;
+  /** Metres from the start of a point to mark, as the one looked at on a chart. */
+  spot?: number | null;
   /** Answers where to zoom in instead, when too much of the trail is under the finger. */
   onTap: (tap: LngLat, zoom: number) => LngLat | null;
   /** The area on screen, each time it settles. */
@@ -163,7 +165,7 @@ export function boundsOf(line: LinePoint[], start: number | null, end: number | 
 }
 
 /** Everything drawn over the map. The layers in mapStyle.ts tell the parts apart by `role`. */
-export function trailFeatures({ line, places, start, end, routes, smooth }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end' | 'routes' | 'smooth'>): GeoJSON.FeatureCollection {
+export function trailFeatures({ line, places, start, end, routes, smooth, spot }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end' | 'routes' | 'smooth' | 'spot'>): GeoJSON.FeatureCollection {
   const feature = (geometry: GeoJSON.Geometry, properties: object): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
   const pointAt = (meters: number, properties: object) => feature({ type: 'Point', coordinates: coordinateAt(line, meters) }, properties);
   const rank = ({ kind }: TrailPoint) => (NAMED_FIRST.includes(kind) ? NAMED_FIRST.indexOf(kind) : NAMED_FIRST.length);
@@ -185,6 +187,7 @@ export function trailFeatures({ line, places, start, end, routes, smooth }: Pick
   if (start !== null && end !== null) features.push(feature(drawn(between(line, start, end), smooth), { role: 'part' }));
   if (start !== null) features.push(pointAt(start, { role: 'start' }));
   if (end !== null) features.push(pointAt(end, { role: 'end' }));
+  if (spot != null) features.push(pointAt(spot, { role: 'spot' }));
   return { type: 'FeatureCollection', features };
 }
 

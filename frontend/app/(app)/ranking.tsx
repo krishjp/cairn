@@ -53,7 +53,10 @@ export default function Ranking() {
   const insets = useSafeAreaInsets();
   const bottomPadding = { paddingBottom: insets.bottom + 40 };
   // `logged` is set when arriving from logging a hike, `again` to change a rating
-  const { fixed_id, logged, again } = useLocalSearchParams<{ fixed_id?: string; logged?: string; again?: string }>();
+  // `activity_id` is the hike being reviewed; without it, the one last reviewed
+  const { fixed_id, activity_id, logged, again } = useLocalSearchParams<{ fixed_id?: string; activity_id?: string; logged?: string; again?: string }>();
+  // Another hike on a ranked trail gets a review of its own, so nothing is "kept"
+  const [isNewReview, setIsNewReview] = useState(false);
   // The trail was ranked before: ask again, keeping what was said last time
   const [isAgain, setIsAgain] = useState(false);
   const [wasJustLogged, setWasJustLogged] = useState(false);
@@ -79,12 +82,12 @@ export default function Ranking() {
   // Not on `logged`, which is cleared once read
   useEffect(() => {
     start();
-  }, [fixed_id]);
+  }, [fixed_id, activity_id]);
 
   // Nothing is typed on the error page, and starting again only reads
   useReloadWhenBack(step === 'error', () => start());
 
-  const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${routeId}`;
+  const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${activity_id ?? routeId}`;
 
   const changeComment = (text: string) => {
     setPublicComment(text);
@@ -96,6 +99,7 @@ export default function Ranking() {
     setStep('loading');
     skippedIds.current = [];
     setIsAgain(false);
+    setIsNewReview(false);
     setSummary(null);
     setPublicComment('');
     savedComment.current = '';
@@ -109,13 +113,18 @@ export default function Ranking() {
       if (logged) router.setParams({ logged: undefined });
 
       const before = routes.find((r: any) => String(r.id) === fixed_id && r.is_ranked);
-      if (before && (logged || again || draft !== null)) {
-        setIsAgain(true);
-        savedComment.current = before.public_comment ?? '';
+      // What was said of this hike in particular
+      const reviewed = activity_id ? await api(`/activities/${activity_id}`) : null;
+      if (before && (activity_id || logged || again || draft !== null)) {
+        const isNew = reviewed !== null && !reviewed.is_reviewed;
+        setIsNewReview(isNew);
+        setIsAgain(!isNew);
+        savedComment.current = isNew ? '' : (reviewed ? reviewed.review : before.public_comment) ?? '';
         savedPrivate.current = before.is_private;
         setIsPrivate(before.is_private);
         setPublicComment(draft ?? savedComment.current);
-        setHike({ ...before, strava_notes: before.notes });
+        // The level marked "now" is the trail's, which isn't this one review's
+        setHike({ ...before, strava_notes: before.notes, bucket: reviewed ? undefined : before.bucket });
         setStep('bucket');
         return;
       }
@@ -200,7 +209,7 @@ export default function Ranking() {
       const comment = publicComment.trim();
       await api('/ranking/initialize-with-bucket', {
         method: 'POST',
-        query: { route_id: hike.id, bucket, update: isAgain },
+        query: { route_id: hike.id, bucket, update: isAgain, ...(activity_id && { activity_id }) },
         body: { public_comment: comment, is_private: isPrivate },
       });
       await storage.remove(draftKey(hike.id)).catch(() => {});
@@ -215,6 +224,7 @@ export default function Ranking() {
       if (hasChanges) {
         await api(`/ranking/comment/${hike.id}`, {
           method: 'PUT',
+          query: activity_id ? { activity_id } : undefined,
           body: { public_comment: publicComment, is_private: isPrivate },
         });
       }
@@ -305,14 +315,18 @@ export default function Ranking() {
           automaticallyAdjustKeyboardInsets
         >
           <View style={styles.header}>
-            <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{isAgain ? 'once more' : 'initial feeling'}</Text>
-            <Text style={styles.headerPart}>noun • <Text style={styles.subheading}>{isAgain ? 'second thoughts' : 'first impression'}</Text></Text>
+            <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{isAgain ? 'once more' : isNewReview ? 'another day' : 'initial feeling'}</Text>
+            <Text style={styles.headerPart}>noun • <Text style={styles.subheading}>{isAgain ? 'second thoughts' : isNewReview ? 'a new visit' : 'first impression'}</Text></Text>
             <Text style={styles.headerDefinition}>
+              {wasJustLogged && (isAgain || isNewReview) ? 'Your hike was added. ' : ''}
               {isAgain
-                ? `${wasJustLogged ? 'Your hike was added. ' : ''}How do you feel now about `
-                : 'How would you broadly categorize your experience on '}
+                ? 'How do you feel now about '
+                : isNewReview
+                  ? 'How was it this time on '
+                  : 'How would you broadly categorize your experience on '}
               <Text style={{ fontWeight: '700', color: Colors.text }}>{hike.name}</Text>?
               {isAgain ? ' Pick one to compare it with your other hikes again.' : ''}
+              {isNewReview ? " Your score of the trail is the average of your hikes' reviews." : ''}
             </Text>
           </View>
 

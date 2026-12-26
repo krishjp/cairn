@@ -46,12 +46,12 @@ function LogHike({ trail, onClose }: { trail: TrailSummary; onClose: () => void 
       setError(null);
       try {
         const routeId = await getPartRoute(trail.id, part);
-        await api('/activities/manual', {
+        const { activity } = await api<{ activity: { id: string } }>('/activities/manual', {
           method: 'POST',
           body: { route_id: routeId, hiked_on: day, moving_time: toSeconds(hours, minutes) },
         });
         onClose();
-        router.push(`/ranking?fixed_id=${routeId}&logged=1`);
+        router.push(`/ranking?fixed_id=${routeId}&activity_id=${activity.id}&logged=1`);
       } catch (e: any) {
         setError(e.message);
       }

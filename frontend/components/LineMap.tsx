@@ -17,12 +17,14 @@ interface Props {
   places?: TrailPoint[];
   /** For a saved trail: the address its map was saved from. */
   tiles?: string;
+  /** Metres along the line of a point to mark. */
+  spot?: number | null;
 }
 
 const NO_PLACES: TrailPoint[] = [];
 
 /** A whole route on a map, only to look at. */
-export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles }: Props) {
+export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -48,6 +50,7 @@ export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES
           tiles={tiles}
           start={0}
           end={line[line.length - 1][2]}
+          spot={spot}
           onTap={() => null}
           onView={() => {}}
           onFail={() => setHasFailed(true)}

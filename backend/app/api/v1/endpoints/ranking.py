@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import case
 from sqlmodel import Session, select, func, text, or_
 from typing import Annotated, List, Optional
 from app.core.client_ip import client_ip
@@ -11,6 +12,7 @@ from app.models.models import (
     UserRouteRating,
     Follow,
     Comparison,
+    HikeReview,
     RouteProposal,
     ROUTE_UNSENT,
     activity_fields,
@@ -20,10 +22,19 @@ from app.models.models import (
 )
 import random
 import math
+import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
-from app.services.elevation import elevation_of
-from app.services.hike_page import reviewed_hikes
+from app.services.elevation import elevation_of, elevation_profile
+from app.services.hike_page import maps_of, reviewed_hikes
+from app.services.reviews import (
+    average,
+    delete_review,
+    reviews_of,
+    score_of,
+    settle,
+    write_review,
+)
 from app.services.ranking_service import (
     PUBLIC_LIST_MIN,
     Choices,
@@ -455,11 +466,13 @@ def initialize_with_bucket(
     update: bool = False,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
+    # The hike reviewed. Left out, it is the one last reviewed, else the latest
+    activity_id: Optional[uuid.UUID] = None,
 ):
     """
-    Sets the initial score for a hike based on the selected bucket. With `update`, a
-    trail already ranked is ranked again: the comment is replaced, the choices about
-    the trail start over, and so does the score if the bucket changed.
+    Reviews a hike with the selected bucket, and works out the trail's score from the
+    reviews of all hikes on it. A hike already reviewed only changes with `update`.
+    Reviewing starts the choices about the trail over.
     """
     if not session.get(CanonicalRoute, route_id):
         raise HTTPException(status_code=404, detail="Route not found")
@@ -472,20 +485,36 @@ def initialize_with_bucket(
 
     lock_user(current_user, session)
     logged = session.exec(
-        select(Activity.id).where(
+        select(Activity)
+        .where(
             Activity.user_id == current_user.id,
             Activity.canonical_route_id == route_id,
             Activity.is_ignored.is_(False),
         )
-    ).first()
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
+    ).all()
     if not logged:
         raise HTTPException(status_code=400, detail="Log this hike before ranking it.")
 
-    # Check if already ranked
     rating = session.get(UserRouteRating, (current_user.id, route_id))
-    if rating and not update:
+    reviews = reviews_of(current_user.id, route_id, session)
+    if activity_id:
+        activity = next((a for a in logged if a.id == activity_id), None)
+        if not activity:
+            raise HTTPException(status_code=404, detail="Hike not found.")
+        written = session.get(HikeReview, activity.id)
+        is_repeat = bool(rating and written)
+    else:
+        written, activity = reviews[0] if reviews else (None, logged[0])
+        is_repeat = bool(rating)
+
+    if is_repeat and not update:
         # A retry after a lost answer may carry a reworded review
-        if public_comment and public_comment != rating.public_comment:
+        if public_comment and written and public_comment != written.public_comment:
+            written.public_comment = public_comment
+            written.reviewed_at = rating.last_ranked_at = datetime.utcnow()
+            settle(current_user.id, {route_id: average(reviews)}, session)
+        elif public_comment and not written:
             rating.public_comment = public_comment
             rating.last_ranked_at = datetime.utcnow()
         if review and review.is_private is not None:
@@ -496,25 +525,26 @@ def initialize_with_bucket(
     # Map buckets to starting scores
     # 1: A Hill (0-3.9), 2: Another Hike (4-6.9), 3: Peak (7-10)
     score = {1: 2.0, 2: 5.5, 3: 8.5}[bucket]
-    name = {1: "A Hill", 2: "Another Hike", 3: "Peak"}[bucket]
 
-    is_new_score = not rating or assign_bucket_label(rating.rating_score) != name
+    before = {route_id: average(reviews)}
     if not rating:
         rating = UserRouteRating(
             user_id=current_user.id,
             canonical_route_id=route_id,
             is_private=current_user.is_private,
+            rating_score=score,
+            rating_mu=score,
         )
+    else:
+        forget_choices(current_user.id, route_id, session)
     if review and review.is_private is not None:
         rating.is_private = review.is_private
-    if is_new_score:  # In the same bucket, new choices move the score it has
-        rating.rating_score = rating.rating_mu = score
-    forget_choices(current_user, route_id, session)
     rating.rating_sigma = 1.0
-    rating.public_comment = public_comment
-    # When the hiker last said what they think: dates the review and orders the feed
+    # When the hiker last said what they think: orders the feed
     rating.last_ranked_at = datetime.utcnow()
     session.add(rating)
+    write_review(activity, score, public_comment, session)
+    settle(current_user.id, before, session)
     session.commit()
 
     return {"status": "success"}
@@ -524,24 +554,55 @@ def initialize_with_bucket(
 def change_comment(
     route_id: int,
     review: Review,
+    # The hike whose review to change. Left out, it is the one last reviewed
+    activity_id: Optional[uuid.UUID] = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """
-    Change the comment on a ranked trail or who sees it, and keep its rating. What
-    isn't sent stays as it is, and an empty comment removes the one there.
+    Change the comment on one review, or who sees the trail's reviews, and keep the
+    score. What isn't sent stays as it is, and an empty comment removes the one there.
     """
     lock_user(current_user, session)
     rating = session.get(UserRouteRating, (current_user.id, route_id))
     if not rating:
         raise HTTPException(status_code=404, detail="Rank this hike first.")
+    reviews = reviews_of(current_user.id, route_id, session)
+    written = next(
+        (r for r, a in reviews if activity_id in (None, a.id)),
+        None,
+    )
+    if activity_id and not written:
+        raise HTTPException(status_code=404, detail="Review not found.")
     if review.public_comment is not None:
         comment = review.public_comment.strip() or None
-        if comment != rating.public_comment:
-            rating.public_comment = comment
+        target = written or rating
+        if comment != target.public_comment:
+            target.public_comment = comment
             rating.last_ranked_at = datetime.utcnow()
+            if written:
+                # Its date stays, so that older reviews don't pass newer ones
+                settle(current_user.id, {route_id: average(reviews)}, session)
     if review.is_private is not None:
         rating.is_private = review.is_private
+    session.commit()
+    return {"status": "success"}
+
+
+@router.delete("/review/{activity_id}")
+def delete_one_review(
+    activity_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Deletes the review of one hike. The hike stays, and so do the other reviews of the
+    trail, which the score now comes from. Deleting twice is fine.
+    """
+    lock_user(current_user, session)
+    activity = session.get(Activity, activity_id)
+    if activity and activity.user_id == current_user.id:
+        delete_review(current_user, activity, session)
     session.commit()
     return {"status": "success"}
 
@@ -748,69 +809,116 @@ def get_route_detail(
         )
         circle_avg, circle_count = session.exec(circle_stmt).one()
 
-    # Reviews (using notes from Activities)
-    relevant_user_ids = (
-        [current_user.id] + list(friend_ids) if current_user else list(friend_ids)
-    )
+    # Whose reviews show under "friends"
+    relevant_user_ids = [current_user.id] + list(friend_ids)
 
-    friend_reviews = (
-        select(UserRouteRating, User.display_name)
-        .join(User, User.id == UserRouteRating.user_id)
-        .where(
-            UserRouteRating.canonical_route_id == route_id,
-            UserRouteRating.user_id.in_(relevant_user_ids),
-            is_live(),
-            visible_to(current_user.id),
-            UserRouteRating.public_comment.is_not(None),
-            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
+    # One entry for each review. A ranking from a hike that has since moved away has
+    # none, and shows the text it has
+    shown_reviews = (
+        select(
+            HikeReview.activity_id,
+            HikeReview.score,
+            HikeReview.public_comment,
+            HikeReview.reviewed_at,
+            Activity.user_id,
         )
-        .order_by(UserRouteRating.last_ranked_at.desc())
-        .limit(10)
+        .join(Activity, Activity.id == HikeReview.activity_id)
+        .where(Activity.canonical_route_id == route_id, Activity.is_ignored.is_(False))
+        .subquery()
     )
-    friends_list = [
-        {
-            "user_id": rating.user_id,
-            "user": name,
-            "text": rating.public_comment,
-            "date": as_utc(rating.last_ranked_at),
-            "is_private": rating.is_private,
-            "rating": round(rating.rating_score, 2) if show_scores else None,
-        }
-        for rating, name in session.exec(friend_reviews).all()
-    ]
-
-    global_reviews_stmt = (
-        select(UserRouteRating, User.display_name)
-        .join(User, User.id == UserRouteRating.user_id)
-        .where(
-            UserRouteRating.canonical_route_id == route_id,
-            is_live(),
-            UserRouteRating.public_comment.is_not(None),
-            func.btrim(UserRouteRating.public_comment, " \t\r\n") != "",
-            UserRouteRating.is_private.is_(False),
-        )
-        .order_by(UserRouteRating.last_ranked_at.desc())
-        .limit(10)
+    text_of = func.coalesce(
+        shown_reviews.c.public_comment,
+        case(
+            (shown_reviews.c.activity_id.is_(None), UserRouteRating.public_comment),
+        ),
     )
-    global_list = [
-        {
-            "user_id": rating.user_id,
-            "user": name,
-            "text": rating.public_comment,
-            "date": as_utc(rating.last_ranked_at),
-            "is_private": rating.is_private,
-            "rating": round(rating.rating_score, 2) if show_scores else None,
-        }
-        for rating, name in session.exec(global_reviews_stmt).all()
-    ]
+    written_at = func.coalesce(
+        shown_reviews.c.reviewed_at, UserRouteRating.last_ranked_at
+    )
 
-    # The page each review opens
-    reviews = friends_list + global_list
-    reviewers = {review["user_id"] for review in reviews}
-    hikes = reviewed_hikes(route_id, reviewers, current_user.id, session)
-    for review in reviews:
-        hike = hikes.get(review.pop("user_id"), (None, False))
-        review["activity_id"], review["has_map"] = hike
+    def latest_reviews(*who) -> list:
+        return session.exec(
+            select(
+                UserRouteRating,
+                User.display_name,
+                shown_reviews.c.activity_id,
+                text_of,
+                written_at,
+            )
+            .join(User, User.id == UserRouteRating.user_id)
+            .outerjoin(
+                shown_reviews, shown_reviews.c.user_id == UserRouteRating.user_id
+            )
+            .where(
+                UserRouteRating.canonical_route_id == route_id,
+                is_live(),
+                func.btrim(text_of, " \t\r\n") != "",
+                *who,
+            )
+            .order_by(written_at.desc(), shown_reviews.c.activity_id)
+            .limit(10)
+        ).all()
+
+    friend_rows = latest_reviews(
+        UserRouteRating.user_id.in_(relevant_user_ids), visible_to(current_user.id)
+    )
+    global_rows = latest_reviews(UserRouteRating.is_private.is_(False))
+
+    # Each reviewer's reviews, for the score of each
+    written = {
+        user_id: reviews_of(user_id, route_id, session)
+        for user_id in {row[0].user_id for row in friend_rows + global_rows}
+        | {current_user.id}
+    }
+    scores = {
+        review.activity_id: score_of(review, rating, average(written[rating.user_id]))
+        for rating in [row[0] for row in friend_rows + global_rows]
+        + ([personal] if personal else [])
+        for review, _ in written[rating.user_id]
+    }
+    maps = maps_of(
+        [row[2] for row in friend_rows + global_rows if row[2]],
+        current_user.id,
+        session,
+    )
+    # A review without a hike of its own opens the hiker's latest
+    latest = reviewed_hikes(
+        route_id,
+        {row[0].user_id for row in friend_rows + global_rows if not row[2]},
+        current_user.id,
+        session,
+    )
+
+    def entry(rating, name, activity_id, comment, date) -> dict:
+        score = scores.get(activity_id, rating.rating_score)
+        if not activity_id:
+            activity_id, has_map = latest.get(rating.user_id, (None, False))
+        else:
+            has_map = maps.get(activity_id, False)
+        return {
+            "user": name,
+            "text": comment,
+            "date": as_utc(date),
+            "is_private": rating.is_private,
+            "rating": round(score, 2) if show_scores else None,
+            "activity_id": activity_id,
+            "has_map": has_map,
+        }
+
+    friends_list = [entry(*row) for row in friend_rows]
+    global_list = [entry(*row) for row in global_rows]
+
+    # All of the viewer's own reviews, with or without text, to change one by one
+    my_reviews = [
+        {
+            "activity_id": activity.id,
+            "hiked_on": start_of(activity),
+            "reviewed_at": as_utc(review.reviewed_at),
+            "text": review.public_comment,
+            "rating": round(scores[review.activity_id], 2) if show_scores else None,
+        }
+        for review, activity in (written[current_user.id] if personal else [])
+    ]
 
     global_avg, _ = public_ratings([route_id], session).get(route_id, (None, 0))
 
@@ -821,6 +929,8 @@ def get_route_detail(
         )
     ).one()
 
+    heights, heights_at = elevation_profile(route, parent, session) or (None, None)
+
     return {
         **route.model_dump(exclude=ROUTE_UNSENT),
         "length_m": trail_length(route),
@@ -829,6 +939,8 @@ def get_route_detail(
         "section_count": section_count,
         "notices": notices_for(route, session),
         "elevation": elevation_of(route, parent, session),
+        "elevation_profile": heights,
+        "elevation_at": heights_at,
         "personal_rating": round(personal.rating_score, 2)
         if personal and show_scores
         else None,
@@ -843,6 +955,7 @@ def get_route_detail(
         if global_avg is not None and show_scores
         else None,
         "reviews": {"friends": friends_list, "global": global_list},
+        "my_reviews": my_reviews,
         "show_scores": show_scores,
         "hikes_until_scores": remaining,
     }

@@ -14,6 +14,7 @@ from app.models.models import (
     Comparison,
     EmailLogin,
     Follow,
+    HikeReview,
     RouteProposal,
     StravaAccount,
     User,
@@ -145,6 +146,20 @@ def export_account(user: User, session: Session) -> dict:
                 "last_ranked_at": as_utc(r.last_ranked_at),
             }
             for r in rows(UserRouteRating)
+        ],
+        "reviews": [
+            {
+                "activity_id": r.activity_id,
+                "score": r.score,
+                "public_comment": r.public_comment,
+                "reviewed_at": as_utc(r.reviewed_at),
+            }
+            for r in session.exec(
+                select(HikeReview)
+                .join(Activity, Activity.id == HikeReview.activity_id)
+                .where(Activity.user_id == user.id)
+                .order_by(HikeReview.reviewed_at)
+            ).all()
         ],
         "comparisons": [
             {

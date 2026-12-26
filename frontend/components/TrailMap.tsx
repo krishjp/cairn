@@ -6,12 +6,12 @@ import { boundsOf, MAP_PADDING, trailFeatures, TrailMapProps, ZOOM_STEP } from '
 import { ZoomButtons } from './ZoomButtons';
 
 /** The map on phones. TrailMap.web.tsx is the one for browsers. */
-export default function TrailMap({ line, places, start, end, routes, smooth, tiles, onTap, onView }: TrailMapProps) {
+export default function TrailMap({ line, places, start, end, routes, smooth, spot, tiles, onTap, onView }: TrailMapProps) {
   const map = useRef<MapRef>(null);
   const camera = useRef<CameraRef>(null);
   const [initialViewState] = useState(() => ({ bounds: boundsOf(line, start, end, routes), padding: MAP_PADDING }));
   const style = useMemo(() => (tiles ? offlineStyle(tiles) : mapStyle), [tiles]);
-  const data = useMemo(() => trailFeatures({ line, places, start, end, routes, smooth }), [line, places, start, end, routes, smooth]);
+  const data = useMemo(() => trailFeatures({ line, places, start, end, routes, smooth, spot }), [line, places, start, end, routes, smooth, spot]);
 
   return (
     <View style={styles.fill}>

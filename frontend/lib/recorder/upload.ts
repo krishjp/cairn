@@ -9,6 +9,8 @@ type Api = <T = any>(path: string, options?: Omit<ApiOptions, 'token'>) => Promi
 export interface Added {
   /** The trail the track follows, or null if it needs sorting. */
   routeId: number | null;
+  /** The hike it became, to review. */
+  activityId?: string;
   trailName: string | null;
   alreadyLogged: boolean;
   /** The hike was there, and now has this track. */
@@ -49,5 +51,5 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
 
   // Only for the message, so not worth failing over
   const trail = routeId === null ? null : await api(`/ranking/route/${routeId}`).catch(() => null);
-  return { routeId, trailName: trail?.name ?? null, alreadyLogged: result.already_logged, updated: result.updated ?? false, offTrail: result.off_trail ?? [] };
+  return { routeId, ...(result.activity && { activityId: result.activity.id }), trailName: trail?.name ?? null, alreadyLogged: result.already_logged, updated: result.updated ?? false, offTrail: result.off_trail ?? [] };
 }

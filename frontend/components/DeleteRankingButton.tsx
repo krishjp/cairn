@@ -9,10 +9,13 @@ interface Props {
   onDeleted: () => void;
   /** Shorter, where it shares a line */
   label?: string;
+  /** Deletes only the review of this hike, and leaves those of the others */
+  hikeId?: string;
 }
 
-/** Deletes the user's score and review of a trail, once they confirm. */
-export function DeleteRankingButton({ trail, onDeleted, label = 'Delete my ranking and review' }: Props) {
+/** Deletes the user's score and reviews of a trail, or one hike's review, once they confirm. */
+export function DeleteRankingButton({ trail, onDeleted, label, hikeId }: Props) {
+  const fullLabel = hikeId ? 'Delete this review' : 'Delete my ranking and reviews';
   const { api } = useAuth();
   const [isDeleting, setIsDeleting] = useState(false);
   // State updates too late to stop a fast double tap from asking twice
@@ -22,17 +25,23 @@ export function DeleteRankingButton({ trail, onDeleted, label = 'Delete my ranki
     if (isAsking.current) return;
     isAsking.current = true;
     try {
-      const isSure = await confirm(
-        'Delete your ranking?',
-        `Your score and review of ${trail.name} will be deleted. This can't be undone. Your hike stays logged, so you can rank it again.`,
-        'Delete'
-      );
+      const isSure = hikeId
+        ? await confirm(
+            'Delete this review?',
+            `Only this hike's review of ${trail.name} will be deleted, and your score will come from the rest. If it is your only one, the trail is no longer ranked. This can't be undone.`,
+            'Delete'
+          )
+        : await confirm(
+            'Delete your ranking?',
+            `Your score and every review of ${trail.name} will be deleted. This can't be undone. Your hikes stay logged, so you can rank it again.`,
+            'Delete'
+          );
       if (!isSure) return;
       setIsDeleting(true);
-      await api(`/ranking/route/${trail.id}`, { method: 'DELETE' });
+      await api(hikeId ? `/ranking/review/${hikeId}` : `/ranking/route/${trail.id}`, { method: 'DELETE' });
       onDeleted();
     } catch (e: any) {
-      notify("Couldn't delete your ranking", e.message);
+      notify("Couldn't delete that", e.message);
     } finally {
       isAsking.current = false;
       setIsDeleting(false);
@@ -45,9 +54,9 @@ export function DeleteRankingButton({ trail, onDeleted, label = 'Delete my ranki
       onPress={remove}
       disabled={isDeleting}
       accessibilityRole="button"
-      accessibilityLabel="Delete my ranking and review"
+      accessibilityLabel={fullLabel}
     >
-      <Text style={styles.text}>{label}</Text>
+      <Text style={styles.text}>{label ?? fullLabel}</Text>
     </TouchableOpacity>
   );
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byPopularity, byRating, hasParts, hikedLength, onTrail, pageFacts, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailClimb, trailDistance, withArticle } from './sections.ts';
+import { byPopularity, byRating, elevationWalk, hasParts, hikedLength, onTrail, pageFacts, parseMile, pickedName, pointAt, searchPoints, toMileText, toRange, trailClimb, trailDistance, withArticle } from './sections.ts';
 
 const MILE = 1609.34;
 
@@ -91,7 +91,7 @@ test('the loop at the end of a path is walked once', () => {
   // Burroughs Mountain Loop: 2.2 miles to a loop of 5.0
   const lollipop = { length_m: 7.27 * MILE, is_one_way: true, loop_m: 5.05 * MILE };
   assert.equal(trailDistance(lollipop), '9.5 mi round trip');
-  assert.equal(trailClimb({ ...lollipop, elevation: { up_m: 600, down_m: 400, round_trip_up_m: 700 } }), '2,300 ft up');
+  assert.equal(trailClimb({ ...lollipop, elevation: { up_m: 600, down_m: 400, round_trip_up_m: 700 } }), '2,300 ft elevation gain');
   // It leads back however long it is, but nobody walks 15 miles back for a loop at the end
   assert.equal(trailDistance({ length_m: 15 * MILE, is_one_way: true, loop_m: 12 * MILE }), '18.0 mi round trip');
   assert.equal(trailDistance({ length_m: 15 * MILE, is_one_way: true, loop_m: 0.2 * MILE }), '15.0 mi one way');
@@ -100,35 +100,52 @@ test('the loop at the end of a path is walked once', () => {
 test('the climb is for the same hike as the distance', () => {
   const elevation = { up_m: 600, down_m: 40 };
   const trail = { length_m: 3 * MILE, is_one_way: true, elevation };
-  assert.equal(trailClimb(trail), '2,100 ft up'); // There and back
+  assert.equal(trailClimb(trail), '2,100 ft elevation gain'); // There and back
   const section = { ...trail, parent: { id: 1, name: 'JMT' } };
-  assert.equal(trailClimb(section), '2,000 ft up, 150 ft the other way');
-  assert.equal(trailClimb({ ...trail, length_m: 12 * MILE }), '2,000 ft up, 150 ft the other way');
-  assert.equal(trailClimb({ ...section, elevation: { up_m: 600, down_m: 500 } }), '2,000 ft up');
-  assert.equal(trailClimb({ ...section, elevation: { up_m: 0, down_m: 760 } }), 'under 50 ft up, 2,500 ft the other way');
-  assert.equal(trailClimb({ ...trail, is_one_way: false, elevation: { up_m: 520, down_m: 515 } }), '1,700 ft up');
+  assert.equal(trailClimb(section), '2,000 ft elevation gain, 150 ft the other way');
+  assert.equal(trailClimb({ ...trail, length_m: 12 * MILE }), '2,000 ft elevation gain, 150 ft the other way');
+  assert.equal(trailClimb({ ...section, elevation: { up_m: 600, down_m: 500 } }), '2,000 ft elevation gain');
+  assert.equal(trailClimb({ ...section, elevation: { up_m: 0, down_m: 760 } }), 'under 50 ft elevation gain, 2,500 ft the other way');
+  assert.equal(trailClimb({ ...trail, is_one_way: false, elevation: { up_m: 520, down_m: 515 } }), '1,700 ft elevation gain');
 });
 
 test('a page says both ways to hike a short one-way trail', () => {
   const trail = { length_m: 2.07 * MILE, is_one_way: true, elevation: { up_m: 600, down_m: 40 } };
-  assert.deepEqual(pageFacts(trail), ['4.1 mi round trip, 2,100 ft up', '2.1 mi one way']);
+  assert.deepEqual(pageFacts(trail), ['4.1 mi round trip, 2,100 ft elevation gain', '2.1 mi one way']);
   assert.deepEqual(pageFacts({ ...trail, elevation: null }), ['4.1 mi round trip', '2.1 mi one way']);
   // A loop at the end leads back, so nobody hikes it through
   assert.deepEqual(pageFacts({ ...trail, loop_m: MILE, elevation: null }), ['3.1 mi round trip']);
-  assert.deepEqual(pageFacts({ ...trail, length_m: 12 * MILE }), ['12.0 mi one way', '2,000 ft up, 150 ft the other way']);
-  assert.deepEqual(pageFacts({ ...trail, is_one_way: false }), ['2.1 mi', '2,000 ft up']);
+  assert.deepEqual(pageFacts({ ...trail, length_m: 12 * MILE }), ['12.0 mi one way', '2,000 ft elevation gain, 150 ft the other way']);
+  assert.deepEqual(pageFacts({ ...trail, is_one_way: false }), ['2.1 mi', '2,000 ft elevation gain']);
   assert.deepEqual(pageFacts({ length_m: null, is_one_way: true }), []);
 });
 
 test('the climb is rounded to what the map can tell', () => {
   const climb = (up_m) => trailClimb({ length_m: MILE, is_one_way: false, elevation: { up_m, down_m: up_m } });
-  assert.equal(climb(3), 'under 50 ft up');
-  assert.equal(climb(47), '150 ft up');
-  assert.equal(climb(14_300), '47,000 ft up');
+  assert.equal(climb(3), 'under 50 ft elevation gain');
+  assert.equal(climb(47), '150 ft elevation gain');
+  assert.equal(climb(14_300), '47,000 ft elevation gain');
 });
 
 test('no climb without heights or a length', () => {
   assert.equal(trailClimb({ length_m: MILE, elevation: null }), null);
   assert.equal(trailClimb({ length_m: MILE }), null);
   assert.equal(trailClimb({ length_m: null, elevation: { up_m: 9, down_m: 9 } }), null);
+});
+
+test('the elevation chart covers the whole hike, there and back', () => {
+  const trail = { length_m: 3300, is_one_way: true };
+  const walk = elevationWalk(trail, { up_m: 640, down_m: 0, low_m: 100, high_m: 740 }, [100, 120, 740]);
+  assert.deepEqual(walk.heights, [100, 120, 740, 740, 120, 100]);
+  assert.equal(walk.meters, 6600);
+  assert.equal(walk.gain, walk.loss);
+  assert.deepEqual(walk.steepness, [0, 2, 0, 2, 0]);
+});
+
+test('the elevation chart says how much was climbed by each point', () => {
+  const trail = { length_m: 3300, is_one_way: true };
+  const { soFar } = elevationWalk(trail, { up_m: 700, down_m: 0, low_m: 100, high_m: 740 }, [100, 120, 740]);
+  assert.deepEqual(soFar[0], { up: 0, down: 0 });
+  assert.deepEqual(soFar[2], { up: 700, down: 0 });
+  assert.deepEqual(soFar.at(-1), { up: 700, down: 700 });
 });

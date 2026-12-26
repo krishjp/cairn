@@ -50,6 +50,29 @@ class UserRouteRating(SQLModel, table=True):
     canonical_route: "CanonicalRoute" = Relationship(back_populates="user_ratings")
 
 
+class HikeReview(SQLModel, table=True):
+    """
+    What a hiker thought of one hike. Their score of a trail is worked out from these:
+    see services/reviews.py. Who sees them is set on the trail's UserRouteRating.
+    """
+
+    __tablename__ = "hike_reviews"
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    # The starting score of the level picked: A Hill, Another Hike or Peak
+    score: float = Field(sa_column=Column(Float, nullable=False))
+    public_comment: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    reviewed_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, default=datetime.utcnow, nullable=False),
+    )
+
+
 class User(SQLModel, table=True):
     __tablename__ = "users"
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

@@ -203,3 +203,48 @@ def test_a_trail_changed_meanwhile_is_left_for_next_time(
     monkeypatch.setattr(session, "rollback", lambda: None)
     run(session, monkeypatch, trail)
     assert session.get(TrailElevation, trail.id) is None
+
+
+def test_a_chart_profile_runs_from_one_end_to_the_other(session):
+    route = CanonicalRoute(
+        name="Profile Ridge",
+        geometry=from_shape(LineString([(-119, 37), (-118.99, 37)]), srid=4326),
+    )
+    session.add(route)
+    session.flush()
+    assert elevation.elevation_profile(route, None, session) is None
+    line = TrailLine.of(route.geometry)
+    heights = [1000 + 10 * i for i in range(int(line.length // elevation.STEP_M) + 2)]
+    session.add(
+        TrailElevation(route_id=route.id, **elevation.elevation_from(line, heights))
+    )
+    session.flush()
+    profile, at = elevation.elevation_profile(route, None, session)
+    assert len(profile) == len(at) == elevation.CHART_POINTS
+    assert at[0] == 0 and at[-1] == pytest.approx(line.length, abs=0.1)
+    assert profile == sorted(profile) and profile[-1] > profile[0]
+
+
+def test_a_path_to_a_loop_is_charted_as_it_is_walked(session):
+    # East along the path, round a square, and ending where the square began
+    corners = [(-119, 37), (-118.99, 37), (-118.98, 37), (-118.98, 37.01),
+               (-118.99, 37.01), (-118.99, 37)]  # fmt: skip
+    route = CanonicalRoute(
+        name="Lollipop", geometry=from_shape(LineString(corners), srid=4326)
+    )
+    session.add(route)
+    session.flush()
+    line = TrailLine.of(route.geometry)
+    path, _ = line.end_loop
+    # Climbs along the path, and is level round the loop
+    steps = int(line.length // elevation.STEP_M) + 2
+    heights = [100 + min(i * elevation.STEP_M, path) / 10 for i in range(steps)]
+    session.add(
+        TrailElevation(route_id=route.id, **elevation.elevation_from(line, heights))
+    )
+    session.flush()
+    profile, at = elevation.elevation_profile(route, None, session)
+    assert at[0] == at[-1] == 0 and max(at) == pytest.approx(line.length, abs=30)
+    assert profile[0] == pytest.approx(100, abs=3)
+    assert profile[-1] == pytest.approx(profile[0], abs=0.2)
+    assert profile[len(profile) // 2] == pytest.approx(100 + path / 10, abs=3)
