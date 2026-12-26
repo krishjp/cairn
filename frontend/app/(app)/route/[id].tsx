@@ -358,7 +358,8 @@ function RouteDetailScreen() {
         photos={images}
         index={viewing}
         onChange={(index) => {
-          setViewing(index);
+          // The photos can report a last scroll while closing, which must not open them again
+          setViewing((open) => (open === null ? null : index));
           setCurrentImageIndex(index);
         }}
         onClose={() => setViewing(null)}
