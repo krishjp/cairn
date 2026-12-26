@@ -9,7 +9,7 @@ from app.api.deps import (
     get_optional_user,
 )
 from app.services.notices import closed_routes
-from app.services.ranking_service import can_see_scores, lock_user, public_ratings
+from app.services.ranking_service import lock_user, public_ratings
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -106,7 +106,7 @@ def search_routes(
     )
     rows = session.exec(stmt).all()
     ratings = {}
-    if current_user and can_see_scores(current_user, session):
+    if current_user:
         ratings = public_ratings([r.id for r, _, _ in rows], session)
     closed = closed_routes([r for r, _, _ in rows], session)
     return [
@@ -192,12 +192,10 @@ def get_sections(
     ).all()
 
     ratings = public_ratings([s.id for s in sections], session)
-    show_scores = can_see_scores(current_user, session)
 
     def rank(section: CanonicalRoute):
-        # The order would give the scores away, so it is by position until they show
         rating, _ = ratings.get(section.id, (0, 0))
-        return (-rating if show_scores else 0, section.start_m, section.end_m)
+        return (-rating, section.start_m, section.end_m)
 
     return {
         "trail": {
@@ -207,7 +205,7 @@ def get_sections(
             **line_facts(trail),
         },
         "sections": [
-            section_summary(s, ratings, show_scores) for s in sorted(sections, key=rank)
+            section_summary(s, ratings) for s in sorted(sections, key=rank)
         ],
         "points": [
             p.model_dump(include={"id", "name", "kind", "distance_m"}) for p in points
@@ -240,9 +238,8 @@ def create_section(
     session.commit()
     session.refresh(section)
     ratings = public_ratings([section.id], session)
-    show_scores = can_see_scores(current_user, session)
     return {
-        "section": section_summary(section, ratings, show_scores),
+        "section": section_summary(section, ratings),
         "created": created,
     }
 
@@ -283,9 +280,7 @@ def get_bookmarks(
         select(CanonicalRoute).join(Bookmark).where(Bookmark.user_id == current_user.id)
     )
     results = session.exec(stmt).all()
-    ratings = {}
-    if can_see_scores(current_user, session):
-        ratings = public_ratings([r.id for r in results], session)
+    ratings = public_ratings([r.id for r in results], session)
     return [
         {
             "id": r.id,

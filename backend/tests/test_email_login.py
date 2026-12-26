@@ -321,7 +321,14 @@ def test_email_is_sent_over_verified_tls(anon, monkeypatch):
     assert smtp.starttls.call_args.kwargs["context"].check_hostname
     message = smtp.send_message.call_args.args[0]
     assert message["To"] == EMAIL
-    assert re.search(r"\b\d{6}\b", message.get_content())
+    text = message.get_body(("plain",)).get_content()
+    html = message.get_body(("html",)).get_content()
+    code = re.search(r"\b\d{6}\b", text)[0]
+    link = re.search(r"https?://\S+", text)[0]
+    # The same link, as a button rather than written out
+    assert code in html and f'href="{link.replace("&", "&amp;")}"' in html
+    assert ">Sign in to Cairn</a>" in html
+    assert html.count("http") == 1
 
 
 def test_failed_email_is_reported(anon, monkeypatch):

@@ -456,8 +456,8 @@ def get_social_feed(
             # Get the actual rating given by THIS user for THIS trail
             user_rating_obj = ratings_dict.get((act.user_id, act.canonical_route_id))
 
-            # Only show scores if the viewer is calibrated
-            if show_scores and user_rating_obj:
+            # The viewer's own stay hidden until they are calibrated
+            if user_rating_obj and (show_scores or act.user_id != current_user.id):
                 raw_rating = user_rating_obj.rating_score
                 act_dict["global_rating"] = raw_rating
             else:

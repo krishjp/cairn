@@ -112,7 +112,7 @@ def test_turning_private_leaves_what_was_shared(client, session):
     assert public_score(client, route) == 9.0
 
 
-def test_no_scores_before_calibration(client, session):
+def test_only_their_own_scores_are_hidden_before_calibration(client, session):
     viewer = person(session, "viewer")
     friend = person(session, "friend")
     session.add(Follow(follower_id=viewer.id, followed_id=friend.id))
@@ -128,11 +128,14 @@ def test_no_scores_before_calibration(client, session):
         (None, None)
     ]
     friends = client.get(f"{API}/ranking/friends-leaderboard").json()
-    assert friends[0]["friends_avg_score"] is None
+    assert friends[0]["friends_avg_score"] == 9.0  # The friend's, so it shows
     search = client.get(f"{API}/routes/search", params={"q": route.name}).json()
     bookmarks = client.get(f"{API}/routes/bookmarks").json()
-    assert search[0]["rating"] is None and bookmarks[0]["rating"] is None
+    assert search[0]["rating"] == 6.5 and bookmarks[0]["rating"] == 6.5  # 9 and 4
     detail = client.get(f"{API}/ranking/route/{route.id}").json()
+    assert (detail["circle_avg"], detail["global_rating"]) == (9.0, 6.5)
+    assert detail["personal_rating"] is None
+    assert [r["rating"] for r in detail["my_reviews"]] in ([], [None])
     pair = client.get(f"{API}/ranking/next-pair", params={"fixed_route_id": route.id})
     for body in (mine["routes"][0], friends[0], detail, pair.json()["route_a"]):
         assert not {"rating_score", "rating_mu"} & set(body)

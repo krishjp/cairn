@@ -729,14 +729,10 @@ def get_friends_leaderboard(
         .order_by(text("avg_score DESC"))
     )
     results = session.exec(stmt).all()
-    show_scores = can_see_scores(current_user, session)
-    if not show_scores:  # The order would give the scores away
-        results = sorted(results, key=lambda row: row[0].name)
-
     return [
         {
             **route.model_dump(exclude=ROUTE_UNSENT),
-            "friends_avg_score": round(avg_score, 2) if show_scores else None,
+            "friends_avg_score": round(avg_score, 2),
             "friends_count": friend_count,
         }
         for route, avg_score, friend_count in results
@@ -900,7 +896,9 @@ def get_route_detail(
             "text": comment,
             "date": as_utc(date),
             "is_private": rating.is_private,
-            "rating": round(score, 2) if show_scores else None,
+            "rating": round(score, 2)
+            if show_scores or rating.user_id != current_user.id
+            else None,
             "activity_id": activity_id,
             "has_map": has_map,
         }
@@ -947,13 +945,9 @@ def get_route_detail(
         "is_ranked": personal is not None,
         "times_hiked": times_hiked,
         "last_hiked": start_of(last_hike) if last_hike else None,
-        "circle_avg": round(circle_avg, 2)
-        if circle_avg is not None and show_scores
-        else None,
+        "circle_avg": round(circle_avg, 2) if circle_avg is not None else None,
         "circle_count": circle_count,
-        "global_rating": round(global_avg, 2)
-        if global_avg is not None and show_scores
-        else None,
+        "global_rating": round(global_avg, 2) if global_avg is not None else None,
         "reviews": {"friends": friends_list, "global": global_list},
         "my_reviews": my_reviews,
         "show_scores": show_scores,

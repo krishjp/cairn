@@ -183,7 +183,7 @@ def get_or_create_section(
     return section, True
 
 
-def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -> dict:
+def section_summary(section: CanonicalRoute, ratings: dict) -> dict:
     rating, count = ratings.get(section.id, (None, 0))
     return {
         "id": section.id,
@@ -192,7 +192,7 @@ def section_summary(section: CanonicalRoute, ratings: dict, show_scores: bool) -
         "end_m": section.end_m,
         "length_m": section.length_m,
         **line_facts(section),
-        "rating": round(rating, 2) if show_scores and rating is not None else None,
+        "rating": round(rating, 2) if rating is not None else None,
         "rating_count": count,
     }
 

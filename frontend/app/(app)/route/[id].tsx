@@ -303,7 +303,7 @@ function RouteDetailScreen() {
                     >
                       <Text style={styles.sectionName}>{section.name}</Text>
                       <Text style={styles.sectionFacts}>
-                        {formatMiles(section.length_m)} • {section.rating === null || !route.show_scores ? '' : `${formatRating(section.rating)} • `}
+                        {formatMiles(section.length_m)} • {section.rating === null ? '' : `${formatRating(section.rating)} • `}
                         {section.rating_count === 0 ? 'not ranked yet' : `ranked by ${section.rating_count}`}
                       </Text>
                     </TouchableOpacity>

@@ -365,7 +365,7 @@ def test_no_section_of_a_section(client, me, jmt):
     assert create(client, -1, 0, 2000).status_code == 404
 
 
-def test_sections_are_best_rated_first_once_scores_show(client, session, me, jmt):
+def test_sections_are_best_rated_first(client, session, me, jmt):
     ids = [
         create(client, jmt.id, s, s + 5000).json()["section"]["id"] for s in (0, 9000)
     ]
@@ -381,20 +381,8 @@ def test_sections_are_best_rated_first_once_scores_show(client, session, me, jmt
     assert body["trail"]["length_m"] == jmt.length_m
     assert body["points"][0]["kind"] == "trailhead"
     assert [(s["id"], s["rating"], s["rating_count"]) for s in body["sections"]] == [
+        (ids[1], 9, 1),
         (ids[0], None, 0),
-        (ids[1], None, 1),
-    ]
-
-    for i in range(5):
-        route = CanonicalRoute(name=f"R{i}", geometry="LINESTRING(0 0, 1 1)")
-        session.add(route)
-        session.flush()
-        session.add(UserRouteRating(user_id=me.id, canonical_route_id=route.id))
-        add_hike(session, me.id, route.id)
-    body = client.get(f"{API}/routes/{jmt.id}/sections").json()
-    assert [(s["id"], s["rating"]) for s in body["sections"]] == [
-        (ids[1], 9),
-        (ids[0], None),
     ]
 
 
