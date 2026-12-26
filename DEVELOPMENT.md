@@ -217,6 +217,10 @@ To stop it, use `docker compose --env-file .env.production down`. That keeps the
 2. In Cloudflare, create a tunnel, point its public hostname at `http://web:8080`, and put its token in `TUNNEL_TOKEN`.
 3. Start it with `docker compose --env-file .env.production --profile tunnel up -d --build`.
 
+**Website hosted somewhere else:** set `API_URL` to the API's own address, point the tunnel at `http://web:8081`, which serves the API and no pages, and build the website with `EXPO_PUBLIC_API_URL` set to `API_URL`.
+
+To host those pages on Cloudflare, import the repository under **Workers & Pages** with root directory `frontend`, build command `npx expo export -p web --output-dir dist`, deploy command `npx wrangler deploy`, and `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SITE_URL` as build variables. `frontend/wrangler.jsonc` holds the site's address.
+
 Run the same command to update, after a backup. The database is brought up to date before the new backend starts. The site is briefly unavailable.
 
 Building the website is the heaviest step. On a server with little memory, build the images elsewhere, for the same kind of processor.
@@ -230,7 +234,7 @@ CAIRN_ENV_FILE=.env.production scripts/restore.sh ~/cairn-backups/cairn-backup-<
 Nothing runs them for you yet, and they save to the same machine. Schedule them with `cron` and copy the files elsewhere.
 
 ### The phone app
-It needs the site's address when it is built: set `EXPO_PUBLIC_API_URL` to `SITE_URL`. The website doesn't, since it calls the address it was loaded from.
+It needs the site's address when it is built: set `EXPO_PUBLIC_API_URL` to `SITE_URL`, or to `API_URL` if you set one. The website doesn't, since it calls the address it was loaded from.
 
 ---
 

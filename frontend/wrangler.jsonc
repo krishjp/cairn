@@ -1,0 +1,7 @@
+// The website on Cloudflare, as a Worker that only serves files. See DEVELOPMENT.md.
+{
+  "name": "cairn",
+  "compatibility_date": "2026-12-25",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "cairn.krishjp.com", "custom_domain": true }]
+}

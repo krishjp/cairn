@@ -42,3 +42,31 @@
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
+
+# The API alone, for a tunnel when the website is hosted somewhere else
+:8081 {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	@backend path /api/* /health
+	handle @backend {
+		request_body {
+			max_size 11MB
+		}
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+
+	handle_errors {
+		header Cache-Control no-store
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

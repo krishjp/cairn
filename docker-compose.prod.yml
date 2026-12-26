@@ -16,7 +16,8 @@ x-backend: &backend
     ENVIRONMENT: production
     DATABASE_URL: postgresql://${POSTGRES_USER:-cairn}:${POSTGRES_PASSWORD:?set it in .env.production}@db:5432/${POSTGRES_DB:-cairn}
     SECRET_KEY: ${SECRET_KEY:?set it in .env.production}
-    PUBLIC_API_URL: ${SITE_URL:?set it in .env.production}
+    # The API's own address, when the website is hosted somewhere else
+    PUBLIC_API_URL: ${API_URL:-${SITE_URL:?set it in .env.production}}
     ALLOWED_REDIRECT_ORIGINS: cairn-app://,${SITE_URL}
     # Safe only because Cloudflare's tunnel is the one way in, and it sets this itself
     CLIENT_IP_HEADER: CF-Connecting-IP
@@ -25,7 +26,7 @@ x-backend: &backend
     STRAVA_WEBHOOK_VERIFY_TOKEN:
     # Passed through only when set
     STRAVA_WEBHOOK_SUBSCRIPTION_ID:
-    STRAVA_REDIRECT_URI: ${SITE_URL}/api/v1/strava/callback
+    STRAVA_REDIRECT_URI: ${API_URL:-${SITE_URL}}/api/v1/strava/callback
     SMTP_HOST:
     SMTP_PORT: ${SMTP_PORT:-587}
     SMTP_USERNAME:
