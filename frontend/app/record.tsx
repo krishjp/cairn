@@ -490,7 +490,7 @@ function PastRecording(props: {
           {routeId === null ? (
             <Button label="Sort it out" onPress={() => router.dismissTo('/dashboard?view=mylist')} />
           ) : result && !result.alreadyLogged ? (
-            <Button label="Rank it" onPress={() => router.push(`/ranking?fixed_id=${routeId}&logged=1`)} />
+            <Button label="Rank it" onPress={() => router.push(`/ranking?fixed_id=${routeId}&activity_id=${result.activityId ?? ''}&logged=1`)} />
           ) : (
             <Button label="View trail" onPress={() => router.push(`/route/${routeId}`)} />
           )}

@@ -30,6 +30,8 @@ SMOOTH_POINTS = 5
 MIN_CHANGE_M = 2.0
 # Raise this when the numbers above change, so every trail is worked out again
 RECIPE = 1
+# Heights sent for a trail page's chart
+CHART_POINTS = 160
 
 
 class ServiceDown(Exception):
@@ -194,3 +196,45 @@ def elevation_of(
         "low_m": float(min(part)),
         "high_m": float(max(part)),
     }
+
+
+def elevation_profile(
+    route: CanonicalRoute, parent: Optional[CanonicalRoute], session: Session
+) -> Optional[tuple[list[float], list[float]]]:
+    """
+    Heights in metres at even distances along a trail or section, for a chart, and how
+    far along its line each one is, to show it on a map. A path to a loop goes as it is
+    walked: there, around and back. Anything else goes once along its line. None
+    wherever `elevation_of` is.
+    """
+    trail = parent or route
+    stored = session.get(TrailElevation, trail.id)
+    if not stored:
+        return None
+    line = TrailLine.of(trail.geometry)
+    if stored.line_key != line_key(line):
+        return None
+
+    # Stretches of the line in the order walked, each as (from, to)
+    if parent:
+        walk = [(route.start_m, route.end_m)]
+    elif line.end_loop:
+        start_m, end_m = line.end_loop
+        first, joins = (0.0, start_m) if start_m > 0 else (line.length, end_m)
+        walk = [(first, joins), (start_m, end_m), (joins, first)]
+    else:
+        walk = [(0.0, line.length)]
+    lengths = [abs(end - start) for start, end in walk]
+    walked = np.linspace(0, sum(lengths), CHART_POINTS)
+    ends = np.cumsum([0, *lengths])
+    on_line = np.interp(
+        walked,
+        np.ravel([(ends[i], ends[i + 1]) for i in range(len(walk))]),
+        np.ravel(walk),
+    )
+    heights = np.interp(on_line, _positions(line.length), stored.profile)
+    from_m = route.start_m if parent else 0.0
+    return (
+        [round(float(height), 1) for height in heights],
+        [round(float(at - from_m), 1) for at in on_line],
+    )

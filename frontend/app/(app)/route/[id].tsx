@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
+import { ElevationProfile } from '../../../components/ElevationProfile';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
@@ -59,6 +60,8 @@ function RouteDetailScreen() {
   const [viewing, setViewing] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   usePageTitle(route?.name ?? 'Trail');
+  // Where on the trail the elevation chart is being looked at, to mark on the map
+  const [spot, setSpot] = useState<{ id: string; meters: number } | null>(null);
   const insets = useSafeAreaInsets();
   // Once the photo has scrolled away, the status bar needs a background of its own
   const [isPastPhoto, setIsPastPhoto] = useState(false);
@@ -217,25 +220,61 @@ function RouteDetailScreen() {
           )}
 
           {route.is_ranked && (
-            <View style={styles.myRanking}>
-              <TouchableOpacity
-                style={styles.changeRating}
-                onPress={() => router.push(`/ranking?fixed_id=${route.id}&again=1`)}
-                accessibilityRole="button"
-                accessibilityLabel="Rerank or edit my review"
-              >
-                <Text style={styles.changeRatingText}>Rerank or edit</Text>
-              </TouchableOpacity>
-              <DeleteRankingButton trail={route} label="Delete ranking" onDeleted={() => setAttempt((n) => n + 1)} />
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Your reviews</Text>
+              {/* Not in a copy saved by an older version */}
+              {(route.my_reviews ?? []).map((review: any) => (
+                <View key={review.activity_id} style={styles.reviewCard}>
+                  <View style={styles.reviewUserRow}>
+                    <TouchableOpacity onPress={() => router.push(`/hike/${review.activity_id}`)} accessibilityRole="link">
+                      <Text style={styles.reviewUser}>
+                        {new Date(review.hiked_on ?? review.reviewed_at).toLocaleDateString()}
+                      </Text>
+                    </TouchableOpacity>
+                    {typeof review.rating === 'number' && (
+                      <View style={styles.reviewRatingBadge}>
+                        <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
+                      </View>
+                    )}
+                  </View>
+                  {review.text ? <Text style={styles.reviewText}>"{review.text}"</Text> : null}
+                  <View style={styles.myRanking}>
+                    <TouchableOpacity
+                      style={styles.changeRating}
+                      onPress={() => router.push(`/ranking?fixed_id=${route.id}&activity_id=${review.activity_id}&again=1`)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Rerank or edit this review"
+                    >
+                      <Text style={styles.changeRatingText}>Rerank or edit</Text>
+                    </TouchableOpacity>
+                    <DeleteRankingButton trail={route} hikeId={review.activity_id} label="Delete" onDeleted={() => setAttempt((n) => n + 1)} />
+                  </View>
+                </View>
+              ))}
+              <DeleteRankingButton trail={route} label="Delete whole ranking" onDeleted={() => setAttempt((n) => n + 1)} />
             </View>
           )}
 
           {drawn?.id === id && drawn.line.length > 1 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Map</Text>
-              <LineMap key={id} line={drawn.line} places={drawn.points} height={300} />
+              <LineMap key={id} line={drawn.line} places={drawn.points} height={300} spot={spot?.id === id ? spot.meters : null} />
             </View>
           )}
+
+          {route.elevation && route.elevation_profile && route.length_m ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Elevation</Text>
+              <ElevationProfile
+                key={id}
+                trail={route}
+                elevation={route.elevation}
+                profile={route.elevation_profile}
+                profileAt={route.elevation_at}
+                onPick={(meters) => setSpot({ id, meters })}
+              />
+            </View>
+          ) : null}
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle} accessibilityRole="header">About this hike</Text>
@@ -520,7 +559,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
-  myRanking: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16, marginTop: -12, marginBottom: Spacing.gap },
+  myRanking: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16, marginTop: 4 },
   changeRatingText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
   ratingGrid: {
     flexDirection: 'row',

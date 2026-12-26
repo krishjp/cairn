@@ -13,6 +13,7 @@ from app.models.models import (
     SOURCE_STRAVA,
     Activity,
     CanonicalRoute,
+    HikeReview,
     User,
     UserRouteRating,
     activity_fields,
@@ -23,6 +24,7 @@ from app.models.models import (
 from app.services.matching import near_line
 from app.services.ranking_service import can_see_scores, visible_to
 from app.services.recordings import off_trail_fields
+from app.services.reviews import average, reviews_of, score_of
 from app.services.trail_line import TrailLine
 
 # A track is shown from where it first comes this close to the trail to where it last
@@ -139,6 +141,15 @@ def reviewed_hikes(
     return {user_id: (hike_id, shows_map) for user_id, hike_id, shows_map in found}
 
 
+def maps_of(activity_ids: list, viewer_id: uuid.UUID, session: Session) -> dict:
+    """Whether each of these hikes has a map this person may see, by its id."""
+    hikes, has_map = _visible_hikes(viewer_id)
+    found = hikes.where(Activity.id.in_(activity_ids)).with_only_columns(
+        Activity.id, has_map
+    )
+    return dict(session.exec(found).all())
+
+
 def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
     """
     A hike's own page, or None if this person may not see it. Its line is [longitude,
@@ -159,6 +170,17 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
             if recording.raw_polyline is not None
             else []
         )
+    # This hike's own review. A ranking with none at all, as when the hike it was
+    # written on moved away, stands for any of its hikes
+    written = reviews_of(hiker.id, trail.id, session) if rating else []
+    review = session.get(HikeReview, activity.id) if rating else None
+    text = score = reviewed_at = None
+    if review:
+        text, reviewed_at = review.public_comment, review.reviewed_at
+        score = score_of(review, rating, average(written))
+    elif rating and not written:
+        text, reviewed_at = rating.public_comment, rating.last_ranked_at
+        score = rating.rating_score
     show_score = rating and can_see_scores(viewer, session)
     return {
         "id": activity.id,
@@ -167,13 +189,15 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         "is_mine": hiker.id == viewer.id,
         "is_ranked": rating is not None,
         "is_private": bool(rating and rating.is_private),
-        "rating": round(rating.rating_score, 2) if show_score else None,
-        "review": (rating.public_comment or "").strip() or None if rating else None,
+        "is_reviewed": review is not None,
+        "rating": round(score, 2) if show_score and score is not None else None,
+        "trail_rating": round(rating.rating_score, 2) if show_score else None,
+        "review": (text or "").strip() or None,
         # Only its hiker is asked about it
         "off_trail": off_trail_fields(activity, session)
         if hiker.id == viewer.id
         else None,
-        "reviewed_at": as_utc(rating.last_ranked_at) if rating else None,
+        "reviewed_at": as_utc(reviewed_at) if reviewed_at else None,
         **details,
     }
 

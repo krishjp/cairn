@@ -8,6 +8,7 @@ from sqlmodel import Session, delete, select
 from app.models.models import (
     Activity,
     CanonicalRoute,
+    HikeReview,
     RouteProposal,
     SectionSuggestion,
     User,
@@ -81,6 +82,8 @@ def _stays_on_trail(activity: Activity, session: Session) -> bool:
     if (
         activity.on_trail_m is not None
         or _parts_of(activity, session)
+        # What they wrote about the hike is about this trail
+        or session.get(HikeReview, activity.id)
         # Kept for hikes that matching left to the hiker
         or session.get(SectionSuggestion, activity.id)
         or session.get(RouteProposal, activity.id)

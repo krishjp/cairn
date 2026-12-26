@@ -149,6 +149,8 @@ export const trailLayers: Exclude<LayerSpecification, { type: 'background' }>[] 
   { id: 'trail-start', type: 'circle', ...trail, filter: hasRole('start'), paint: { 'circle-color': Colors.background, 'circle-radius': thinning(7, 4), 'circle-stroke-color': Colors.primary, 'circle-stroke-width': thinning(4, 2) } },
   { id: 'trail-route-start', type: 'circle', ...trail, filter: hasRole('route-start'), paint: { 'circle-color': Colors.background, 'circle-radius': 7, 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 4 } },
   { id: 'trail-end', type: 'circle', ...trail, filter: hasRole('end'), paint: { 'circle-color': Colors.primary, 'circle-radius': thinning(8, 5), 'circle-stroke-color': Colors.text, 'circle-stroke-width': thinning(2.5, 1.5) } },
+  // The point being looked at on the elevation chart
+  { id: 'trail-spot', type: 'circle', ...trail, filter: hasRole('spot'), paint: { 'circle-color': '#4AA8E0', 'circle-radius': 8, 'circle-stroke-color': Colors.text, 'circle-stroke-width': 3 } },
 ];
 
 /** Missing without a connection, which must not hide the rest. */

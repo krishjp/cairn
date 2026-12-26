@@ -14,6 +14,7 @@ from app.services import strava as strava_service
 from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
+from app.services.reviews import averages, settle
 from app.services.matching import (
     leave_out_drive,
     match_activity_to_route,
@@ -26,6 +27,7 @@ from app.models.models import (
     StravaAccount,
     Follow,
     CanonicalRoute,
+    HikeReview,
     UserRouteRating,
     activity_fields,
 )
@@ -428,6 +430,15 @@ def get_social_feed(
         ratings = session.exec(ratings_stmt).all()
         ratings_dict = {(r.user_id, r.canonical_route_id): r for r in ratings}
 
+    reviews = {
+        review.activity_id: review
+        for review in session.exec(
+            select(HikeReview).where(
+                HikeReview.activity_id.in_([act.id for act in activities])
+            )
+        ).all()
+    }
+
     result = []
     for act, act_dict in zip(activities, hikes_for(current_user, activities, session)):
         act_dict.pop("notes", None)
@@ -435,7 +446,9 @@ def get_social_feed(
 
         # Get public comment from pre-fetched ratings
         rating = ratings_dict.get((act.user_id, act.canonical_route_id))
-        act_dict["public_comment"] = rating.public_comment if rating else None
+        # What they said of this hike, else of the trail last
+        review = reviews.get(act.id) or rating
+        act_dict["public_comment"] = review.public_comment if review else None
         act_dict["is_private"] = bool(rating and rating.is_private)
 
         if act.canonical_route:
@@ -496,6 +509,8 @@ def promote_activity_to_route(
             status_code=409, detail="This hike is already on that trail."
         )
 
+    # Its review, if it has one, goes with it
+    before = averages(current_user.id, {activity.canonical_route_id, route_id}, session)
     activity.canonical_route_id = route_id
     activity.on_trail_m = activity.on_trail_s = None  # It was for another trail
     activity.is_off_trail = False
@@ -504,6 +519,7 @@ def promote_activity_to_route(
         whole = session.get(Activity, recording)
         activity.distance, activity.moving_time = measure_on_trail(whole, route)
     session.add(activity)
+    settle(current_user.id, before, session)
     session.commit()
     return {"status": "success"}
 

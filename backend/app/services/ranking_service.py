@@ -7,7 +7,14 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, func, select
 
 from app.core.config import settings
-from app.models.models import Activity, Comparison, Follow, User, UserRouteRating
+from app.models.models import (
+    Activity,
+    Comparison,
+    Follow,
+    HikeReview,
+    User,
+    UserRouteRating,
+)
 
 # Scaling factor for match quality
 QUALITY_NORMALIZER = math.sqrt(2 * settings.RANKING_BETA**2)
@@ -186,11 +193,11 @@ class Choices:
             self.move(loser_id, loser.rating_mu)
 
 
-def forget_choices(user: User, route_id: int, session: Session) -> None:
+def forget_choices(user_id: uuid.UUID, route_id: int, session: Session) -> None:
     """Drops the choices about a hike the hiker now feels differently about."""
     session.exec(
         delete(Comparison).where(
-            Comparison.user_id == user.id,
+            Comparison.user_id == user_id,
             or_(
                 Comparison.winner_route_id == route_id,
                 Comparison.loser_route_id == route_id,
@@ -201,16 +208,34 @@ def forget_choices(user: User, route_id: int, session: Session) -> None:
 
 def delete_rating(user: User, route_id: int, session: Session) -> None:
     """
-    Drops the score and review of a trail and the choices about it. Hikes that were
-    trimmed off the trail have nothing to ask about any more. The caller commits.
+    Drops the score of a trail, the reviews of the hikes on it and the choices about
+    it. The caller commits.
     """
-    rating = session.get(UserRouteRating, (user.id, route_id))
+    session.exec(
+        delete(HikeReview).where(
+            HikeReview.activity_id.in_(
+                select(Activity.id).where(
+                    Activity.user_id == user.id,
+                    Activity.canonical_route_id == route_id,
+                )
+            )
+        )
+    )
+    drop_score(user.id, route_id, session)
+
+
+def drop_score(user_id: uuid.UUID, route_id: int, session: Session) -> None:
+    """
+    Makes a trail not ranked. Hikes that were trimmed off it have nothing to ask
+    about any more. The caller commits.
+    """
+    rating = session.get(UserRouteRating, (user_id, route_id))
     if rating:
-        forget_choices(user, route_id, session)
+        forget_choices(user_id, route_id, session)
         session.delete(rating)
     session.exec(
         update(Activity)
-        .where(Activity.user_id == user.id, Activity.canonical_route_id == route_id)
+        .where(Activity.user_id == user_id, Activity.canonical_route_id == route_id)
         .values(is_off_trail=False)
     )
 

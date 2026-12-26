@@ -183,7 +183,7 @@ export default function Dashboard() {
       return;
     }
     if (upload.route_id) {
-      router.push(`/ranking?fixed_id=${upload.route_id}`);
+      router.push(`/ranking?fixed_id=${upload.route_id}&activity_id=${upload.activity.id}&logged=1`);
       return;
     }
     // No whole trail matched: it waits under "unranked", and the user can find its trail right away
