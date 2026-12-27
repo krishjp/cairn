@@ -17,7 +17,7 @@ export function TrailActions({ children }: { children: React.ReactNode }) {
   // Only while its page is the one on screen: others stay mounted beneath it
   useFocusEffect(useCallback(() => showBottomBar(), []));
   return (
-    <LinearGradient colors={['transparent', Colors.background]} locations={[0, 0.6]} style={[styles.bar, { paddingBottom: Math.max(insets.bottom - 8, 12) }]} pointerEvents="box-none">
+    <LinearGradient colors={['transparent', Colors.background]} locations={[0, 0.16]} style={[styles.bar, { paddingBottom: Math.max(insets.bottom - 8, 12) }]} pointerEvents="box-none">
       {children}
     </LinearGradient>
   );

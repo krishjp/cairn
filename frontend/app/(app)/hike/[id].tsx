@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +14,8 @@ import { mediaUrl } from '../../../lib/media';
 import { toDay } from '../../../lib/date';
 import { useArrived } from '../../../lib/photoQueue';
 import { LoadError } from '../../../components/LoadError';
-import { SCROLL_EDGES, Screen } from '../../../components/Screen';
+import { SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../../components/Screen';
+import { useWideHeight } from '../../../hooks/useWide';
 import { Colors } from '../../../constants/Colors';
 import { HEADING_SCALE, Spacing } from '../../../constants/Layout';
 import { useAuth } from '../../../context/AuthContext';
@@ -67,6 +68,7 @@ export default function HikeScreen() {
 function HikePage({ id }: { id: string }) {
   const { api } = useAuth();
   const insets = useSafeAreaInsets();
+  const mapHeight = useWideHeight(340, Math.min(useWindowDimensions().width, WIDE_CONTENT_WIDTH) - Spacing.screen * 2);
   const [hike, setHike] = useState<Hike | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -114,7 +116,7 @@ function HikePage({ id }: { id: string }) {
     : [];
 
   return (
-    <Screen edges={SCROLL_EDGES}>
+    <Screen wide edges={SCROLL_EDGES}>
       <TouchableOpacity style={styles.back} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
         <Ionicons name="chevron-back" size={24} color={Colors.text} />
       </TouchableOpacity>
@@ -168,7 +170,7 @@ function HikePage({ id }: { id: string }) {
 
           {hike.line.length > 1 && (
             <View style={styles.section}>
-              <LineMap line={hike.line} height={340} smooth pins={pins} onPin={setViewing} />
+              <LineMap line={hike.line} height={mapHeight} smooth pins={pins} onPin={setViewing} />
               {located.length > 0 && <Text style={[styles.note, { marginTop: -8 }]}>Tap a dot to see the photo taken there.</Text>}
               <Text style={[styles.note, { marginTop: located.length ? 0 : -8 }]}>Only the part on this trail is shown.</Text>
             </View>
