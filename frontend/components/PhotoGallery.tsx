@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
 import { Spacing } from '../constants/Layout';
@@ -32,6 +33,28 @@ export function PhotoGallery({ photos, isOpen, onClose, onRemove }: Props) {
   useEffect(() => {
     if (!isOpen) setViewing(null);
   }, [isOpen]);
+  // After one is removed, back to the grid. iOS shows a black screen if two full-screen
+  // views close at once, so with none left the grid waits for the viewer to go first
+  const count = useRef(photos.length);
+  useEffect(() => {
+    const isRemoved = photos.length < count.current;
+    count.current = photos.length;
+    if (!isRemoved) return;
+    setViewing(null);
+    if (photos.length) return;
+    const later = setTimeout(onClose, 600);
+    return () => clearTimeout(later);
+  }, [photos.length]);
+  // One full-screen view goes before the other, as when the last photo is removed
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => clearTimeout(leaving.current ?? undefined), []);
+  const openReview = (photo: Photo) => {
+    setViewing(null);
+    leaving.current = setTimeout(() => {
+      onClose();
+      router.push(`/hike/${photo.hike}`);
+    }, 600);
+  };
   const size = (width - GAP * (ACROSS - 1)) / ACROSS;
 
   // The latest day first, and those without a day last
@@ -68,13 +91,8 @@ export function PhotoGallery({ photos, isOpen, onClose, onRemove }: Props) {
           index={viewing}
           onChange={(index) => setViewing((open) => (open === null ? null : index))}
           onClose={() => setViewing(null)}
-          onRemove={
-            onRemove &&
-            ((photo) => {
-              setViewing(null);
-              onRemove(photo);
-            })
-          }
+          onRemove={onRemove}
+          onOpenReview={openReview}
         />
       </View>
     </Modal>

@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
-import { confirm, notify } from '../lib/dialogs';
+import { notify } from '../lib/dialogs';
+import { useRemovePhoto } from '../hooks/useRemovePhoto';
 import { mediaUrl, pickPhotos } from '../lib/media';
 import { addUploads, removeUpload, retryUpload, useUploads } from '../lib/photoQueue';
 import { PhotoGallery } from './PhotoGallery';
@@ -25,7 +26,7 @@ interface Props {
 
 /** The photos on one review, shown like a trail's, and those still on their way. */
 export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Props) {
-  const { api, user } = useAuth();
+  const { user } = useAuth();
   const waiting = useUploads(user?.id).filter((each) => each.activityId === activityId);
   const [index, setIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
@@ -41,16 +42,7 @@ export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Pr
     }
   };
 
-  const remove = async (photo: Photo) => {
-    setIsOpen(false);
-    if (!(await confirm('Remove this photo?', "It can't be brought back.", 'Remove'))) return;
-    try {
-      await api(`/photos/${photo.id}`, { method: 'DELETE' });
-      onChanged();
-    } catch (e: any) {
-      notify("Couldn't remove it", e.message);
-    }
-  };
+  const removePhoto = useRemovePhoto(onChanged);
 
   if (!shown.length && !waiting.length && !canAdd) return null;
 
@@ -60,6 +52,12 @@ export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Pr
         <View style={styles.header}>
           <PhotoHeader photos={shown} name={name} height={260} index={index % shown.length} onChange={setIndex} onOpen={() => setIsOpen(true)} />
         </View>
+      )}
+      {canAdd && shown.length > 0 && (
+        <TouchableOpacity style={styles.remove} onPress={() => removePhoto(shown[index % shown.length])} accessibilityRole="button">
+          <Ionicons name="trash-outline" size={18} color={Colors.error} />
+          <Text style={styles.removeText}>Remove this photo</Text>
+        </TouchableOpacity>
       )}
       {waiting.map((each) => (
         <View key={each.id} style={styles.waiting}>
@@ -81,7 +79,7 @@ export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Pr
           <Text style={styles.addText}>Add photos</Text>
         </TouchableOpacity>
       )}
-      <PhotoGallery photos={shown} isOpen={isOpen} onClose={() => setIsOpen(false)} onRemove={canAdd ? remove : undefined} />
+      <PhotoGallery photos={shown} isOpen={isOpen} onClose={() => setIsOpen(false)} onRemove={canAdd ? removePhoto : undefined} />
     </View>
   );
 }
@@ -93,6 +91,8 @@ const styles = StyleSheet.create({
   thumbnail: { width: 48, height: 48, borderRadius: 8 },
   status: { flex: 1, color: Colors.textSecondary, fontSize: 13 },
   action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  remove: { flexDirection: 'row', minHeight: 44, gap: 6, alignItems: 'center', justifyContent: 'center' },
+  removeText: { color: Colors.error, fontSize: 14, fontWeight: '600' },
   add: { flexDirection: 'row', minHeight: 48, gap: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.primary, borderRadius: Radius.control },
   addText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
 });

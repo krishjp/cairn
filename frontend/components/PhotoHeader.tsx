@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import type { Photo } from './PhotoViewer';
 
 interface Props {
@@ -15,10 +15,25 @@ interface Props {
 export function PhotoHeader({ photos, name, height, index, onChange, onOpen }: Props) {
   const [width, setWidth] = useState(0);
   const pages = useRef<ScrollView>(null);
-  // Follows the one left showing in the viewer
+  // Kept here while a finger is moving, so that the whole page isn't drawn again mid-swipe
+  const [shown, setShown] = useState(index);
+  // The one the scroll itself came to rest on, which needs no moving to
+  const settled = useRef(index);
+  const laidOut = useRef(0);
+  // Follows the one left showing in the viewer. Never moves a scroll the finger is driving
   useEffect(() => {
+    if (index === settled.current && width === laidOut.current) return;
+    settled.current = index;
+    laidOut.current = width;
+    setShown(index);
     pages.current?.scrollTo({ x: index * width, animated: false });
   }, [index, width]);
+
+  const pageAt = (x: number) => Math.min(Math.max(Math.round(x / width), 0), photos.length - 1);
+  const settle = (next: number) => {
+    settled.current = next;
+    if (next !== index) onChange(next);
+  };
 
   return (
     <View style={{ height }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
@@ -27,21 +42,26 @@ export function PhotoHeader({ photos, name, height, index, onChange, onOpen }: P
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        scrollEventThrottle={32}
+        scrollEventThrottle={16}
         onScroll={(event) => {
-          const next = width ? Math.round(event.nativeEvent.contentOffset.x / width) : index;
-          if (next !== index && next >= 0 && next < photos.length) onChange(next);
+          if (!width) return;
+          const next = pageAt(event.nativeEvent.contentOffset.x);
+          if (next !== shown) setShown(next);
+          // Browsers don't say when a scroll comes to rest
+          if (Platform.OS === 'web') settle(next);
         }}
+        onMomentumScrollEnd={(event) => width && settle(pageAt(event.nativeEvent.contentOffset.x))}
       >
-        {photos.map((photo) => (
+        {photos.map((photo, at) => (
           <TouchableOpacity key={photo.url} activeOpacity={0.9} onPress={onOpen} accessibilityRole="imagebutton" accessibilityLabel={`Photo of ${name}. Show it whole`}>
-            <Image source={{ uri: photo.url }} style={{ width, height }} resizeMode="cover" />
+            {/* A decoded photo is large: only the one showing and its neighbours are held */}
+            {Math.abs(at - shown) <= 1 ? <Image source={{ uri: photo.url }} style={{ width, height }} resizeMode="cover" /> : <View style={{ width, height }} />}
           </TouchableOpacity>
         ))}
       </ScrollView>
       {photos.length > 1 && (
         <View style={styles.dots} pointerEvents="none">
-          {photos.map((photo, at) => <View key={photo.url} style={[styles.dot, at === index && styles.dotOn]} />)}
+          {photos.map((photo, at) => <View key={photo.url} style={[styles.dot, at === shown && styles.dotOn]} />)}
         </View>
       )}
     </View>

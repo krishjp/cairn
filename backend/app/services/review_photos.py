@@ -16,6 +16,7 @@ from typing import Optional
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -24,6 +25,7 @@ from app.models.models import (
     CanonicalRoute,
     HikeReview,
     ReviewPhoto,
+    TrailCover,
     User,
     UserAvatar,
     UserRouteRating,
@@ -42,6 +44,8 @@ MAX_SIDE = 1600
 # Larger than any phone's photo, and small enough to open without running out of memory
 MAX_PIXELS = 60_000_000
 MAX_ON_TRAIL = 100
+# Another photo takes a trail's cover only by being this much better
+COVER_MARGIN = 0.05
 # The same distance from the trail as a recording's track is shown from
 JOINS_WITHIN_M = 50.0
 _DAY = 24 * 60 * 60
@@ -132,10 +136,16 @@ def photos_of(
     ]
 
 
-def public_photos(route_id: int, session: Session) -> list[dict]:
-    """The photos on a trail's reviews that everyone may see, the latest hikes first."""
-    rows = session.exec(
-        select(ReviewPhoto.id, ReviewPhoto.created_at, User.display_name, Activity)
+def _public(route_id: int):
+    """The photos on a trail's reviews that everyone may see."""
+    return (
+        select(
+            ReviewPhoto.id,
+            ReviewPhoto.created_at,
+            ReviewPhoto.quality,
+            User.display_name,
+            Activity,
+        )
         .join(HikeReview, HikeReview.activity_id == ReviewPhoto.activity_id)
         .join(Activity, Activity.id == HikeReview.activity_id)
         .join(User, User.id == Activity.user_id)
@@ -149,12 +159,91 @@ def public_photos(route_id: int, session: Session) -> list[dict]:
             Activity.is_ignored.is_(False),
             UserRouteRating.is_private.is_(False),
         )
+    )
+
+
+def _best(route_id: int, session: Session):
+    """The best scored of all of them, the earliest of equals."""
+    return session.exec(
+        _public(route_id)
+        .order_by(ReviewPhoto.quality.desc().nulls_last(), ReviewPhoto.created_at)
+        .limit(1)
+    ).first()
+
+
+def _stored_cover(route_id: int, session: Session):
+    """The cover as last chosen, unless it may no longer be shown."""
+    chosen = session.get(TrailCover, route_id)
+    if not chosen:
+        return None
+    return session.exec(
+        _public(route_id).where(ReviewPhoto.id == chosen.photo_id)
+    ).first()
+
+
+def _keep_cover(route_id: int, photo_id: uuid.UUID, session: Session) -> None:
+    # Its own transaction, as this is also done while a page is being read. Two at
+    # once may both choose, and the later one stands
+    chosen = insert(TrailCover).values(canonical_route_id=route_id, photo_id=photo_id)
+    with Session(session.get_bind()) as own:
+        own.exec(
+            chosen.on_conflict_do_update(
+                index_elements=["canonical_route_id"], set_={"photo_id": photo_id}
+            )
+        )
+        own.commit()
+
+
+def _cover(route_id: int, session: Session):
+    """The trail's cover, chosen anew only if there is none that may be shown."""
+    cover = _stored_cover(route_id, session)
+    if not cover:
+        cover = _best(route_id, session)
+        if cover:
+            _keep_cover(route_id, cover[0], session)
+    return cover
+
+
+def offer_cover(
+    route_id: int, session: Session, photo_id: Optional[uuid.UUID] = None
+) -> None:
+    """
+    Makes a photo the trail's cover if it is clearly better than the one there.
+    Without a photo, as when reviews have just been made public, the best one.
+    """
+    current = _stored_cover(route_id, session)
+    if not current:
+        _cover(route_id, session)
+        return
+    if photo_id:
+        new = session.exec(_public(route_id).where(ReviewPhoto.id == photo_id)).first()
+    else:
+        new = _best(route_id, session)
+    if new and (new[2] or 0) > (current[2] or 0) + COVER_MARGIN:
+        _keep_cover(route_id, new[0], session)
+
+
+def public_photos(route_id: int, session: Session) -> list[dict]:
+    """
+    The photos on a trail's reviews that everyone may see: the cover, then the rest
+    with the latest hikes first.
+    """
+    rows = session.exec(
+        _public(route_id)
         .order_by(Activity.start_date.desc().nulls_last(), ReviewPhoto.created_at)
         .limit(MAX_ON_TRAIL)
     ).all()
+    cover = _cover(route_id, session) if rows else None
+    if cover:
+        others = [row for row in rows if row[0] != cover[0]]
+        rows = [cover, *others][:MAX_ON_TRAIL]
+    # Each says which hike it is from, so that its review can be opened
     return [
-        _shown(id, name, start_of(activity) or as_utc(added))
-        for id, added, name, activity in rows
+        {
+            **_shown(id, name, start_of(activity) or as_utc(added)),
+            "hike": str(activity.id),
+        }
+        for id, added, _, name, activity in rows
     ]
 
 

@@ -21,6 +21,7 @@ from app.models.models import (
     UserAvatar,
 )
 from app.services.ranking_service import lock_user
+from app.services.photo_quality import quality
 from app.services.review_photos import (
     MAX_PER_HIKER,
     MAX_PER_REVIEW,
@@ -29,6 +30,7 @@ from app.services.review_photos import (
     address,
     avatar_urls,
     cleaned,
+    offer_cover,
     signature,
     spot_on_trail,
 )
@@ -152,9 +154,13 @@ def add_photo(
     route = session.get(CanonicalRoute, activity.canonical_route_id)
     spot = route and spot_on_trail(upload.lon, upload.lat, route)
     lon, lat = spot or (None, None)
-    photo = ReviewPhoto(activity_id=activity_id, data=data, lon=lon, lat=lat)
+    photo = ReviewPhoto(
+        activity_id=activity_id, data=data, quality=quality(data), lon=lon, lat=lat
+    )
     session.add(photo)
     session.commit()
+    if route:
+        offer_cover(activity.canonical_route_id, session, photo.id)
     return {"id": str(photo.id), "url": address(photo.id)}
 
 

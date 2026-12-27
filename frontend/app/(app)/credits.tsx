@@ -49,6 +49,15 @@ const SOURCES: { name: string; text: string; links: [string, string][] }[] = [
     text: "Trail photos. Each photo's author and licence are shown with it in the full photo view.",
     links: [['Commons', 'https://commons.wikimedia.org']],
   },
+  {
+    name: 'Photo scoring',
+    text: "Cover photos are chosen on Cairn's own server by Places365 (MIT, © Bolei Zhou and MIT CSAIL), idealo's image quality model (Apache 2.0) and OpenCV's YuNet (MIT, © Shiqi Yu).",
+    links: [
+      ['Places365', 'https://github.com/CSAILVision/places365'],
+      ['idealo', 'https://github.com/idealo/image-quality-assessment'],
+      ['YuNet', 'https://github.com/opencv/opencv_zoo'],
+    ],
+  },
 ];
 
 /** The article's title, from the end of its address. */

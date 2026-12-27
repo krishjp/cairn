@@ -4,6 +4,7 @@ from geoalchemy2.shape import to_shape
 from PIL import Image
 
 from app.api.v1.endpoints import photos
+from app.services import photo_quality, review_photos
 from app.services.review_photos import (
     AVATAR_SIDE,
     MAX_PER_REVIEW,
@@ -60,6 +61,7 @@ def test_a_photo_shows_on_the_hike_and_the_trail(client, session):
     assert [p["id"] for p in page["photos"]] == [added.json()["id"]]
     shown = client.get(f"{API}/ranking/route/{route.id}").json()["hiker_photos"]
     assert [p["id"] for p in shown] == [added.json()["id"]]
+    assert [p["hike"] for p in shown] == [hike["id"]]
     picture = client.get(added.json()["url"])
     assert picture.headers["content-type"] == "image/jpeg"
 
@@ -145,3 +147,75 @@ def test_too_many_uploads_are_refused(client, session, monkeypatch):
     codes = [upload(client, hike["id"], jpeg(20, 20)).status_code for _ in range(3)]
 
     assert codes == [200, 200, 429]
+
+
+def test_the_best_photo_is_the_cover(client, session, monkeypatch):
+    _, route, hike = reviewed_hike(client, session)
+    scores = iter([0.4, 0.8, 0.83])
+    monkeypatch.setattr(photos, "quality", lambda data: next(scores))
+    poor, good, _ = [upload(client, hike["id"]).json()["id"] for _ in range(3)]
+
+    shown = client.get(f"{API}/ranking/route/{route.id}").json()["hiker_photos"]
+
+    # The last is scarcely better than the good one, so the cover stays
+    assert shown[0]["id"] == good
+    assert poor in [p["id"] for p in shown[1:]]
+
+
+def test_a_photo_of_a_face_ranks_lower(monkeypatch):
+    without = photo_quality.quality(jpeg())
+    monkeypatch.setattr(photo_quality, "widest_face", lambda image: 0.3)
+
+    assert photo_quality.quality(jpeg()) < without / 2
+
+
+def test_the_models_score_a_photo_the_same_every_time():
+    first = photo_quality.quality(jpeg())
+
+    assert 0 <= first <= 1
+    assert photo_quality.quality(jpeg()) == first
+
+
+def scored(client, monkeypatch, hike, *scores):
+    """Adds a photo of each score to a hike, and returns their ids."""
+    left = iter(scores)
+    monkeypatch.setattr(photos, "quality", lambda data: next(left))
+    return [upload(client, hike["id"]).json()["id"] for _ in scores]
+
+
+def on_trail(client, route):
+    shown = client.get(f"{API}/ranking/route/{route.id}").json()["hiker_photos"]
+    return [p["id"] for p in shown]
+
+
+def test_a_removed_cover_gives_way_to_the_next_best(client, session, monkeypatch):
+    _, route, hike = reviewed_hike(client, session)
+    fair, best, poor = scored(client, monkeypatch, hike, 0.6, 0.9, 0.2)
+    assert on_trail(client, route)[0] == best
+
+    client.delete(f"{API}/photos/{best}")
+
+    assert on_trail(client, route) == [fair, poor]
+
+
+def test_friends_only_photos_lose_the_cover_until_public(client, session, monkeypatch):
+    _, route, hike = reviewed_hike(client, session)
+    [best] = scored(client, monkeypatch, hike, 0.9)
+    comment = f"{API}/ranking/comment/{route.id}"
+
+    client.put(comment, json={"is_private": True})
+    assert on_trail(client, route) == []
+    client.put(comment, json={"is_private": False})
+
+    assert on_trail(client, route) == [best]
+
+
+def test_the_cover_stays_however_many_come_after(client, session, monkeypatch):
+    _, route, hike = reviewed_hike(client, session)
+    monkeypatch.setattr(review_photos, "MAX_ON_TRAIL", 2)
+    best, *_ = scored(client, monkeypatch, hike, 0.9, 0.3, 0.3, 0.3)
+
+    shown = on_trail(client, route)
+
+    assert shown[0] == best
+    assert len(shown) == 2

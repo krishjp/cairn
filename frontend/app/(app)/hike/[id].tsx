@@ -16,6 +16,7 @@ import { Colors } from '../../../constants/Colors';
 import { HEADING_SCALE, Radius, Spacing } from '../../../constants/Layout';
 import { useAuth } from '../../../context/AuthContext';
 import { usePageTitle } from '../../../hooks/usePageTitle';
+import { useRemovePhoto } from '../../../hooks/useRemovePhoto';
 import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { ApiError } from '../../../lib/api';
 import { formatDuration, formatMiles } from '../../../lib/format';
@@ -70,6 +71,10 @@ function HikePage({ id }: { id: string }) {
   const arrived = useArrived();
   const [viewing, setViewing] = useState<number | null>(null);
   const located = useMemo(() => (hike?.photos ?? []).filter((photo) => photo.at).map((photo) => ({ ...photo, url: mediaUrl(photo.url) })), [hike]);
+  const removePhoto = useRemovePhoto(() => {
+    setViewing(null);
+    setAttempt((n) => n + 1);
+  });
   const pins = useMemo(() => located.map((photo) => photo.at!), [located]);
   usePageTitle(hike ? `${hike.hiker ?? 'Explorer'} on ${hike.trail.name}` : 'Hike');
 
@@ -192,7 +197,9 @@ function HikePage({ id }: { id: string }) {
           )}
         </ScrollView>
       )}
-      <PhotoViewer photos={located} index={viewing} onChange={(index) => setViewing((open) => (open === null ? null : index))} onClose={() => setViewing(null)} />
+      <PhotoViewer photos={located} index={viewing} onChange={(index) => setViewing((open) => (open === null ? null : index))} onClose={() => setViewing(null)}
+        onRemove={hike?.is_mine ? removePhoto : undefined}
+      />
     </Screen>
   );
 }
