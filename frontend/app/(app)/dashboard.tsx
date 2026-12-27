@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl } from 'react-native';
+import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
@@ -41,6 +41,14 @@ type ViewMode = 'feed' | 'mylist';
 /** From this width the profile menu drops from the avatar instead of rising from the bottom. */
 const WIDE_SCREEN = 768;
 
+/** Older posts are asked for once this many screens of the feed are left below. */
+const SCREENS_AHEAD = 4;
+/** How long to leave it after older posts couldn't be fetched. */
+const RETRY_AFTER_MS = 5000;
+
+/** The posts of both, once each: a new post at the top moves the older ones down a place. */
+const joined = (posts: any[], older: any[]) => [...posts, ...older.filter((post) => !posts.some((each) => each.id === post.id))];
+
 /** Unranked hikes go first, since they need the user's attention. */
 const unrankedFirst = (routes: any[]) => [...routes.filter((r) => !r.is_ranked), ...routes.filter((r) => r.is_ranked)];
 
@@ -69,6 +77,11 @@ export default function Dashboard() {
   const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>(keptList?.unmatched_activities ?? []);
   const [showScores, setShowScores] = useState(keptFeed?.show_scores ?? false);
   const [hikesUntilScores, setHikesUntilScores] = useState(keptFeed?.hikes_until_scores ?? 0);
+  const [hasOlder, setHasOlder] = useState<boolean>(keptFeed?.has_more ?? false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  // Read while scrolling, where state would be a moment behind
+  const older = useRef({ isLoading: false, failedAt: 0, shown: 0 });
+  older.current.shown = activities.length;
   // The loading bar only shows until a view first loads; later refreshes happen in place
   const [loadedViews, setLoadedViews] = useState<Record<ViewMode, boolean>>({ feed: !!keptFeed, mylist: !!keptList });
   const [hasError, setHasError] = useState(false);
@@ -104,7 +117,17 @@ export default function Dashboard() {
         if (mode === 'feed') {
           const data = await api('/strava/feed');
           writeCached('feed', user?.id, data);
-          setActivities(data.activities);
+          let posts = data.activities;
+          let more = !!data.has_more;
+          // Those already scrolled to are fetched again too, so that the page doesn't jump
+          const shown = older.current.shown;
+          if (more && shown > posts.length) {
+            const rest = await api('/strava/feed', { query: { offset: posts.length, limit: Math.min(shown - posts.length, 100) } });
+            posts = joined(posts, rest.activities);
+            more = !!rest.has_more;
+          }
+          setActivities(posts);
+          setHasOlder(more);
           setShowScores(data.show_scores);
           setHikesUntilScores(data.hikes_until_scores);
         } else {
@@ -150,6 +173,25 @@ export default function Dashboard() {
       setHasCountsError(true);
     }
   }, [api, user?.isAdmin]);
+
+  // Fetched before the end is reached, so that there is no wait there
+  const loadOlder = async ({ contentOffset, contentSize, layoutMeasurement }: NativeScrollEvent) => {
+    const state = older.current;
+    if (viewMode !== 'feed' || !hasOlder || state.isLoading || Date.now() - state.failedAt < RETRY_AFTER_MS) return;
+    if (contentSize.height - contentOffset.y - layoutMeasurement.height > SCREENS_AHEAD * layoutMeasurement.height) return;
+    state.isLoading = true;
+    setIsLoadingOlder(true);
+    try {
+      const data = await api('/strava/feed', { query: { offset: state.shown, limit: 20 } });
+      setActivities((posts) => joined(posts, data.activities));
+      setHasOlder(!!data.has_more);
+    } catch {
+      state.failedAt = Date.now();
+    } finally {
+      state.isLoading = false;
+      setIsLoadingOlder(false);
+    }
+  };
 
   // Re-fetch data whenever the screen comes into focus
   useFocusEffect(
@@ -268,6 +310,8 @@ export default function Dashboard() {
         <RecordingBanner />
         <ScrollView
           ref={scrollRef}
+          onScroll={({ nativeEvent }) => loadOlder(nativeEvent)}
+          scrollEventThrottle={200}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -403,6 +447,7 @@ export default function Dashboard() {
               <>
                 {!showScores && <ScoresHint remaining={hikesUntilScores} />}
                 {activities.map((item) => <ActivityCard key={item.id} item={item} />)}
+                {isLoadingOlder && <ActivityIndicator color={Colors.textSecondary} accessibilityLabel="Loading older posts" />}
               </>
             )
           ) : (

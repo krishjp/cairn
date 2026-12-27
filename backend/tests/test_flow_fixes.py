@@ -465,3 +465,20 @@ def test_a_bookmark_says_where_and_when(client, session):
         "Zion National Park, Utah",
     ]
     assert all(t["saved_at"] for t in saved)
+
+
+def test_the_feed_comes_a_page_at_a_time(client, session):
+    hiker = person(session, "hiker")
+    for number in range(5):
+        rate(session, hiker, trail(session, f"Trail {number}"), 5.0)
+    as_user(hiker)
+
+    def page(offset):
+        params = {"limit": 2, "offset": offset}
+        found = client.get(f"{API}/strava/feed", params=params).json()
+        return [a["id"] for a in found["activities"]], found["has_more"]
+
+    pages = [page(0), page(2), page(4)]
+    assert [more for _, more in pages] == [True, True, False]
+    ids = [id for found, _ in pages for id in found]
+    assert len(ids) == len(set(ids)) == 5

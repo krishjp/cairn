@@ -192,10 +192,7 @@ export default function UserScreen() {
               ) : tab === 'reviews' ? (
                 profile.reviews.map((review) => (
                   <TouchableOpacity key={review.activity_id} style={styles.card} onPress={() => router.push(`/hike/${review.activity_id}`)} accessibilityRole="link">
-                    <View style={styles.cardRow}>
-                      <Text style={styles.cardTitle} numberOfLines={2}>{review.trail}</Text>
-                      {review.rating !== null && <Text style={styles.score}>{formatRating(review.rating)}</Text>}
-                    </View>
+                    <Text style={styles.cardTitle} numberOfLines={2}>{review.trail}</Text>
                     <Text style={styles.cardNote}>
                       {new Date(review.date).toLocaleDateString()}
                       {review.is_private ? ' • Friends only' : ''}

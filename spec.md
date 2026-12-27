@@ -55,10 +55,11 @@ Unlike restaurants, hikes are lines, not points.
 - **Choices hold**: A hike always scores above those it was chosen over and below those chosen over it. Pairs whose order is already settled aren't asked.
 - **Public lists**: Trails with at least **3 ratings** come before the rest, so one person's favourite can't top them.
 - **Metric:** Human-readable **0.00 - 10.00 scale**.
-- **Calibration Phase**: Users must rank **5 trails** before they see any scores. The public trending list on the welcome screen is the exception.
-- **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden.
+- **Calibration Phase**: Users must rank **5 trails** before they see their own scores. Other people's and public averages show. The full rules are in [RANKING.md](RANKING.md).
+- **Scores of reviews**: Each review has a score of its own that is never shown, and a trail's score is their average.
+- **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden, and not if every hike they reviewed there is hidden.
 - **Public averages**: A friends-only rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average would give it away, so the average and count use public ratings only, and with none there is no score. Circle scores include the ratings of followed hikers that the viewer may see.
-- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket resets the score. They can also keep the rating and change only the comment or who can see it, and whichever they don't change stays. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
+- **Changing a rating**: From the trail page or My Rankings, or by logging the trail again, the hiker can rank it again. The choices about that trail start over, and a new bucket starts that review over. They can also keep the rating and change only the comment or who can see it, and whichever they don't change stays. Every hike on a trail is kept. The feed shows each hiker's trail once, and comparison votes don't reorder it.
 - **Deleting a rating**: From the trail page or the hike's page. The score, the review and the choices about that trail go. The hikes stay, as not ranked yet, and other scores don't change.
 - **Workflow:**
     - The hiker logs a hike, or matches one to a trail, and picks a bucket.
@@ -77,7 +78,7 @@ Unlike restaurants, hikes are lines, not points.
 
 ### E. Immersive Trail Discovery
 - **Route Detail Page**: Rich dictionary-inspired view for every trail. "Your hikes" lists each of the hiker's own, reviewed or not.
-- **Hikers' Photos**: Up to 10 on a review and 500 per hiker. The app shrinks them to 1600 px at most before sending, and the server makes each anew from its pixels, so nothing a camera writes into a file is kept. Lists show a smaller copy first. Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
+- **Hikers' Photos**: Up to 10 on a review and 500 per hiker. The app shrinks them to 1600 px at most before sending, and the server makes each anew from its pixels, so nothing a camera writes into a file is kept. Lists show a smaller copy first, which the phone keeps (up to 300 photos and profile pictures, removed on sign-out). Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
 - **Trail Photos**: The trail page's header shows a cover chosen from publicly shared hikers' photos, then free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without either has no photo space.
 - **Consensus Rankings**: Displays Personal, Mountain Circle Average, and Global Consensus scores.
 - **Social Proof**: Toggleable reviews between friends and the global community.

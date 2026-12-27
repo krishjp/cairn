@@ -5,7 +5,7 @@ Cairn is a social platform for hikers to log hikes (by hand, with the phone reco
 ---
 
 ### Documentation
-[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md) • [Specification](spec.md) • [User Flows](USER_FLOWS.md) • [Battery Test](BATTERY_TEST.md) • [Current Status](handoff.md)
+[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md) • [Specification](spec.md) • [How Scores Work](RANKING.md) • [User Flows](USER_FLOWS.md) • [Battery Test](BATTERY_TEST.md) • [Current Status](handoff.md)
 
 ---
 
@@ -109,7 +109,7 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 *   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and credited photos of landmarks they pass from Wikimedia Commons.
 *   **Named Routes:** A hiker can name a recorded or uploaded hike that is on no known trail. It becomes a trail once an admin approves it.
 *   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home. While recording it draws the walk on a map, and a hike started from a trail's page also shows the trail, how far is left and a warning when you stray.
-*   **Photos:** Up to 10 on each review, and a profile picture. They are stored without location or camera data.
+*   **Photos:** Up to 10 on each review, and a profile picture. They are stored without location or camera data. The phone keeps the small copies it has shown, so lists have them without a signal.
 *   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
 
 ### Adding a region
@@ -125,6 +125,8 @@ Drop `--dry-run` to load it. Use `--bbox` for an area that isn't named in `app/c
 Outside the US there are no climbs (USGS), official trails (The National Map) or closures (National Park Service). Towns come from the public Nominatim server, which is for small jobs: don't load whole states with it.
 
 ### 2. Ranking Engine
+[How scores work](RANKING.md) has the formulas, and what adding or deleting a review does.
+
 Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 comparisons with high efficiency. The system tracks both **Quality ($\mu$)** and **Uncertainty ($\sigma$)**.
 
 *   **Reviews:** Each hike can have its own. A trail's score starts as the average of yours, and comparisons move it from there.

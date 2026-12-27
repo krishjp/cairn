@@ -21,7 +21,12 @@ from app.services.matching import (
     match_activity_to_route,
     measure_on_trail,
 )
-from app.services.ranking_service import hikes_until_scores, lock_user, visible_to
+from app.services.ranking_service import (
+    hikes_until_scores,
+    is_live,
+    lock_user,
+    visible_to,
+)
 from app.models.models import (
     User,
     Activity,
@@ -339,7 +344,7 @@ def get_user_activities(
             UserRouteRating,
             (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
             & (UserRouteRating.user_id == Activity.user_id),
-        ).where(visible_to(current_user.id))
+        ).where(visible_to(current_user.id), is_live())
 
     if only_matched:
         stmt = stmt.where(Activity.canonical_route_id.is_not(None))
@@ -367,6 +372,7 @@ def get_user_activities(
 @router.get("/feed")
 def get_social_feed(
     limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -407,15 +413,18 @@ def get_social_feed(
             (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
             & (UserRouteRating.user_id == Activity.user_id),
         )
-        .where(Activity.id.in_(latest), visible_to(current_user.id))
+        .where(Activity.id.in_(latest), visible_to(current_user.id), is_live())
         .order_by(
             UserRouteRating.last_ranked_at.desc().nulls_last(),
             Activity.start_date.desc(),
             Activity.id,
         )
-        .limit(limit)
+        .offset(offset)
+        # One more than asked for says whether there are older ones
+        .limit(limit + 1)
     )
-    activities = session.exec(stmt).all()
+    found = session.exec(stmt).all()
+    activities, has_more = found[:limit], len(found) > limit
 
     # Pre-fetch all relevant ratings to avoid N+1 queries
     route_user_pairs = [
@@ -482,6 +491,7 @@ def get_social_feed(
         result.append(act_dict)
 
     return {
+        "has_more": has_more,
         "activities": result,
         "show_scores": show_scores,
         "hikes_until_scores": remaining,

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Colors } from '../constants/Colors';
+import { KeptImage } from './KeptImage';
 import type { Photo } from './PhotoViewer';
 
 const DOUBLE_TAP_MS = 260;
@@ -87,7 +88,7 @@ export function ZoomablePhoto({ photo, width, height, isShown, onTap, onPull, on
         {/* Seen only until the photo arrives over it */}
         <ActivityIndicator style={StyleSheet.absoluteFill} color={Colors.textSecondary} />
         {/* The small copy, sharp enough to look at while the whole one comes */}
-        {photo.preview && <Image source={{ uri: photo.preview }} style={StyleSheet.absoluteFill} resizeMode="contain" />}
+        {photo.preview && <KeptImage uri={photo.preview} style={StyleSheet.absoluteFill} resizeMode="contain" />}
         <Image source={{ uri: photo.url }} style={{ width, height }} resizeMode="contain" onLoad={({ nativeEvent: { source } }) => source?.height && setShape(source.width / source.height)} accessibilityLabel={`Photo by ${photo.credit}`} />
       </Pressable>
     </ScrollView>

@@ -38,8 +38,6 @@ interface Hike {
   is_private: boolean;
   /** Whether this hike has a review of its own. */
   is_reviewed: boolean;
-  /** This hike's score. Hidden until the viewer has ranked enough hikes. */
-  rating: number | null;
   /** The one score of the trail, from all their reviews. */
   trail_rating: number | null;
   review: string | null;
@@ -111,7 +109,6 @@ function HikePage({ id }: { id: string }) {
         { label: 'Time', value: (hike.elapsed_time ?? hike.moving_time) && formatDuration(hike.elapsed_time ?? hike.moving_time) },
         // Said only when rests make the two differ
         { label: 'Moving', value: hike.elapsed_time && hike.moving_time && hike.elapsed_time - hike.moving_time >= 60 ? formatDuration(hike.moving_time) : null },
-        { label: 'This hike', value: hike.rating?.toFixed(2) },
         { label: hike.is_mine ? 'Your trail score' : 'Their trail score', value: hike.trail_rating?.toFixed(2) },
       ].filter((fact) => fact.value)
     : [];

@@ -16,7 +16,6 @@ from app.models.models import (
 from app.services.hike_page import maps_of
 from app.services.ranking_service import can_see_scores, is_live, visible_to
 from app.services.review_photos import avatar_urls, hiker_photos
-from app.services.reviews import average, reviews_of, score_of
 
 MOST_REVIEWS = 30
 
@@ -117,20 +116,15 @@ def _reviews(user: User, viewer: User, shows_scores: bool, session: Session) -> 
         .limit(MOST_REVIEWS)
     ).all()
     maps = maps_of([activity.id for _, activity, _, _ in rows], viewer.id, session)
-    written: dict = {}
     result = []
     for review, activity, rating, name in rows:
-        route_id = activity.canonical_route_id
-        if route_id not in written:
-            written[route_id] = average(reviews_of(user.id, route_id, session))
-        score = score_of(review, rating, written[route_id])
         result.append(
             {
                 "activity_id": activity.id,
                 "trail": name,
                 "text": review.public_comment,
                 "date": as_utc(review.reviewed_at),
-                "rating": round(score, 2) if shows_scores else None,
+                "rating": round(rating.rating_score, 2) if shows_scores else None,
                 "has_map": maps.get(activity.id, False),
                 "is_private": rating.is_private,
             }
