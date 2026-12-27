@@ -5,6 +5,7 @@ save trails for real, since a second connection has to see them.
 
 import sys
 import threading
+import time
 from datetime import date
 
 import pytest
@@ -271,6 +272,21 @@ def sequences():
         ]
 
 
+def temporary_left() -> int:
+    """
+    The temporary tables and indexes still there. The database drops a closed
+    connection's own a moment after it closes, so this waits for that.
+    """
+    left = text("select count(*) from pg_class where relpersistence = 't'")
+    deadline = time.monotonic() + 10
+    while True:
+        with engine.connect() as connection:
+            count = connection.scalar(left)
+        if not count or time.monotonic() > deadline:
+            return count
+        time.sleep(0.05)
+
+
 # --- Preview ---
 
 
@@ -278,9 +294,7 @@ def test_a_preview_changes_nothing_and_says_what_an_import_would(trails, capsys)
     before, counters = state(), sequences()
     found = preview.preview_import(osm.fetch_map_data(BBOX))
     assert (state(), sequences()) == (before, counters)
-    with engine.connect() as connection:
-        left = "select count(*) from pg_class where relpersistence = 't'"
-        assert connection.scalar(text(left)) == 0
+    assert temporary_left() == 0
 
     said = preview.summary(found)
     assert "Trails added: 1. The longest, in miles one way:\n  New Trail, 3.46" in said
