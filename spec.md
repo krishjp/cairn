@@ -77,7 +77,7 @@ Unlike restaurants, hikes are lines, not points.
 
 ### E. Immersive Trail Discovery
 - **Route Detail Page**: Rich dictionary-inspired view for every trail. "Your hikes" lists each of the hiker's own, reviewed or not.
-- **Hikers' Photos**: Up to 10 on a review (15 MB each as uploaded, 500 per hiker), made anew from their pixels at 1600 px at most, so nothing a camera writes into a file is kept. Lists show a smaller copy first. Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
+- **Hikers' Photos**: Up to 10 on a review and 500 per hiker. The app shrinks them to 1600 px at most before sending, and the server makes each anew from its pixels, so nothing a camera writes into a file is kept. Lists show a smaller copy first. Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
 - **Trail Photos**: The trail page's header shows a cover chosen from publicly shared hikers' photos, then free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without either has no photo space.
 - **Consensus Rankings**: Displays Personal, Mountain Circle Average, and Global Consensus scores.
 - **Social Proof**: Toggleable reviews between friends and the global community.

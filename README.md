@@ -13,47 +13,91 @@ Cairn is a social platform for hikers to log hikes (by hand, with the phone reco
 
 *   **Frontend:** Expo / React Native (TypeScript) - Cross-platform (iOS, Android, Web)
 *   **Backend:** FastAPI (Python 3.11)
-*   **Database:** PostgreSQL 18 + PostGIS 3.6 (Geospatial indexing)
+*   **Database:** PostgreSQL 18 + PostGIS 3.6 (geospatial indexing), which also holds hikers' photos
 *   **ORM:** SQLModel (SQLAlchemy-based) + GeoAlchemy2
 *   **Tunnels:** [Cloudflare Tunnel](DEVELOPMENT.md#production) (`cloudflared`) in production, and Dockerized ngrok for local webhook/OAuth testing
-*   **Web Hosting:** Cloudflare Workers, or the production stack's own web container
+*   **Web Hosting:** Cloudflare Workers, or the production stack's own Caddy container
+*   **Email:** Any SMTP provider, for sign-in links and codes
 *   **Integration (optional):** Strava API (OAuth2 + Webhooks)
 *   **Map Data:** OpenStreetMap (OSM), from the Overpass API or a downloaded file, checked against USGS trail data
 *   **Map Display:** MapLibre with OpenFreeMap tiles
 
 ## System Architecture
 
+### Infrastructure
+Production is the [`docker-compose.prod.yml`](docker-compose.prod.yml) stack. No port is open to the network: visitors come in through a Cloudflare Tunnel.
+
+```mermaid
+graph LR
+    subgraph Clients
+        P[Phone app<br/>iOS and Android]
+        W[Web browser]
+    end
+
+    subgraph Cloudflare
+        CW[Workers<br/>website files]
+        CT[Tunnel endpoint<br/>API address]
+    end
+
+    subgraph Host[Docker host]
+        T[tunnel<br/>cloudflared]
+        WEB[web<br/>Caddy]
+        API[backend<br/>FastAPI]
+        M[migrate<br/>Alembic, runs once]
+        DB[(db<br/>PostgreSQL + PostGIS)]
+    end
+
+    W -->|loads pages| CW
+    W -->|API calls| CT
+    P -->|API calls| CT
+    T -->|outbound connection| CT
+    T --> WEB
+    WEB --> API
+    API --> DB
+    M --> DB
+    API -->|sign-in email| SMTP[SMTP provider]
+    P -->|map tiles| OFM[OpenFreeMap]
+    W -->|map tiles| OFM
+```
+
+The website can instead be served by the `web` container itself, which then sits behind the same tunnel as the API: see [Production](DEVELOPMENT.md#production). Development runs `db` and `backend` from [`docker-compose.yml`](docker-compose.yml), with ngrok when a public address is needed.
+
+### Data Flow
 ```mermaid
 graph TD
-    subgraph Ingestion
-        A1[Logged by Hand]
-        A2[Phone Recorder]
-        A3[GPX Upload]
+    subgraph Hikes
+        A1[Logged by hand]
+        A2[Phone recorder]
+        A3[GPX upload]
         A4[Strava, optional]
     end
 
-    A1 --> B[FastAPI Backend]
+    subgraph Sources[Trail data, loaded by command]
+        S1[OpenStreetMap<br/>Overpass or Geofabrik]
+        S2[USGS trails and heights]
+        S3[Wikipedia and Wikimedia]
+        S4[National Park Service closures]
+    end
+
+    A1 --> B[FastAPI backend]
     A2 --> B
     A3 --> B
     A4 --> B
-    
-    B --> C[Overpass API]
-    B --> D[(PostgreSQL/PostGIS)]
-    C --> D
-    
-    E[User Vote] --> B
-    B --> F[Ranking Engine]
+
+    S1 --> I[Import commands]
+    S2 --> I
+    S3 --> I
+    S4 --> I
+    I --> D[(PostgreSQL + PostGIS)]
+
+    B --> D
+    R[Reviews and comparisons] --> B
+    B --> F[Ranking engine]
     F --> D
-    
-    D --> G[Leaderboards]
-    subgraph Tiers
-        G1[Personal]
-        G2[Friends]
-        G3[Global]
-    end
-    G --> G1
-    G --> G2
-    G --> G3
+
+    D --> G1[Personal rankings]
+    D --> G2[Circle scores]
+    D --> G3[Global scores]
 ```
 
 ## Core Modules
@@ -83,6 +127,7 @@ Outside the US there are no climbs (USGS), official trails (The National Map) or
 ### 2. Ranking Engine
 Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 comparisons with high efficiency. The system tracks both **Quality ($\mu$)** and **Uncertainty ($\sigma$)**.
 
+*   **Reviews:** Each hike can have its own. A trail's score starts as the average of yours, and comparisons move it from there.
 *   **Pairwise Comparisons:** Users calibrate their list by comparing two trails. The system uses **Active Selection** to suggest pairs that drive convergence as fast as possible.
 *   **Second Thoughts:** A hike can be ranked again at any time, and a trail hiked as often as you like.
 *   **Buckets**: Hikes are labelled **Peak** (7.0 - 10.0), **Another Hike** (4.0 - 6.9) or **A Hill** (0.0 - 3.9) from your own score.
