@@ -7,7 +7,7 @@ registerHooks({
   resolve: (specifier, context, next) =>
     specifier.startsWith('.') && !/\.[a-z]+$/.test(specifier) ? next(`${specifier}.ts`, context) : next(specifier, context),
 });
-const { climbed, follow, isOffSince, START, startsAtEnd, walkOf } = await import('./guide.ts');
+const { follow, isOffSince, START, startsAtEnd, walkOf } = await import('./guide.ts');
 
 const M = 1 / 110_574;
 /** A kilometre due north, with a point every 100 m. */
@@ -60,8 +60,4 @@ test('starting at the far end walks the trail the other way', () => {
 
 test('only the path to a loop is walked twice', () => {
   assert.equal(walkOf(line, { ...there, loop_m: 400 }).meters, 1600);
-});
-
-test('small wobbles in height are not climbing', () => {
-  assert.equal(climbed([{ ele: 100 }, { ele: 103 }, { ele: 98 }, { ele: 120 }, { ele: null }, { ele: 110 }]), 20);
 });

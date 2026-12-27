@@ -9,12 +9,12 @@ import { BUTTON_TEXT, HEADING_SCALE, Radius, Spacing } from '../constants/Layout
 import { formatMiles } from '../lib/format';
 import { goBack } from '../lib/navigation';
 import { readSaved } from '../lib/offline/saved';
-import { climbed, follow, isOffSince, type Position, START, startsAtEnd, walkOf } from '../lib/recorder/guide';
+import { follow, isOffSince, type Position, START, startsAtEnd, walkOf } from '../lib/recorder/guide';
 import type { Guide } from '../lib/recorder/guideData';
 import type { StoredPoint } from '../lib/recorder/store';
-import { formatElapsed, type RecordingState } from '../lib/recorder/summary';
+import type { RecordingState } from '../lib/recorder/summary';
 import { getStore } from '../lib/recorder/task';
-import { elevationFeet, elevationWalk, METERS_PER_MILE } from '../lib/sections';
+import { elevationWalk, METERS_PER_MILE } from '../lib/sections';
 import type { LngLat } from '../lib/trailMap';
 import { ElevationProfile } from './ElevationProfile';
 import { LiveMap } from './LiveMap';
@@ -78,7 +78,12 @@ function useHere(): Position | null {
   return here;
 }
 
-const milesText = (meters: number) => (meters > 0 ? formatMiles(meters) : '0.0 mi');
+// Short values, with their units in the labels, so long hikes don't crowd the row
+const miles = (meters: number) => (Math.max(0, meters) / METERS_PER_MILE).toFixed(1);
+const hoursText = (ms: number) => {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+};
 
 /** A hike under way, over the whole screen: the map, where the hiker is and how far they have come. */
 export function LiveHike({ sessionId, state, points, time, meters, movingMs, notice, isBusy, onPause, onResume, onFinish, onDiscard }: Props) {
@@ -107,7 +112,7 @@ export function LiveHike({ sessionId, state, points, time, meters, movingMs, not
       }
       done.progress = follow(done.walk, done.progress, point);
     }
-    return { track: done.track.map((stretch) => [...stretch]), walk: done.walk, progress: done.progress, climb: climbed(done.stored), newest: done.stored[done.stored.length - 1] };
+    return { track: done.track.map((stretch) => [...stretch]), walk: done.walk, progress: done.progress, newest: done.stored[done.stored.length - 1] };
   }, [sessionId, points]);
 
   const { walk, track } = followed;
@@ -122,28 +127,16 @@ export function LiveHike({ sessionId, state, points, time, meters, movingMs, not
     return elevation && profile && length_m ? { walk: elevationWalk(guide!.trail, elevation, profile, at), elevation, profile, at } : null;
   }, [guide]);
   const part = walk && progress.along !== null ? Math.min(1, progress.along / walk.meters) : 0;
-  // One way from the far end climbs what the chart has as descent
+  // One way from the far end walks the chart backwards
   const isBackwards = !!walk && !walk.isRoundTrip && progress.isReversed;
-  let climbLeft: string | null = null;
-  if (chart) {
-    const { soFar } = chart.walk;
-    const last = soFar.length - 1;
-    const i = Math.round(part * last);
-    const left = isBackwards ? soFar[last - i].down : soFar[last].up - soFar[i].up;
-    climbLeft = left > 0 ? elevationFeet(left) : '0 ft';
-  }
 
   const pace = meters > 100 && movingMs > 0 ? movingMs / 1000 / (meters / METERS_PER_MILE) : null;
   const stats = [
-    { label: 'Time', value: formatElapsed(time) },
-    { label: 'Walked', value: milesText(meters) },
+    { label: 'Time', value: hoursText(time) },
+    { label: walk ? 'Miles walked' : 'Miles', value: miles(meters) },
     ...(walk
-      ? [
-          { label: 'To go', value: milesText(walk.meters - (progress.along ?? 0)) },
-          ...(climbLeft ? [{ label: 'Climb left', value: climbLeft }] : []),
-        ]
+      ? [{ label: 'Miles to go', value: miles(walk.meters - (progress.along ?? 0)) }]
       : [
-          { label: 'Climbed', value: followed.climb > 0 ? elevationFeet(followed.climb) : '0 ft' },
           { label: 'Pace /mi', value: pace ? `${Math.floor(pace / 60)}:${String(Math.floor(pace % 60)).padStart(2, '0')}` : '--' },
         ]),
   ];
@@ -274,10 +267,10 @@ const styles = StyleSheet.create({
   bannerText: { flex: 1, color: Colors.text, fontSize: 14 },
   // The map keeps most of the screen: with the chart open this scrolls
   panel: { flexGrow: 0, maxHeight: '55%', paddingHorizontal: Spacing.screen, paddingTop: Spacing.gap },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, marginBottom: Spacing.gap },
-  stat: { flexGrow: 1, flexBasis: '25%', alignItems: 'center', paddingHorizontal: 2 },
+  stats: { flexDirection: 'row', gap: 8, marginBottom: Spacing.gap },
+  stat: { flex: 1, alignItems: 'center' },
   statValue: { color: Colors.text, fontSize: 24, fontWeight: '300', fontVariant: ['tabular-nums'] },
-  statLabel: { color: Colors.textSecondary, fontSize: 12, marginTop: 2 },
+  statLabel: { color: Colors.textSecondary, fontSize: 12, textAlign: 'center', marginTop: 2 },
   disclosure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
   disclosureText: { ...BUTTON_TEXT, color: Colors.textSecondary },
   pair: { flexDirection: 'row', gap: Spacing.gap },

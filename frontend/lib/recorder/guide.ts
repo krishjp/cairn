@@ -114,21 +114,3 @@ export function follow(walk: Walk, progress: Progress, position: Position): Prog
 
 /** By the clock, as someone who has stopped off the trail gets no new positions. */
 export const isOffSince = (strayedAt: number | null, now: number) => strayedAt !== null && now - strayedAt >= OFF_AFTER_MS;
-
-/** Smaller changes than this in a phone's height are noise. */
-const HEIGHT_NOISE_M = 8;
-
-/** Climbing done, from the phone's own heights. Rough, and only for hikes with no trail to go by. */
-export function climbed(points: { ele: number | null }[]): number {
-  let last: number | null = null;
-  let up = 0;
-  for (const { ele } of points) {
-    if (ele === null) continue;
-    if (last === null) last = ele;
-    else if (Math.abs(ele - last) >= HEIGHT_NOISE_M) {
-      up += Math.max(ele - last, 0);
-      last = ele;
-    }
-  }
-  return up;
-}
