@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
+import { BookmarkTrail } from '../../../components/BookmarkTrail';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { ElevationProfile } from '../../../components/ElevationProfile';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
@@ -394,6 +395,7 @@ function RouteDetailScreen() {
       <TrailActions>
         <SaveOffline key={route.id} trail={route} />
         <ShareTrail id={route.id} name={route.name} />
+        <BookmarkTrail key={`bookmark-${route.id}`} id={route.id} isBookmarked={route.is_bookmarked} />
         <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
       </TrailActions>
       {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}

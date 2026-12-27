@@ -8,6 +8,7 @@ import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { storage } from '../../lib/storage';
+import { STRAVA_ENABLED } from '../../lib/strava';
 import { Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
@@ -81,10 +82,11 @@ export default function EmailAuth() {
     }
   };
 
-  const finish = async (result: any) => {
+  const finish = async (result: any, isNew = false) => {
     await storage.remove(REQUEST_KEY).catch(() => {});
     signIn(toSessionUser(result.user, result.token));
-    router.replace('/dashboard');
+    // A new account is shown around first. Its email is verified by now
+    router.replace(isNew ? '/intro?isNew=1' : '/dashboard');
   };
 
   const sendEmail = () =>
@@ -126,7 +128,8 @@ export default function EmailAuth() {
         await apiRequest('/auth/email/signup', {
           method: 'POST',
           body: { signup_token: signupToken, display_name: name },
-        })
+        }),
+        true
       );
     });
 
@@ -240,7 +243,7 @@ export default function EmailAuth() {
         )}
         {(step === 'code' || linkEmail || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
         {step === 'email' && isCreating && <QuietButton label="Already have an account? Sign in" onPress={() => switchTo(false)} />}
-        {step === 'email' && !isCreating && (
+        {STRAVA_ENABLED && step === 'email' && !isCreating && (
           <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
         )}
       </ScrollView>

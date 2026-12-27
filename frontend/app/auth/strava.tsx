@@ -6,6 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
+import { STRAVA_ENABLED } from '../../lib/strava';
 import { goBack } from '../../lib/navigation';
 import { Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
@@ -47,7 +48,7 @@ export default function StravaAuth() {
   useEffect(() => {
     if (isLoading || started.current) return;
     started.current = true;
-    if (isLinking && !sessionToken) router.replace('/');
+    if (!STRAVA_ENABLED || (isLinking && !sessionToken)) router.replace('/');
     else startAuth();
   }, [isLoading]);
 

@@ -76,3 +76,12 @@ def test_new_activity_with_wkt_track_is_matched(session):
 
     match = match_activity_to_route(activity.id, session=session)
     assert match is not None and match[0] == route.id
+
+
+def test_no_strava_without_keys(client, monkeypatch):
+    monkeypatch.setattr(settings, "STRAVA_MOCK", False)
+    monkeypatch.setattr(settings, "STRAVA_CLIENT_ID", None)
+
+    response = client.get("/api/v1/strava/authorize", params={"redirect_uri": APP_URL})
+
+    assert response.status_code == 503

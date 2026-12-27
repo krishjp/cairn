@@ -435,3 +435,15 @@ def test_a_hikers_list_asks_once_for_its_trails(client, session):
         return len(queries)
 
     assert asked(1) == asked(6)
+
+
+def test_a_trail_says_whether_it_is_bookmarked(client, session):
+    as_user(person(session, "hiker"))
+    route = trail(session)
+    page = f"{API}/ranking/route/{route.id}"
+    assert client.get(page).json()["is_bookmarked"] is False
+
+    client.post(f"{API}/routes/bookmark/{route.id}")
+
+    assert client.get(page).json()["is_bookmarked"] is True
+    assert [t["id"] for t in client.get(f"{API}/routes/bookmarks").json()] == [route.id]
