@@ -35,7 +35,7 @@ export default function WantToHikeScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="want to hike" compact />
+      <PeopleHeader word="want to hike" definition="trails on your list" />
       <ScrollView contentContainerStyle={peopleStyles.scrollContent}>
         {trails?.map((trail) => (
           <TouchableOpacity key={trail.id} style={styles.row} onPress={() => router.push(`/route/${trail.id}`)} accessibilityRole="link">

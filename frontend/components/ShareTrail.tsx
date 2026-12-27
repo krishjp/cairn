@@ -47,7 +47,7 @@ export function ShareTrail({ id, name }: { id: number; name: string }) {
 
   return (
     <>
-      <TrailAction icon="share-outline" label="Share" onPress={() => setIsOpen(true)} />
+      <TrailAction icon="share-outline" label="Share" caption="Share" onPress={() => setIsOpen(true)} />
       <Sheet visible={isOpen} title="share" onClose={() => { setIsOpen(false); setMessage(null); }}>
         <Text style={sheetStyles.sub}>{name}</Text>
         {/* An imported route is only on this phone, so there is nothing to link to */}

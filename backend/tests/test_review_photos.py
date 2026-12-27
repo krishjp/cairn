@@ -259,3 +259,27 @@ def test_my_rankings_show_the_photos_of_a_trail(client, session):
     [mine] = [r for r in listed if r["id"] == route.id]
     assert [(p["id"], p["hike"]) for p in mine["photos"]] == [(added, hike["id"])]
     assert mine["photos"][0]["preview"].endswith("size=preview")
+
+
+def test_a_later_hike_without_photos_keeps_them_on_the_post(client, session):
+    _, route, hike = reviewed_hike(client, session)
+    added = upload(client, hike["id"]).json()["id"]
+    body = {"route_id": route.id, "hiked_on": "2026-05-02"}
+    later = client.post(f"{API}/activities/manual", json=body).json()["activity"]
+
+    [post] = client.get(f"{API}/strava/feed").json()["activities"]
+
+    assert post["id"] == later["id"]
+    assert [p["id"] for p in post["photos"]] == [added]
+
+
+def test_the_trail_page_lists_every_hike_of_your_own(client, session):
+    _, route, hike = reviewed_hike(client, session)
+    body = {"route_id": route.id, "hiked_on": "2026-05-02"}
+    later = client.post(f"{API}/activities/manual", json=body).json()["activity"]
+
+    mine = client.get(f"{API}/ranking/route/{route.id}").json()["my_hikes"]
+
+    assert [h["activity_id"] for h in mine] == [later["id"], hike["id"]]
+    assert mine[0]["review"] is None
+    assert mine[1]["review"]["activity_id"] == hike["id"]

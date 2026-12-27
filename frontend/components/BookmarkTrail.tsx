@@ -25,6 +25,7 @@ export function BookmarkTrail({ id, isBookmarked }: { id: number; isBookmarked: 
       icon={isOn ? 'bookmark' : 'bookmark-outline'}
       label={isOn ? 'Remove from want to hike' : 'Want to hike'}
       isOn={isOn}
+      caption="To hike"
       onPress={toggle}
     />
   );

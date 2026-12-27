@@ -248,8 +248,7 @@ const styles = StyleSheet.create({
   done: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   doneText: { color: Colors.primary, fontSize: 16, fontWeight: '700' },
   timeUnit: { color: Colors.textSecondary, fontSize: 14 },
-  // Wider than the rest of the sheet, so seven days stay wide enough to tap
-  calendar: { marginBottom: 16, marginHorizontal: -8 },
+  calendar: { marginBottom: 16 },
   monthRow: { flexDirection: 'row', alignItems: 'center' },
   monthButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   monthName: { flex: 1, textAlign: 'center', color: Colors.text, fontSize: 15 },
