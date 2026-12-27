@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     admin,
     admin_closures,
     auth,
+    photos,
     ranking,
     routes,
     strava,
@@ -95,3 +96,4 @@ app.include_router(
     activities.router, prefix=f"{settings.API_V1_STR}/activities", tags=["activities"]
 )
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])
+app.include_router(photos.router, prefix=settings.API_V1_STR, tags=["photos"])

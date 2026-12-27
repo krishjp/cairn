@@ -4,6 +4,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from app.services.review_photos import avatar_urls
 from app.models.models import AuthIdentity, StravaAccount, User
 
 EMAIL_PROVIDER = "email"
@@ -38,4 +39,9 @@ def own_profile(user: User, session: Session) -> dict:
         select(StravaAccount.strava_id).where(StravaAccount.user_id == user.id)
     ).first()
     profile = user.model_dump(exclude={"token_version"})
-    return {**profile, "email": email, "strava_linked": strava is not None}
+    return {
+        **profile,
+        "email": email,
+        "strava_linked": strava is not None,
+        "avatar": avatar_urls([user.id], session).get(user.id),
+    }

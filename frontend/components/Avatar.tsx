@@ -1,0 +1,28 @@
+import React, { useEffect, useState } from 'react';
+import { Image, StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { AVATAR_SCALE } from '../constants/Layout';
+import { mediaUrl } from '../lib/media';
+
+interface Props {
+  name: string;
+  /** The address of their picture, if they have one. */
+  picture?: string | null;
+  /** The circle, and the letter shown without a picture. */
+  style: StyleProp<ViewStyle>;
+  textStyle: StyleProp<TextStyle>;
+}
+
+/** A person's picture in a circle, or their initial. */
+export function Avatar({ name, picture, style, textStyle }: Props) {
+  const [hasFailed, setHasFailed] = useState(false);
+  useEffect(() => setHasFailed(false), [picture]);
+  return (
+    <View style={[style, { overflow: 'hidden' }]}>
+      {picture && !hasFailed ? (
+        <Image source={{ uri: mediaUrl(picture) }} style={{ width: '100%', height: '100%' }} onError={() => setHasFailed(true)} accessibilityIgnoresInvertColors />
+      ) : (
+        <Text style={textStyle} maxFontSizeMultiplier={AVATAR_SCALE}>{(name[0] || 'U').toUpperCase()}</Text>
+      )}
+    </View>
+  );
+}

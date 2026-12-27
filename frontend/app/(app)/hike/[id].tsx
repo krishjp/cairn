@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,6 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { LineMap } from '../../../components/LineMap';
 import { OffTrailNote } from '../../../components/OffTrailNote';
+import { ReviewPhotos } from '../../../components/ReviewPhotos';
+import { type Photo, PhotoViewer } from '../../../components/PhotoViewer';
+import { mediaUrl } from '../../../lib/media';
+import { useArrived } from '../../../lib/photoQueue';
 import { LoadError } from '../../../components/LoadError';
 import { SCROLL_EDGES, Screen } from '../../../components/Screen';
 import { Colors } from '../../../constants/Colors';
@@ -35,6 +39,7 @@ interface Hike {
   trail_rating: number | null;
   review: string | null;
   reviewed_at: string | null;
+  photos?: Photo[];
   // Hikes from Strava show these only to the hiker
   start_date: string | null;
   distance: number | null;
@@ -62,6 +67,10 @@ function HikePage({ id }: { id: string }) {
   const [hike, setHike] = useState<Hike | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const arrived = useArrived();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const located = useMemo(() => (hike?.photos ?? []).filter((photo) => photo.at).map((photo) => ({ ...photo, url: mediaUrl(photo.url) })), [hike]);
+  const pins = useMemo(() => located.map((photo) => photo.at!), [located]);
   usePageTitle(hike ? `${hike.hiker ?? 'Explorer'} on ${hike.trail.name}` : 'Hike');
 
   // Also runs on return from ranking, to show the new score; the page stays up meanwhile
@@ -78,7 +87,7 @@ function HikePage({ id }: { id: string }) {
       return () => {
         isCurrent = false;
       };
-    }, [api, id, attempt])
+    }, [api, id, attempt, arrived])
   );
   useReloadWhenBack(error === 'failed' && !hike, () => setAttempt((n) => n + 1));
 
@@ -144,8 +153,9 @@ function HikePage({ id }: { id: string }) {
 
           {hike.line.length > 1 && (
             <View style={styles.section}>
-              <LineMap line={hike.line} height={340} smooth />
-              <Text style={[styles.note, { marginTop: -8 }]}>Only the part on this trail is shown.</Text>
+              <LineMap line={hike.line} height={340} smooth pins={pins} onPin={setViewing} />
+              {located.length > 0 && <Text style={[styles.note, { marginTop: -8 }]}>Tap a dot to see the photo taken there.</Text>}
+              <Text style={[styles.note, { marginTop: located.length ? 0 : -8 }]}>Only the part on this trail is shown.</Text>
             </View>
           )}
 
@@ -156,6 +166,14 @@ function HikePage({ id }: { id: string }) {
               {hike.reviewed_at && <Text style={styles.note}>{formatDate(hike.reviewed_at)}</Text>}
             </View>
           )}
+
+          <ReviewPhotos
+            activityId={id}
+            name={hike.trail.name}
+            photos={hike.photos ?? []}
+            canAdd={hike.is_mine && hike.is_reviewed}
+            onChanged={() => setAttempt((n) => n + 1)}
+          />
 
           <TouchableOpacity style={styles.button} onPress={openTrail} accessibilityRole="link">
             <Text style={styles.buttonText}>See the trail</Text>
@@ -174,6 +192,7 @@ function HikePage({ id }: { id: string }) {
           )}
         </ScrollView>
       )}
+      <PhotoViewer photos={located} index={viewing} onChange={(index) => setViewing((open) => (open === null ? null : index))} onClose={() => setViewing(null)} />
     </Screen>
   );
 }

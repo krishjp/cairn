@@ -6,9 +6,15 @@ import { Colors } from '../constants/Colors';
 
 export interface Photo {
   url: string;
-  source: string;
+  /** Where a free photo is from. Hikers' own have neither this nor a licence. */
+  source?: string;
   credit: string;
-  license: string;
+  license?: string;
+  /** A hiker's photo, and the day it was taken on. */
+  id?: string;
+  date?: string | null;
+  /** Longitude and latitude on the trail where it was taken. */
+  at?: [number, number] | null;
 }
 
 interface Props {
@@ -17,10 +23,12 @@ interface Props {
   index: number | null;
   onChange: (index: number) => void;
   onClose: () => void;
+  /** Given for the hiker's own photos, which can be removed. */
+  onRemove?: (photo: Photo) => void;
 }
 
 /** A trail's photos, whole, over the page. Swipe or use the arrows. */
-export function PhotoViewer({ photos, index, onChange, onClose }: Props) {
+export function PhotoViewer({ photos, index, onChange, onClose, onRemove }: Props) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const pages = useRef<ScrollView>(null);
@@ -68,10 +76,21 @@ export function PhotoViewer({ photos, index, onChange, onClose }: Props) {
               </TouchableOpacity>
             </View>
           )}
-          {photo && (
-            <TouchableOpacity style={styles.credit} onPress={() => Linking.openURL(photo.source)} accessibilityRole="link">
+          {photo?.source ? (
+            <TouchableOpacity style={styles.credit} onPress={() => Linking.openURL(photo.source!)} accessibilityRole="link">
               <Text style={styles.creditText}>Photo: {photo.credit}, {photo.license}, via Wikimedia Commons</Text>
             </TouchableOpacity>
+          ) : (
+            photo && (
+              <View style={styles.credit}>
+                <Text style={styles.creditText}>Photo: {photo.credit}</Text>
+                {onRemove && (
+                  <TouchableOpacity style={styles.credit} onPress={() => onRemove(photo)} accessibilityRole="button">
+                    <Text style={styles.creditText}>Remove this photo</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )
           )}
         </View>
       </View>

@@ -1,10 +1,12 @@
 import { Fragment } from 'react';
 import { Stack } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
+import { usePhotoUploads } from '../../lib/photoQueue';
 import { Redirect } from 'expo-router';
 
 export default function AppLayout() {
   const { user, isLoading } = useAuth();
+  usePhotoUploads();
 
   // Wait for the saved session, so a reload on a deep link doesn't bounce to the landing page
   if (isLoading) return null;

@@ -91,7 +91,7 @@ export default function FindFriendsScreen() {
         {results.length > 0 ? (
           <View style={peopleStyles.card}>
             {results.map((person) => (
-              <PersonRow key={person.id} name={person.display_name} username={person.username}>
+              <PersonRow key={person.id} name={person.display_name} username={person.username} picture={person.avatar}>
                 <SmallButton
                   label={followLabel(person)}
                   variant={person.follow_status ? 'quiet' : 'primary'}
