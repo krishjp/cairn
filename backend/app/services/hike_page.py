@@ -186,6 +186,7 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         "id": activity.id,
         "trail": {"id": trail.id, "name": trail.name},
         "hiker": hiker.display_name,
+        "hiker_id": hiker.id,
         "is_mine": hiker.id == viewer.id,
         "is_ranked": rating is not None,
         "is_private": bool(rating and rating.is_private),

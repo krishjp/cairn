@@ -81,7 +81,16 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
       </View>
 
       <View style={styles.cardMetadata}>
-        <Text style={styles.userName} numberOfLines={1}>{item.user_name || userName || 'Explorer'}</Text>
+        <Text
+          style={styles.userName}
+          numberOfLines={1}
+          // In the feed, where each card is someone's hike
+          {...(!isRankView && !isStaging && item.user_id
+            ? { onPress: () => router.push(`/user/${item.user_id}`), accessibilityRole: 'link' as const, suppressHighlighting: true }
+            : {})}
+        >
+          {item.user_name || userName || 'Explorer'}
+        </Text>
         {/* Friends get no date for a hike from Strava */}
         <Text style={styles.dateText}>
           {item.start_date ? ` • ${new Date(item.start_date).toLocaleDateString()}` : ''}

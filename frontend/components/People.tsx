@@ -2,6 +2,7 @@ import React from 'react';
 import { Avatar } from './Avatar';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { goBack } from '../lib/navigation';
 import { Radius, Spacing } from '../constants/Layout';
@@ -64,6 +65,8 @@ export function SearchField({ isSearching, ...inputProps }: TextInputProps & { i
 }
 
 interface PersonRowProps {
+  /** Opens their page from their picture and name. */
+  userId?: string;
   /** The address of their profile picture. */
   picture?: string | null;
   name?: string | null;
@@ -72,15 +75,23 @@ interface PersonRowProps {
   children?: React.ReactNode;
 }
 
-export function PersonRow({ name, username, picture, children }: PersonRowProps) {
+export function PersonRow({ userId, name, username, picture, children }: PersonRowProps) {
   const displayName = name || username || 'Hiker';
   return (
     <View style={styles.row}>
-      <Avatar name={displayName} picture={picture} style={styles.avatar} textStyle={styles.avatarText} />
-      <View style={styles.names}>
-        <Text style={styles.name} numberOfLines={2}>{displayName}</Text>
-        {username ? <Text style={styles.handle} numberOfLines={1}>@{username}</Text> : null}
-      </View>
+      <TouchableOpacity
+        style={styles.who}
+        onPress={() => router.push(`/user/${userId}`)}
+        disabled={!userId}
+        accessibilityRole={userId ? 'link' : undefined}
+        accessibilityLabel={[displayName, username && `@${username}`].filter(Boolean).join(', ')}
+      >
+        <Avatar name={displayName} picture={picture} style={styles.avatar} textStyle={styles.avatarText} />
+        <View style={styles.names}>
+          <Text style={styles.name} numberOfLines={2}>{displayName}</Text>
+          {username ? <Text style={styles.handle} numberOfLines={1}>@{username}</Text> : null}
+        </View>
+      </TouchableOpacity>
       <View style={styles.actions}>{children}</View>
     </View>
   );
@@ -147,6 +158,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: Spacing.card, gap: 12, marginTop: -1, borderTopWidth: 1, borderTopColor: Colors.border },
   avatar: { width: 42, height: 42, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
   avatarText: { color: Colors.text, fontWeight: '700', fontSize: 18 },
+  who: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   names: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, color: Colors.text, fontWeight: '400' },
   handle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },

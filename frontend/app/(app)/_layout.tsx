@@ -39,6 +39,7 @@ export default function AppLayout() {
       <Stack.Screen name="saved_trails" />
       <Stack.Screen name="want_to_hike" />
       <Stack.Screen name="hike/[id]" />
+      <Stack.Screen name="user/[id]" />
     </Stack>
   );
 }

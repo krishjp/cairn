@@ -901,6 +901,7 @@ def get_route_detail(
             has_map = maps.get(activity_id, False)
         return {
             "user": name,
+            "user_id": rating.user_id,
             "text": comment,
             "date": as_utc(date),
             "is_private": rating.is_private,

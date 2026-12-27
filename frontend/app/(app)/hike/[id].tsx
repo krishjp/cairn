@@ -31,6 +31,7 @@ import { LoadingBar } from '../../../components/LoadingBar';
 interface Hike {
   trail: { id: number; name: string };
   hiker: string | null;
+  hiker_id: string;
   is_mine: boolean;
   is_ranked: boolean;
   /** Only friends can see it. */
@@ -128,7 +129,15 @@ function HikePage({ id }: { id: string }) {
         <LoadingBar style={styles.loading} />
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]} showsVerticalScrollIndicator={false}>
-          <Text style={styles.hiker}>{hike.is_mine ? 'Your hike' : hike.hiker ?? 'Explorer'}</Text>
+          <TouchableOpacity
+            style={styles.hikerLink}
+            hitSlop={12}
+            onPress={() => router.push(`/user/${hike.hiker_id}`)}
+            disabled={hike.is_mine}
+            accessibilityRole={hike.is_mine ? undefined : 'link'}
+          >
+            <Text style={styles.hiker}>{hike.is_mine ? 'Your hike' : hike.hiker ?? 'Explorer'}</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={openTrail} accessibilityRole="link">
             <Text style={[styles.trail, hike.trail.name.length > 24 && styles.trailLong]} maxFontSizeMultiplier={HEADING_SCALE}>
               {hike.trail.name}
@@ -218,6 +227,7 @@ const styles = StyleSheet.create({
   loading: { marginTop: 80 },
   missing: { color: Colors.textSecondary, fontSize: 16, fontStyle: 'italic', textAlign: 'center', marginTop: 80, marginHorizontal: Spacing.screen },
   content: { paddingHorizontal: Spacing.screen, paddingTop: 8 },
+  hikerLink: { alignSelf: 'flex-start' },
   hiker: { color: Colors.primary, fontSize: 16, fontWeight: '600', marginBottom: 4 },
   trail: { color: Colors.text, fontSize: 40, fontWeight: '300', letterSpacing: -1 },
   trailLong: { fontSize: 28, letterSpacing: -0.5 },

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -350,24 +350,20 @@ function RouteDetailScreen() {
 
             {reviews.length > 0 ? (
               reviews.map((review: any, index: number) => (
-                <TouchableOpacity
+                // A tap anywhere opens the hike. The name and the text are the links, so neither is inside the other
+                <Pressable
                   key={index}
                   style={styles.reviewCard}
                   onPress={() => router.push(`/hike/${review.activity_id}`)}
-                  accessibilityRole="link"
-                  // Read from its contents, the icon would be a blank
-                  accessibilityLabel={[
-                    review.user,
-                    new Date(review.date).toLocaleDateString(),
-                    review.is_private && 'Friends only',
-                    review.has_map && 'Has a map',
-                    typeof review.rating === 'number' && formatRating(review.rating),
-                    review.text,
-                  ].filter(Boolean).join(', ')}
+                  accessible={false}
+                  focusable={false}
+                  tabIndex={-1}
                 >
                   <View style={styles.reviewUserRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
+                      <TouchableOpacity style={styles.reviewUserLink} hitSlop={12} onPress={() => router.push(`/user/${review.user_id}`)} accessibilityRole="link">
+                        <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
+                      </TouchableOpacity>
                       <View style={styles.reviewDateRow}>
                         <Text style={styles.reviewDate}>
                           {new Date(review.date).toLocaleDateString()}{review.is_private ? ' • Friends only' : ''}
@@ -381,8 +377,20 @@ function RouteDetailScreen() {
                       </View>
                     )}
                   </View>
-                  <Text style={styles.reviewText}>"{review.text}"</Text>
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => router.push(`/hike/${review.activity_id}`)}
+                    accessibilityRole="link"
+                    accessibilityLabel={[
+                      `${review.user}'s hike`,
+                      new Date(review.date).toLocaleDateString(),
+                      review.has_map && 'Has a map',
+                      typeof review.rating === 'number' && formatRating(review.rating),
+                      review.text,
+                    ].filter(Boolean).join(', ')}
+                  >
+                    <Text style={styles.reviewText}>"{review.text}"</Text>
+                  </TouchableOpacity>
+                </Pressable>
               ))
             ) : (
               <Text style={styles.emptyText}>
@@ -646,6 +654,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
+  reviewUserLink: { alignSelf: 'flex-start', maxWidth: '100%' },
   reviewUser: {
     color: Colors.primary,
     fontWeight: '700',

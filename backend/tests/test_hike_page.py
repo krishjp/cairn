@@ -70,7 +70,8 @@ def review(session, person, trail, points=ON_TRAIL, **fields):
 def reviews(client, trail, which="friends"):
     """The page each review opens, by who wrote it."""
     found = client.get(f"{API}/ranking/route/{trail.id}").json()["reviews"][which]
-    assert all("user_id" not in r for r in found)
+    # A reviewer's id, to open their page. Nothing else about their account
+    assert all("email" not in r and r["user_id"] for r in found)
     return {r["user"]: r["activity_id"] for r in found}
 
 

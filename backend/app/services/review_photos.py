@@ -22,6 +22,7 @@ from sqlmodel import Session, select
 from app.core.config import settings
 from app.models.models import (
     Activity,
+    SOURCE_STRAVA,
     CanonicalRoute,
     HikeReview,
     ReviewPhoto,
@@ -33,6 +34,7 @@ from app.models.models import (
     start_of,
 )
 from app.services.matching import near_line
+from app.services.ranking_service import visible_to
 from app.services.trail_line import TrailLine
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -245,6 +247,35 @@ def public_photos(route_id: int, session: Session) -> list[dict]:
         }
         for id, added, _, name, activity in rows
     ]
+
+
+def hiker_photos(user: User, viewer_id: uuid.UUID, session: Session) -> list[dict]:
+    """The photos on one hiker's reviews that this person may see, latest first."""
+    rows = session.exec(
+        select(ReviewPhoto.id, ReviewPhoto.created_at, Activity)
+        .join(HikeReview, HikeReview.activity_id == ReviewPhoto.activity_id)
+        .join(Activity, Activity.id == HikeReview.activity_id)
+        .join(
+            UserRouteRating,
+            (UserRouteRating.user_id == Activity.user_id)
+            & (UserRouteRating.canonical_route_id == Activity.canonical_route_id),
+        )
+        .where(
+            Activity.user_id == user.id,
+            Activity.is_ignored.is_(False),
+            visible_to(viewer_id),
+        )
+        .order_by(Activity.start_date.desc().nulls_last(), ReviewPhoto.created_at)
+        .limit(MAX_ON_TRAIL)
+    ).all()
+    result = []
+    for id, added, activity in rows:
+        # Strava doesn't let apps show its data to anyone but its owner
+        hidden = activity.source == SOURCE_STRAVA and user.id != viewer_id
+        taken = None if hidden else start_of(activity)
+        shown = _shown(id, user.display_name, taken or as_utc(added))
+        result.append({**shown, "hike": str(activity.id)})
+    return result
 
 
 def avatar_urls(user_ids, session: Session) -> dict[uuid.UUID, str]:
