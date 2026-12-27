@@ -89,6 +89,7 @@ def test_big_bodies_are_refused(client):
 def test_api_answers_are_not_kept(client, session):
     """Browsers and proxies mustn't store what may be personal."""
     person(session)
+    client.post(f"{API}/users/me/export")
     answers = [
         client.get(f"{API}/users/me"),
         client.get(f"{API}/users/me/export"),

@@ -1,9 +1,15 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from sqlalchemy import case
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, select, update
@@ -15,10 +21,14 @@ from app.core.db import get_session
 from app.models.models import User, Follow
 from app.api.deps import get_current_user
 from app.services.review_photos import avatar_urls
-from app.services.account_data import delete_account, export_account
+from app.services.account_data import delete_account
+from app.services.data_exports import build_export, collect, queue_export, state_of
 from app.services.accounts import own_profile
 
 router = APIRouter()
+
+# How long following back is offered with the requests, before it moves out of the way
+FOLLOW_BACK_FOR = timedelta(days=7)
 
 
 class UserUpdate(BaseModel):
@@ -86,6 +96,7 @@ def update_my_profile(
             )
         ).all():
             follow.status = "accepted"
+            follow.accepted_at = datetime.utcnow()
             session.add(follow)
     if goes_private:
         _ask_again_about_followers(current_user, session)
@@ -139,14 +150,39 @@ def delete_my_account(
     delete_account(current_user, session)
 
 
+@router.post("/me/export", status_code=202)
+def ask_for_my_data(
+    background: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Start preparing everything this person gave Cairn, to collect when ready."""
+    asked = queue_export(current_user.id, session)
+    if asked:
+        background.add_task(build_export, current_user.id, asked, session.get_bind())
+    return {"status": "preparing", "expires_at": None}
+
+
+@router.get("/me/export/status")
+def my_data_status(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return state_of(current_user.id, session)
+
+
 @router.get("/me/export")
 def export_my_data(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Everything this person gave Cairn, as a file."""
-    return JSONResponse(
-        jsonable_encoder(export_account(current_user, session)),
+    """The prepared file."""
+    data = collect(current_user.id, session)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Your download isn't ready.")
+    return Response(
+        data,
+        media_type="application/json",
         headers={"Content-Disposition": 'attachment; filename="cairn-export.json"'},
     )
 
@@ -284,6 +320,42 @@ def get_follow_requests(
     ]
 
 
+@router.get("/follow-backs", response_model=dict)
+def get_follow_backs(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Those whose request you approved and don't follow or ask to: `recent` ones, and
+    those from longer ago, which the app keeps out of the way.
+    """
+    mine = select(Follow.followed_id).where(Follow.follower_id == current_user.id)
+    rows = session.exec(
+        select(Follow, User)
+        .join(User, Follow.follower_id == User.id)
+        .where(
+            Follow.followed_id == current_user.id,
+            Follow.status == "accepted",
+            Follow.accepted_at.is_not(None),
+            Follow.follower_id.not_in(mine),
+        )
+        .order_by(Follow.accepted_at.desc(), User.id)
+    ).all()
+    pictures = avatar_urls([user.id for _, user in rows], session)
+    since = datetime.utcnow() - FOLLOW_BACK_FOR
+    result = {"recent": [], "earlier": []}
+    for follow, user in rows:
+        result["recent" if follow.accepted_at > since else "earlier"].append(
+            {
+                "id": user.id,
+                "display_name": user.display_name,
+                "username": user.username,
+                "avatar": pictures.get(user.id),
+            }
+        )
+    return result
+
+
 def _lock_follower(
     follower_id: uuid.UUID, status: str, user: User, session: Session
 ) -> Optional[Follow]:
@@ -314,6 +386,7 @@ def approve_request(
         raise HTTPException(status_code=404, detail="Follow request not found.")
 
     follow.status = "accepted"
+    follow.accepted_at = datetime.utcnow()
     session.add(follow)
     session.commit()
     return {"message": "Request approved."}

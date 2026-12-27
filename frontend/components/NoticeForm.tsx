@@ -57,7 +57,7 @@ export function NoticeForm({ initial, hasLink = true, label, onSave, isBusy, chi
         })}
       </View>
       <ReviewField label="Text hikers will read" value={draft.text} onChange={change('text')} maxLength={300} isLong />
-      {hasLink && <ReviewField label="Link to the official page" value={draft.source_url} onChange={change('source_url')} maxLength={500} placeholder="https://www.nps.gov/" isPlain />}
+      {hasLink && <ReviewField label="Link to the official page" value={draft.source_url} onChange={change('source_url')} maxLength={500} placeholder="Paste its https:// address" isPlain />}
       <ReviewField label="First day at the trail (optional)" value={draft.start_on} onChange={change('start_on')} maxLength={10} placeholder="Like 2027-05-28" isPlain />
       <ReviewField label="Last day at the trail (optional)" value={draft.end_on} onChange={change('end_on')} maxLength={10} placeholder="Like 2027-10-12" isPlain />
       {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}

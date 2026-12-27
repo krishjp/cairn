@@ -203,6 +203,7 @@ def test_limited_per_hour(monkeypatch, record, send):
 
 def test_goes_with_the_account(client, session, me, record, send):
     send(record())
+    client.post(f"{API}/users/me/export")
     hike = client.get(f"{API}/users/me/export").json()["hikes"][0]
     assert hike["named_route"]["name"] == "Ridge and Boat loop"
     body = {"confirm": "DELETE"}

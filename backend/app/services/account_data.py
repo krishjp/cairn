@@ -14,6 +14,7 @@ from app.models.models import (
     Bookmark,
     CanonicalRoute,
     Comparison,
+    DataExport,
     EmailLogin,
     Follow,
     HikeReview,
@@ -39,6 +40,7 @@ OWNED = (
     StravaAccount.user_id,
     AuthIdentity.user_id,
     UserAvatar.user_id,
+    DataExport.user_id,  # Not in the download itself
 )
 
 

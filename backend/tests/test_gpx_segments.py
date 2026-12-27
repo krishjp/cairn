@@ -97,6 +97,7 @@ def test_gap_is_left_out_of_the_suggested_part(client, session, trail):
 def test_export_splits_at_gaps(client, session, trail):
     upload(client, gpx(walk(0, 4), walk(36, 40)))
 
+    client.post(f"{API}/users/me/export")
     track = client.get(f"{API}/users/me/export").json()["hikes"][0]["track"]
 
     assert track["type"] == "MultiLineString"

@@ -235,6 +235,8 @@ class Follow(SQLModel, table=True):
     followed_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True, index=True)
     status: str = Field(default="accepted")  # "pending" or "accepted"
     created_at: datetime = Field(default_factory=datetime.utcnow)
+    # Set where this began as a request, when it was approved
+    accepted_at: Optional[datetime] = Field(default=None)
 
 
 class CanonicalRoute(SQLModel, table=True):
@@ -379,6 +381,17 @@ class Activity(SQLModel, table=True):
     # None without timestamps.
     elapsed_time: Optional[int] = Field(
         default=None, sa_column=Column(BigInteger, nullable=True)
+    )
+    # Set once the hiker corrects the day or the time, which a later upload keeps.
+    # `recorded_start` is what the file said, to know it again by.
+    date_edited: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
+    time_edited: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
+    recorded_start: Optional[datetime] = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
     )
     is_ignored: bool = Field(default=False)
     notes: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
@@ -773,3 +786,16 @@ class Bookmark(SQLModel, table=True):
 
     user: User = Relationship()
     canonical_route: CanonicalRoute = Relationship()
+
+
+class DataExport(SQLModel, table=True):
+    """A download of someone's data, waiting to be collected. One each."""
+
+    __tablename__ = "data_exports"
+    user_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
+    requested_at: datetime
+    ready_at: Optional[datetime] = None
+    failed: bool = False
+    data: Optional[bytes] = Field(
+        default=None, sa_column=Column(LargeBinary, nullable=True)
+    )

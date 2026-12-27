@@ -35,7 +35,7 @@ export function Sheet({ visible, title, onClose, onBack, children }: Props) {
                 <Ionicons name="close" size={24} color={Colors.text} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+            <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">{children}</ScrollView>
           </View>
         </View>
       </KeyboardAvoidingView>

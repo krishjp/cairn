@@ -14,15 +14,14 @@ interface Props {
 }
 
 /** Deletes the user's score and reviews of a trail, or one hike's review, once they confirm. */
-export function DeleteRankingButton({ trail, onDeleted, label, hikeId }: Props) {
-  const fullLabel = hikeId ? 'Delete this review' : 'Delete my ranking and reviews';
+export function useDeleteRanking(trail: Props['trail'] | undefined, onDeleted: () => void, hikeId?: string) {
   const { api } = useAuth();
   const [isDeleting, setIsDeleting] = useState(false);
   // State updates too late to stop a fast double tap from asking twice
   const isAsking = useRef(false);
 
   const remove = async () => {
-    if (isAsking.current) return;
+    if (!trail || isAsking.current) return;
     isAsking.current = true;
     try {
       const isSure = hikeId
@@ -47,6 +46,13 @@ export function DeleteRankingButton({ trail, onDeleted, label, hikeId }: Props) 
       setIsDeleting(false);
     }
   };
+
+  return { remove, isDeleting };
+}
+
+export function DeleteRankingButton({ trail, onDeleted, label, hikeId }: Props) {
+  const fullLabel = hikeId ? 'Delete this review' : 'Delete my ranking and reviews';
+  const { remove, isDeleting } = useDeleteRanking(trail, onDeleted, hikeId);
 
   return (
     <TouchableOpacity
