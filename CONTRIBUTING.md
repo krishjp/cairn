@@ -101,7 +101,6 @@ We are currently focused on the following areas:
 - [ ] **Mocked Webhook Testing**: Expand `mock_webhook.py` to support full JSON payload simulation via `curl` to the actual `/webhook` endpoint.
 - [ ] **Geometry Distortion**: Add more realistic GPS "drift" to mock activities to test matching robustness.
 - [ ] **Strava Webhook Signature Verification**: Implement security headers for production webhooks.
-- [ ] **Offline Feed Photos**: Keep the small copies on the phone, so the feed has pictures without a signal.
 
 ## Community Standards
 

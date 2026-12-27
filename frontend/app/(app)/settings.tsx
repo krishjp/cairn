@@ -89,7 +89,7 @@ export default function Settings() {
     try {
       await api('/strava/restore', { method: 'POST', query: { activity_id: activityId } });
       setIgnoredActivities((prev) => prev.filter((act) => act.id !== activityId));
-      notify('Restored', 'Activity has been moved back to your unranked hikes.');
+      notify('Restored', 'It is back in your hikes, with its review if it had one.');
     } catch (e: any) {
       notify('Restore Failed', e.message);
     }

@@ -22,10 +22,10 @@ from app.models.models import (
     start_of,
 )
 from app.services.matching import near_line
-from app.services.ranking_service import can_see_scores, visible_to
+from app.services.ranking_service import can_see_scores, is_live, visible_to
 from app.services.recordings import off_trail_fields
 from app.services.review_photos import JOINS_WITHIN_M, photos_of
-from app.services.reviews import average, reviews_of, score_of
+from app.services.reviews import reviews_of
 from app.services.trail_line import TrailLine
 
 # A track is shown from where it first comes this close (JOINS_WITHIN_M) to the trail
@@ -66,7 +66,8 @@ def _visible_hikes(viewer_id: uuid.UUID):
         .outerjoin(
             UserRouteRating,
             (UserRouteRating.user_id == Activity.user_id)
-            & (UserRouteRating.canonical_route_id == Activity.canonical_route_id),
+            & (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
+            & is_live(),
         )
         .where(
             Activity.is_ignored.is_(False),
@@ -177,7 +178,7 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
     text = score = reviewed_at = None
     if review:
         text, reviewed_at = review.public_comment, review.reviewed_at
-        score = score_of(review, rating, average(written))
+        score = rating.rating_score
     elif rating and not written:
         text, reviewed_at = rating.public_comment, rating.last_ranked_at
         score = rating.rating_score

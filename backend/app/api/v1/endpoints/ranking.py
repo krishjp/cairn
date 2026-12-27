@@ -2,6 +2,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import case
 from sqlmodel import Session, select, func, text, or_
+from sqlmodel import update as change_rows
 from typing import Annotated, List, Optional
 from app.core.client_ip import client_ip
 from app.core.db import get_session
@@ -38,7 +39,8 @@ from app.services.reviews import (
     average,
     delete_review,
     reviews_of,
-    score_of,
+    value_of,
+    vote,
     settle,
     write_review,
 )
@@ -51,6 +53,7 @@ from app.services.ranking_service import (
     delete_rating,
     forget_choices,
     hikes_until_scores,
+    is_lapsed,
     is_live,
     lock_user,
     public_ratings,
@@ -218,7 +221,8 @@ def get_personal_leaderboard(
         .outerjoin(
             UserRouteRating,
             (UserRouteRating.canonical_route_id == CanonicalRoute.id)
-            & (UserRouteRating.user_id == current_user.id),
+            & (UserRouteRating.user_id == current_user.id)
+            & is_live(),
         )
         .where(CanonicalRoute.id.in_(matched_route_ids))
         .order_by(
@@ -351,7 +355,8 @@ def get_next_pair(
             .outerjoin(
                 UserRouteRating,
                 (UserRouteRating.canonical_route_id == Activity.canonical_route_id)
-                & (UserRouteRating.user_id == current_user.id),
+                & (UserRouteRating.user_id == current_user.id)
+                & is_live(),
             )
             .where(
                 Activity.user_id == current_user.id,
@@ -432,9 +437,13 @@ def get_next_pair(
         rating_a_mu, rating_a_sigma = 5.0, 1.5
     else:
         rating_a_mu, rating_a_sigma = rating_a.rating_mu, rating_a.rating_sigma
+        placing = rating_a.placing_activity_id
+        review = placing and session.get(HikeReview, placing)
+        if review:
+            rating_a_mu = value_of(review)
 
     # Only hikes whose order isn't settled by the choices made so far
-    choices = Choices(current_user, session)
+    choices = Choices(current_user, session, {route_a.id: rating_a_mu})
     low, high = choices.limits(route_a.id)
     candidates = []
     for b_route, b_rating in ranked_results:
@@ -524,7 +533,7 @@ def initialize_with_bucket(
         is_repeat = bool(rating and written)
     else:
         written, activity = reviews[0] if reviews else (None, logged[0])
-        is_repeat = bool(rating)
+        is_repeat = bool(rating) and not is_lapsed(current_user.id, route_id, session)
 
     if is_repeat and not update:
         # A retry after a lost answer may carry a reworded review
@@ -547,6 +556,9 @@ def initialize_with_bucket(
     score = {1: 2.0, 2: 5.5, 3: 8.5}[bucket]
 
     before = {route_id: average(reviews)}
+    if rating and is_lapsed(current_user.id, route_id, session):
+        # Its reviews are hidden, so this one starts the score afresh
+        rating.rating_score = rating.rating_mu = score
     if not rating:
         rating = UserRouteRating(
             user_id=current_user.id,
@@ -562,8 +574,25 @@ def initialize_with_bucket(
     rating.rating_sigma = 1.0
     # When the hiker last said what they think: orders the feed
     rating.last_ranked_at = datetime.utcnow()
+    # The choices asked next are about this hike
+    session.exec(
+        change_rows(UserRouteRating)
+        .where(UserRouteRating.user_id == current_user.id)
+        .values(placing_activity_id=None)
+    )
+    rating.placing_activity_id = activity.id
     session.add(rating)
-    write_review(activity, score, public_comment, session)
+    # A score from before there were reviews of hikes is kept at the same level
+    is_older = not reviews and assign_bucket_label(
+        rating.rating_score
+    ) == assign_bucket_label(score)
+    write_review(
+        activity,
+        score,
+        public_comment,
+        session,
+        start=rating.rating_score if is_older else None,
+    )
     settle(current_user.id, before, session)
     session.commit()
     if not rating.is_private:
@@ -651,6 +680,8 @@ def delete_ranking(
 def post_vote(
     winner_id: int,
     loser_id: int,
+    # The trail just reviewed. Older apps don't send it
+    pinned_id: Optional[int] = None,
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -685,7 +716,7 @@ def post_vote(
     if repeated:
         return _vote_result(current_user, winner_rating, loser_rating, session)
 
-    Choices(current_user, session).choose(winner_id, loser_id)
+    vote(current_user, winner_id, loser_id, pinned_id, session)
     # The hiker changed their answer
     opposite = session.exec(
         select(Comparison).where(
@@ -884,18 +915,6 @@ def get_route_detail(
     )
     global_rows = latest_reviews(UserRouteRating.is_private.is_(False))
 
-    # Each reviewer's reviews, for the score of each
-    written = {
-        user_id: reviews_of(user_id, route_id, session)
-        for user_id in {row[0].user_id for row in friend_rows + global_rows}
-        | {current_user.id}
-    }
-    scores = {
-        review.activity_id: score_of(review, rating, average(written[rating.user_id]))
-        for rating in [row[0] for row in friend_rows + global_rows]
-        + ([personal] if personal else [])
-        for review, _ in written[rating.user_id]
-    }
     maps = maps_of(
         [row[2] for row in friend_rows + global_rows if row[2]],
         current_user.id,
@@ -925,7 +944,7 @@ def get_route_detail(
 
     def entry(rating, name, activity_id, comment, date) -> dict:
         shown_photos = photos.get(activity_id, [])
-        score = scores.get(activity_id, rating.rating_score)
+        score = rating.rating_score
         if not activity_id:
             activity_id, has_map = latest.get(rating.user_id, (None, False))
         else:
@@ -954,10 +973,12 @@ def get_route_detail(
             "hiked_on": start_of(activity),
             "reviewed_at": as_utc(review.reviewed_at),
             "text": review.public_comment,
-            "rating": round(scores[review.activity_id], 2) if show_scores else None,
+            "rating": round(personal.rating_score, 2) if show_scores else None,
             "photos": photos.get(activity.id, []),
         }
-        for review, activity in (written[current_user.id] if personal else [])
+        for review, activity in (
+            reviews_of(current_user.id, route_id, session) if personal else []
+        )
     ]
 
     reviewed = {entry["activity_id"]: entry for entry in my_reviews}

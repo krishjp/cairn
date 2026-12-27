@@ -1,10 +1,12 @@
 import React from 'react';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import { useDeleteHike } from '../hooks/useDeleteHike';
 import { notify } from '../lib/dialogs';
 import { pickPhotos } from '../lib/media';
 import { addUploads, useUploads } from '../lib/photoQueue';
 import { useDeleteRanking } from './DeleteRankingButton';
+import { MoreMenu } from './MoreMenu';
 import { TrailAction, TrailActions } from './TrailActions';
 
 /** The server's limit for one review. */
@@ -27,7 +29,8 @@ interface Props {
 export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) {
   const { user } = useAuth();
   const waiting = useUploads(user?.id).filter((each) => each.activityId === activityId);
-  const { remove, isDeleting } = useDeleteRanking(hike.trail, onChanged, activityId);
+  const { remove } = useDeleteRanking(hike.trail, onChanged, activityId);
+  const deleteHike = useDeleteHike(() => (router.canGoBack() ? router.back() : router.replace('/dashboard')));
   const room = MAX_PHOTOS - (hike.photos?.length ?? 0) - waiting.length;
   const openTrail = () => router.push(`/route/${hike.trail.id}`);
 
@@ -50,10 +53,16 @@ export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) 
 
   return (
     <TrailActions>
-      {/* Furthest from the button most people want */}
-      {hike.is_reviewed && <TrailAction icon="trash-outline" label="Delete this review" caption="Delete" isDestructive disabled={isDeleting} onPress={remove} />}
-      <TrailAction icon="calendar-outline" label="Edit date and time" caption="Date" onPress={onEditHike} />
-      <TrailAction icon="map-outline" label="See the trail" caption="Trail" onPress={openTrail} />
+      <MoreMenu
+        isInBar
+        title="more"
+        items={[
+          { label: 'Edit date and time', onPress: onEditHike },
+          { label: 'See the trail', onPress: openTrail },
+          ...(hike.is_reviewed ? [{ label: 'Delete review', isDestructive: true, onPress: remove }] : []),
+          { label: 'Delete hike', isDestructive: true, onPress: () => deleteHike(activityId) },
+        ]}
+      />
       {hike.is_reviewed && room > 0 && <TrailAction icon="camera-outline" label="Add photos" caption="Photos" onPress={addPhotos} />}
       <TrailAction
         icon={hike.is_reviewed ? 'create-outline' : 'star-outline'}

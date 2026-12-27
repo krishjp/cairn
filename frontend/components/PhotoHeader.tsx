@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { KeptImage } from './KeptImage';
 import type { Photo } from './PhotoViewer';
 
 interface Props {
@@ -59,7 +60,7 @@ export function PhotoHeader({ photos, name, height, index, onChange, onOpen, dot
         {photos.map((photo, at) => (
           <TouchableOpacity key={photo.url} activeOpacity={0.9} onPress={onOpen} accessibilityRole="imagebutton" accessibilityLabel={`Photo of ${name}. Show it whole`}>
             {/* A decoded photo is large: only the one showing and its neighbours are held */}
-            {Math.abs(at - shown) <= 1 ? <Image source={{ uri: (small && photo.preview) || photo.url }} style={{ width, height }} resizeMode="cover" /> : <View style={{ width, height }} />}
+            {Math.abs(at - shown) <= 1 ? <KeptImage uri={(small && photo.preview) || photo.url} style={{ width, height }} resizeMode="cover" /> : <View style={{ width, height }} />}
           </TouchableOpacity>
         ))}
       </ScrollView>

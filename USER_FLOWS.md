@@ -93,6 +93,12 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | C16 | Hike a trail twice, then open its page | "Your hikes" lists both, each opening its own page, with its review or "Review this hike" |
 | C17 | Add photos to a review, then log the trail again without any | The feed post and My Rankings keep showing the photos |
 | C18 | Change the date of a hike that has photos | They stay on the trail page and on the feed post |
+| C19 | "More" on a hike's page, then "Delete hike" | Asks first. The hike, its review and photos go; it can be restored from Settings |
+| C20 | "More" on a trail | Share, want to hike and log a past hike |
+| C21 | With two hikes of a trail and one review, delete the reviewed hike, then restore it | The trail stops being ranked, then is ranked again as before |
+| C22 | Scroll down a feed of more than 20 posts | Older ones are there before the end is reached; offline, the newest 20 show |
+| C23 | Review a second hike of a ranked trail at the same level, pick the other trail in a comparison, then delete that review | The score drops after the choice, and returns to what it was after the delete, with nothing asked |
+| C24 | Look at a trail's page and a hike's page with several reviews | One score for each hiker; none on your own hikes |
 
 ## D. Two hikers and the same trail
 
@@ -162,9 +168,10 @@ The global average also drives the leaderboard, the trending list on the welcome
 | S3 | Close the app while it saves, then open it | It carries on by itself from where it was |
 | S4 | Open a saved trail without a connection, from "saved trails" in the profile | Alerts, map with hill shading and named places, with the date saved |
 | S5 | Save a long trail | One tap saves every part, one after the other, each within the providers' size limits |
-| S6 | "Share" on a trail, then "GPX file" or "Link" | The share sheet, or in a browser a download or a copied link. The file has the line and named places. A saved trail needs no connection |
+| S6 | "More", then "Share" on a trail, then "GPX file" or "Link" | The share sheet, or in a browser a download or a copied link. The file has the line and named places. A saved trail needs no connection |
 | S7 | "Import a GPX route" under saved trails, with a track or a planned route | It shows on a map and can be saved for offline. Nothing is stored on the server |
 | S8 | Open the app without a connection after using it | The feed and rankings as last seen, for up to 7 days. Signing out removes them |
+| S9 | Look at the feed, then open the app without a connection | Photos and profile pictures already seen still show |
 
 ## Trail names (admin)
 

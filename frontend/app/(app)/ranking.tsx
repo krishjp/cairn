@@ -235,7 +235,7 @@ export default function Ranking() {
 
   const vote = (winnerId: number, loserId: number) =>
     submit(async () => {
-      await api('/ranking/vote', { method: 'POST', query: { winner_id: winnerId, loser_id: loserId } });
+      await api('/ranking/vote', { method: 'POST', query: { winner_id: winnerId, loser_id: loserId, pinned_id: hike.id } });
       await loadNextPair(hike.id);
     });
 

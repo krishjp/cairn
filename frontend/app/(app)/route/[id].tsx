@@ -6,8 +6,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../../constants/Colors';
 import { useAuth } from '../../../context/AuthContext';
-import { BookmarkTrail } from '../../../components/BookmarkTrail';
+import { useBookmark } from '../../../components/BookmarkTrail';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
+import { MoreMenu } from '../../../components/MoreMenu';
 import { ElevationProfile } from '../../../components/ElevationProfile';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
@@ -34,7 +35,7 @@ import { mediaUrl } from '../../../lib/media';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useFadeIn } from '../../../hooks/useSoftSwitch';
 import { StartHike } from '../../../components/StartHike';
-import { ShareTrail } from '../../../components/ShareTrail';
+import { ShareOptions } from '../../../components/ShareTrail';
 import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../../components/TrailActions';
 import { readSaved } from '../../../lib/offline/saved';
 
@@ -76,6 +77,8 @@ function RouteDetailScreen() {
   const insets = useSafeAreaInsets();
   // Once the photo has scrolled away, the status bar needs a background of its own
   const [isPastPhoto, setIsPastPhoto] = useState(false);
+
+  const bookmark = useBookmark(route?.id, !!route?.is_bookmarked);
 
   // Also runs on return from ranking, to show the new score; the page stays up meanwhile
   useFocusEffect(useCallback(() => {
@@ -261,11 +264,6 @@ function RouteDetailScreen() {
                         <Text style={styles.reviewUser}>{day}</Text>
                         {facts ? <Text style={styles.reviewDate}>{facts}</Text> : null}
                       </View>
-                      {typeof review?.rating === 'number' && (
-                        <View style={styles.reviewRatingBadge}>
-                          <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
-                        </View>
-                      )}
                       <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
                     </TouchableOpacity>
                     {review?.text ? <Text style={styles.reviewText}>"{review.text}"</Text> : null}
@@ -274,17 +272,14 @@ function RouteDetailScreen() {
                         <PostPhotos photos={hike.photos} name={route.name} height={180} />
                       </View>
                     )}
-                    <View style={styles.myRanking}>
-                      <TouchableOpacity
-                        style={styles.changeRating}
-                        onPress={() => router.push(`/ranking?fixed_id=${route.id}&activity_id=${hike.activity_id}${review ? '&again=1' : ''}`)}
-                        accessibilityRole="button"
-                        accessibilityLabel={review ? 'Rerank or edit this review' : 'Review this hike'}
-                      >
-                        <Text style={styles.changeRatingText}>{review ? 'Rerank or edit' : 'Review this hike'}</Text>
-                      </TouchableOpacity>
-                      {review && <DeleteRankingButton trail={route} hikeId={hike.activity_id} label="Delete review" onDeleted={() => setAttempt((n) => n + 1)} />}
-                    </View>
+                    <TouchableOpacity
+                      style={styles.changeRating}
+                      onPress={() => router.push(`/ranking?fixed_id=${route.id}&activity_id=${hike.activity_id}${review ? '&again=1' : ''}`)}
+                      accessibilityRole="button"
+                      accessibilityLabel={review ? 'Rerank or edit this review' : 'Review this hike'}
+                    >
+                      <Text style={styles.changeRatingText}>{review ? 'Rerank or edit' : 'Review this hike'}</Text>
+                    </TouchableOpacity>
                   </View>
                 );
               })}
@@ -371,7 +366,10 @@ function RouteDetailScreen() {
 
             <Animated.View style={{ opacity: fade }}>
             {reviews.length > 0 ? (
-              reviews.map((review: any, index: number) => (
+              reviews.map((review: any, index: number) => {
+                // A hiker has one score of the trail, so it shows once however many reviews they wrote
+                const score = reviews.findIndex((each: any) => each.user_id === review.user_id) === index ? review.rating : null;
+                return (
                 // A tap anywhere opens the hike. The name and the text are the links, so neither is inside the other
                 <Pressable
                   key={index}
@@ -393,9 +391,9 @@ function RouteDetailScreen() {
                         {review.has_map && <Ionicons name="map-outline" size={12} color={Colors.textSecondary} />}
                       </View>
                     </View>
-                    {typeof review.rating === 'number' && (
+                    {typeof score === 'number' && (
                       <View style={styles.reviewRatingBadge}>
-                        <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
+                        <Text style={styles.reviewRatingText}>{formatRating(score)}</Text>
                       </View>
                     )}
                   </View>
@@ -406,7 +404,7 @@ function RouteDetailScreen() {
                       `${review.user}'s hike`,
                       new Date(review.date).toLocaleDateString(),
                       review.has_map && 'Has a map',
-                      typeof review.rating === 'number' && formatRating(review.rating),
+                      typeof score === 'number' && formatRating(score),
                       review.text,
                     ].filter(Boolean).join(', ')}
                   >
@@ -418,7 +416,8 @@ function RouteDetailScreen() {
                     </View>
                   )}
                 </Pressable>
-              ))
+                );
+              })
             ) : (
               <Text style={styles.emptyText}>
                 {viewMode === 'friends' ? 'No reviews from your circle yet.' : 'No reviews yet.'}
@@ -436,15 +435,19 @@ function RouteDetailScreen() {
       </ScrollView>
       <TrailActions>
         <SaveOffline key={route.id} trail={route} />
-        <ShareTrail id={route.id} name={route.name} />
-        <BookmarkTrail key={`bookmark-${route.id}`} id={route.id} isBookmarked={route.is_bookmarked} />
+        <MoreMenu
+          isInBar
+          title="more"
+          items={[
+            { label: 'Share', page: <ShareOptions id={route.id} name={route.name} /> },
+            { label: bookmark.isOn ? 'Remove from want to hike' : 'Want to hike', onPress: bookmark.toggle },
+            ...(Platform.OS === 'web' ? [] : [{ label: 'Log a past hike', onPress: () => setLogging(route) }]),
+          ]}
+        />
         {Platform.OS === 'web' ? (
           <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
         ) : (
-          <>
-            <TrailAction icon="add" label="Log hike" caption="Log" onPress={() => setLogging(route)} />
-            <StartHike key={`start-${route.id}`} trail={route} drawn={drawn?.id === id ? drawn : null} />
-          </>
+          <StartHike key={`start-${route.id}`} trail={route} drawn={drawn?.id === id ? drawn : null} />
         )}
       </TrailActions>
       {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}
@@ -595,8 +598,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 11,
   },
-  changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
-  myRanking: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16, marginTop: 4 },
+  changeRating: { alignSelf: 'center', marginTop: 4, minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
   changeRatingText: { ...BUTTON_TEXT, color: Colors.primary },
   ratingGrid: {
     flexDirection: 'row',

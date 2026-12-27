@@ -16,10 +16,9 @@ function linkTo(id: number) {
 }
 
 /** A trail as a link, or as a GPX file for another app. A saved trail needs no connection for the file. */
-export function ShareTrail({ id, name }: { id: number; name: string }) {
+export function ShareOptions({ id, name }: { id: number; name: string }) {
   const { api } = useAuth();
   const { isBusy, run } = useOneAtATime();
-  const [isOpen, setIsOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const attempt = (action: () => Promise<unknown>, failure: string) =>
@@ -47,13 +46,23 @@ export function ShareTrail({ id, name }: { id: number; name: string }) {
 
   return (
     <>
+      <Text style={sheetStyles.sub}>{name}</Text>
+      {/* An imported route is only on this phone, so there is nothing to link to */}
+      {id > 0 && <SheetButton label="Link" onPress={sendLink} disabled={isBusy} />}
+      <SheetButton label="GPX file" quiet={id > 0} onPress={sendFile} disabled={isBusy} />
+      {message && <Text style={sheetStyles.sub} accessibilityRole="alert">{message}</Text>}
+    </>
+  );
+}
+
+/** A button in a trail's bar that opens the ways to share it. */
+export function ShareTrail({ id, name }: { id: number; name: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <>
       <TrailAction icon="share-outline" label="Share" caption="Share" onPress={() => setIsOpen(true)} />
-      <Sheet visible={isOpen} title="share" onClose={() => { setIsOpen(false); setMessage(null); }}>
-        <Text style={sheetStyles.sub}>{name}</Text>
-        {/* An imported route is only on this phone, so there is nothing to link to */}
-        {id > 0 && <SheetButton label="Link" onPress={sendLink} disabled={isBusy} />}
-        <SheetButton label="GPX file" quiet={id > 0} onPress={sendFile} disabled={isBusy} />
-        {message && <Text style={sheetStyles.sub} accessibilityRole="alert">{message}</Text>}
+      <Sheet visible={isOpen} title="share" onClose={() => setIsOpen(false)}>
+        <ShareOptions id={id} name={name} />
       </Sheet>
     </>
   );

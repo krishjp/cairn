@@ -42,6 +42,20 @@ class UserRouteRating(SQLModel, table=True):
     public_comment: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    # The hike whose review the choices being asked now are about. One at most per hiker
+    placing_activity_id: Optional[uuid.UUID] = Field(
+        default=None,
+        sa_column=Column(
+            Uuid,
+            ForeignKey(
+                "activities.id",
+                ondelete="SET NULL",
+                name="fk_user_route_ratings_placing_activity",
+                use_alter=True,
+            ),
+            nullable=True,
+        ),
+    )
     # Only friends can see the score, the review and the hike. See visible_to.
     is_private: bool = Field(
         default=False, sa_column_kwargs={"server_default": "false"}
@@ -65,6 +79,9 @@ class HikeReview(SQLModel, table=True):
     )
     # The starting score of the level picked: A Hill, Another Hike or Peak
     score: float = Field(sa_column=Column(Float, nullable=False))
+    # Where this hike came out after its choices. Never shown: the trail's score is the
+    # average of these. Without one, it is the level's
+    placed_score: Optional[float] = None
     public_comment: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )

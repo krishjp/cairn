@@ -44,7 +44,7 @@ export function Sheet({ visible, title, onClose, onBack, children }: Props) {
 }
 
 /** The full-width button that moves a sheet forward. */
-export function SheetButton({ label, onPress, disabled, quiet }: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean }) {
+export function SheetButton({ label, onPress, disabled, quiet, isDestructive }: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean; isDestructive?: boolean }) {
   return (
     <TouchableOpacity
       style={[styles.button, quiet && styles.buttonQuiet, disabled && styles.disabled]}
@@ -52,7 +52,7 @@ export function SheetButton({ label, onPress, disabled, quiet }: { label: string
       disabled={disabled}
       accessibilityRole="button"
     >
-      <Text style={[styles.buttonText, quiet && styles.buttonTextQuiet]}>{label}</Text>
+      <Text style={[styles.buttonText, quiet && styles.buttonTextQuiet, isDestructive && styles.buttonTextDestructive]}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -76,5 +76,6 @@ const styles = StyleSheet.create({
   buttonQuiet: { backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   buttonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600', textAlign: 'center' },
   buttonTextQuiet: { color: Colors.text, fontWeight: '400' },
+  buttonTextDestructive: { color: Colors.error },
   disabled: { opacity: 0.5 },
 });

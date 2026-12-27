@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Image, StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
 import { AVATAR_SCALE } from '../constants/Layout';
 import { mediaUrl } from '../lib/media';
+import { KeptImage } from './KeptImage';
 
 interface Props {
   name: string;
@@ -19,7 +20,7 @@ export function Avatar({ name, picture, style, textStyle }: Props) {
   return (
     <View style={[style, { overflow: 'hidden' }]}>
       {picture && !hasFailed ? (
-        <Image source={{ uri: mediaUrl(picture) }} style={{ width: '100%', height: '100%' }} onError={() => setHasFailed(true)} accessibilityIgnoresInvertColors />
+        <KeptImage uri={mediaUrl(picture)} style={{ width: '100%', height: '100%' }} onError={() => setHasFailed(true)} accessibilityIgnoresInvertColors />
       ) : (
         <Text style={textStyle} maxFontSizeMultiplier={AVATAR_SCALE}>{(name[0] || 'U').toUpperCase()}</Text>
       )}

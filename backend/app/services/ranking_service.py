@@ -1,8 +1,8 @@
 import math
 import uuid
-from typing import Tuple
+from typing import Optional, Tuple
 
-from sqlalchemy import case, delete, exists, or_, update
+from sqlalchemy import and_, case, delete, exists, or_, update
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, func, select
 
@@ -32,16 +32,49 @@ PUBLIC_LIST_MIN = 3
 STEP = 0.05
 
 
+def _has_review(is_hidden: bool):
+    """Where clause: the hiker reviewed a hike of this rating's trail that is, or isn't, hidden."""
+    hike = aliased(Activity)
+    return (
+        exists()
+        .where(
+            HikeReview.activity_id == hike.id,
+            hike.user_id == UserRouteRating.user_id,
+            hike.canonical_route_id == UserRouteRating.canonical_route_id,
+            hike.is_ignored.is_(is_hidden),
+        )
+        .correlate(UserRouteRating)
+    )
+
+
 def is_live():
     """
     Where clause: a rating counts and shows only while its hiker has a hike on that
-    trail that isn't hidden.
+    trail that isn't hidden, and not if every hike they reviewed there is hidden.
     """
-    return exists().where(
-        Activity.user_id == UserRouteRating.user_id,
-        Activity.canonical_route_id == UserRouteRating.canonical_route_id,
-        Activity.is_ignored.is_(False),
+    # Its own names for the tables, as the query around it often reads them too
+    hike = aliased(Activity)
+    is_hiked = (
+        exists()
+        .where(
+            hike.user_id == UserRouteRating.user_id,
+            hike.canonical_route_id == UserRouteRating.canonical_route_id,
+            hike.is_ignored.is_(False),
+        )
+        .correlate(UserRouteRating)
     )
+    return and_(is_hiked, or_(~_has_review(True), _has_review(False)))
+
+
+def is_lapsed(user_id: uuid.UUID, route_id: int, session: Session) -> bool:
+    """A rating kept only so that restoring the hikes it came from brings it back."""
+    found = select(UserRouteRating.user_id).where(
+        UserRouteRating.user_id == user_id,
+        UserRouteRating.canonical_route_id == route_id,
+        _has_review(True),
+        ~_has_review(False),
+    )
+    return session.exec(found).first() is not None
 
 
 def visible_to(viewer_id: uuid.UUID):
@@ -128,44 +161,49 @@ def lock_user(user: User, session: Session) -> None:
 
 class Choices:
     """
-    A hiker's scores and past choices. Every choice holds: a hike scores above those it
-    was chosen over and below those chosen over it.
+    A hiker's scores and past choices. A choice holds: a hike scores above those it
+    was chosen over and below those chosen over it. A trail's score is an average of its
+    hikes', so an older choice can stop being true of it, and then it binds nothing.
     """
 
-    def __init__(self, user: User, session: Session):
+    def __init__(self, user: User, session: Session, at: Optional[dict] = None):
+        """`at` gives the score to use for a trail: that of the hike being placed."""
         self.ratings = {
             r.canonical_route_id: r
             for r in session.exec(
                 select(UserRouteRating).where(UserRouteRating.user_id == user.id)
             )
         }
+        self.scores = {id: r.rating_mu for id, r in self.ratings.items()} | (at or {})
         self.pairs = {
             (c.winner_route_id, c.loser_route_id)
             for c in session.exec(
                 select(Comparison).where(Comparison.user_id == user.id)
             )
+            if self.scores.get(c.winner_route_id, 10.0)
+            >= self.scores.get(c.loser_route_id, 0.0)
         }
 
     def limits(self, route_id: int) -> Tuple[float, float]:
         """The scores a hike must stay between, given the choices made about it."""
         beaten = [lost for won, lost in self.pairs if won == route_id]
         better = [won for won, lost in self.pairs if lost == route_id]
-        score = {id: r.rating_mu for id, r in self.ratings.items()}
         return (
-            max((score[id] for id in beaten if id in score), default=0.0),
-            min((score[id] for id in better if id in score), default=10.0),
+            max((self.scores[id] for id in beaten if id in self.scores), default=0.0),
+            min((self.scores[id] for id in better if id in self.scores), default=10.0),
         )
 
     def move(self, route_id: int, mu: float) -> None:
         """Gives a hike a new score, or the nearest one its choices allow."""
         low, high = self.limits(route_id)
-        rating = self.ratings[route_id]
         if low >= high:  # Choices from before they had to hold, or that go in a circle
             return
         if mu <= low:
             mu = low + min(STEP, (high - low) / 2)
         elif mu >= high:
             mu = high - min(STEP, (high - low) / 2)
+        self.scores[route_id] = mu
+        rating = self.ratings[route_id]
         rating.rating_mu = rating.rating_score = mu
 
     def choose(self, winner_id: int, loser_id: int) -> None:
@@ -173,9 +211,9 @@ class Choices:
         winner, loser = self.ratings[winner_id], self.ratings[loser_id]
         (winner_mu, winner.rating_sigma), (loser_mu, loser.rating_sigma) = (
             update_rating(
-                winner.rating_mu,
+                self.scores[winner_id],
                 winner.rating_sigma,
-                loser.rating_mu,
+                self.scores[loser_id],
                 loser.rating_sigma,
             )
         )
@@ -184,13 +222,13 @@ class Choices:
         self.move(loser_id, loser_mu)
         self.move(winner_id, winner_mu)
         self.pairs.add((winner_id, loser_id))
-        if winner.rating_mu > loser.rating_mu:
+        if self.scores[winner_id] > self.scores[loser_id]:
             return
         ceiling = self.limits(winner_id)[1]
-        if ceiling > loser.rating_mu:
-            self.move(winner_id, winner.rating_mu)
+        if ceiling > self.scores[loser_id]:
+            self.move(winner_id, self.scores[winner_id])
         else:
-            self.move(loser_id, loser.rating_mu)
+            self.move(loser_id, self.scores[loser_id])
 
 
 def forget_choices(user_id: uuid.UUID, route_id: int, session: Session) -> None:
