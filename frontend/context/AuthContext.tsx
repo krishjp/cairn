@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiOptions } from '../lib/api';
-import { clearCached } from '../lib/pageCache';
+import { ApiError, ApiOptions } from '../lib/api';
+import { gotFresh, isUnreachable, keptName, showedKept } from '../lib/keptAnswers';
+import { clearCached, readCached, writeCached } from '../lib/pageCache';
 import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
 
@@ -69,9 +70,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     session.restore().finally(() => setIsLoading(false));
   }, [session]);
 
+  // Reads are kept on the phone, and the last one stands in while Cairn can't be reached
   const api = useCallback(
-    <T,>(path: string, options?: Omit<ApiOptions, 'token'>): Promise<T> => session.request<T>(token, path, options),
-    [session, token]
+    async <T,>(path: string, options?: Omit<ApiOptions, 'token'>): Promise<T> => {
+      const name = keptName(path, options);
+      try {
+        const data = await session.request<T>(token, path, options);
+        // Not after signing out, which has just cleared what was kept
+        if (name && session.isCurrent(token)) {
+          gotFresh();
+          writeCached(name, user?.id, data);
+        }
+        return data;
+      } catch (e) {
+        const kept = name && e instanceof ApiError && isUnreachable(e.status) ? readCached<T>(name, user?.id) : null;
+        if (kept === null) throw e;
+        showedKept();
+        return kept;
+      }
+    },
+    [session, token, user?.id]
   );
 
   return (

@@ -7,7 +7,7 @@ const hike = { trail: { id: 7, name: 'Ridge' }, is_reviewed: false, review: null
 
 function server(found) {
   const sent = [];
-  return { sent, request: async (path, options) => (options ? sent.push([path, options]) : found) };
+  return { sent, request: async (path, options) => (options?.method ? sent.push([path, options]) : found) };
 }
 
 test('sends a review and leaves its comparisons to ask', async () => {
@@ -17,6 +17,12 @@ test('sends a review and leaves its comparisons to ask', async () => {
   assert.equal(after.trailName, 'Ridge');
   assert.equal(sent[0][0], '/ranking/initialize-with-bucket');
   assert.equal(isWaiting(after), false);
+});
+
+test('asks the server itself what the review is now, not a kept copy', async () => {
+  let asked;
+  await sendReview(pending, async (path, options) => (path === '/activities/a' ? ((asked = options), hike) : null), () => {});
+  assert.equal(asked.fresh, true);
 });
 
 test('changes only the words without a level', async () => {

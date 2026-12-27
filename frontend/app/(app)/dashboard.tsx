@@ -36,12 +36,16 @@ import { LoadingBar } from '../../components/LoadingBar';
 import { Avatar } from '../../components/Avatar';
 import { useMyPicture } from '../../hooks/useMyPicture';
 import { takeFirstFeed } from '../../lib/firstFeed';
-import { readCached, writeCached } from '../../lib/pageCache';
+import { keptName } from '../../lib/keptAnswers';
+import { readCached } from '../../lib/pageCache';
 
 type ViewMode = 'feed' | 'mylist';
 
 /** From this width the profile menu drops from the avatar instead of rising from the bottom. */
 const WIDE_SCREEN = 768;
+
+const FEED = '/strava/feed';
+const MY_LIST = ['/ranking/personal-leaderboard', { query: { limit: 1000 } }] as const;
 
 /** Older posts are asked for once this many screens of the feed are left below. */
 const SCREENS_AHEAD = 4;
@@ -72,8 +76,8 @@ export default function Dashboard() {
   const { picture: myPicture } = useMyPicture();
   const [firstFeed] = useState(() => takeFirstFeed(user?.id));
   // Else what was seen last time, until the server answers
-  const [keptFeed] = useState(() => firstFeed ?? readCached<any>('feed', user?.id));
-  const [keptList] = useState(() => readCached<any>('mylist', user?.id));
+  const [keptFeed] = useState(() => firstFeed ?? readCached<any>(keptName(FEED)!, user?.id));
+  const [keptList] = useState(() => readCached<any>(keptName(...MY_LIST)!, user?.id));
   const [activities, setActivities] = useState<any[]>(keptFeed?.activities ?? []);
   const [userRankings, setUserRankings] = useState<any[]>(keptList ? unrankedFirst(keptList.routes) : []);
   const [unmatchedActivities, setUnmatchedActivities] = useState<any[]>(keptList?.unmatched_activities ?? []);
@@ -117,14 +121,13 @@ export default function Dashboard() {
     async (mode: ViewMode) => {
       try {
         if (mode === 'feed') {
-          const data = await api('/strava/feed');
-          writeCached('feed', user?.id, data);
+          const data = await api(FEED);
           let posts = data.activities;
           let more = !!data.has_more;
           // Those already scrolled to are fetched again too, so that the page doesn't jump
           const shown = older.current.shown;
           if (more && shown > posts.length) {
-            const rest = await api('/strava/feed', { query: { offset: posts.length, limit: Math.min(shown - posts.length, 100) } });
+            const rest = await api(FEED, { query: { offset: posts.length, limit: Math.min(shown - posts.length, 100) } });
             posts = joined(posts, rest.activities);
             more = !!rest.has_more;
           }
@@ -133,8 +136,7 @@ export default function Dashboard() {
           setShowScores(data.show_scores);
           setHikesUntilScores(data.hikes_until_scores);
         } else {
-          const data = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
-          writeCached('mylist', user?.id, data);
+          const data = await api(...MY_LIST);
           setUserRankings(unrankedFirst(data.routes));
           setUnmatchedActivities(data.unmatched_activities);
           setShowScores(data.show_scores);
@@ -148,8 +150,13 @@ export default function Dashboard() {
         setLoadedViews((prev) => ({ ...prev, [mode]: true }));
       }
     },
-    [api, user?.id]
+    [api]
   );
+
+  // Fetched once even if never opened, so the rankings are there without a connection
+  useEffect(() => {
+    api(...MY_LIST).catch(() => {});
+  }, [api]);
 
   const loadSocialCounts = useCallback(async () => {
     try {
@@ -184,7 +191,7 @@ export default function Dashboard() {
     state.isLoading = true;
     setIsLoadingOlder(true);
     try {
-      const data = await api('/strava/feed', { query: { offset: state.shown, limit: 20 } });
+      const data = await api(FEED, { query: { offset: state.shown, limit: 20 } });
       setActivities((posts) => joined(posts, data.activities));
       setHasOlder(!!data.has_more);
     } catch {

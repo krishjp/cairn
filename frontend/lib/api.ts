@@ -18,7 +18,7 @@ export const timing = {
 };
 
 /** What stands in front of a server that is down answers with these. */
-const GATEWAY_STATUSES = [502, 503, 504];
+const GATEWAY_STATUSES = [502, 503, 504, 520, 521, 522, 523, 524, 530];
 
 const UNREACHABLE = "Can't reach Cairn. Check your connection.";
 const TIMED_OUT = 'Cairn is taking too long to answer. Check your connection and try again.';
@@ -48,6 +48,8 @@ export interface ApiOptions {
   token?: string | null;
   /** How long to wait for the whole answer. Uploads get longer by default. */
   timeoutMs?: number;
+  /** Only the server's own answer will do, never one kept on the phone. See keptAnswers.ts. */
+  fresh?: boolean;
   /** For an answer that isn't JSON, such as a GPX file. */
   asText?: boolean;
 }

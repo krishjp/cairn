@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { type LinePoint, type LngLat, type MapRoute, tappedPin, type TrailMapProps } from '../lib/trailMap';
@@ -25,12 +26,27 @@ interface Props {
 }
 
 const NO_PLACES: TrailPoint[] = [];
+/** Longer than the slide between pages. */
+const COVERED_AFTER_MS = 800;
 
 /** A whole route on a map, only to look at. */
 export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot, pins, onPin }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
+  // A map is large, so a page under others lets its own go. Once the next page has slid over it
+  const [isCovered, setIsCovered] = useState(false);
+  const covering = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useFocusEffect(
+    useCallback(() => {
+      clearTimeout(covering.current);
+      setIsCovered(false);
+      return () => {
+        if (Platform.OS !== 'web') covering.current = setTimeout(() => setIsCovered(true), COVERED_AFTER_MS);
+      };
+    }, [])
+  );
+  useEffect(() => () => clearTimeout(covering.current), []);
   useEffect(() => {
     let isCurrent = true;
     import('./TrailMap')
@@ -44,7 +60,7 @@ export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES
   if (hasFailed) return <Text style={styles.failed}>The map can't be shown right now.</Text>;
   return (
     <View style={[styles.map, { height }]}>
-      {TrailMap ? (
+      {TrailMap && !isCovered ? (
         <TrailMap
           line={line}
           routes={routes}

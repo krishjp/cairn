@@ -55,6 +55,9 @@ export function createSession<User extends { token?: string }>({ storage, show, 
     if (token && token === current) signIn(toUser(profile, token));
   };
 
+  /** Whether this is still the session on screen. */
+  const isCurrent = (token: string | null) => token === current;
+
   /** An API call for one session. Signs it out if it has expired. */
   const request = async <T,>(token: string | null, path: string, options: Omit<ApiOptions, 'token'> = {}): Promise<T> => {
     try {
@@ -112,5 +115,5 @@ export function createSession<User extends { token?: string }>({ storage, show, 
     }
   };
 
-  return { signIn, signOutOf, update, request, restore };
+  return { signIn, signOutOf, isCurrent, update, request, restore };
 }

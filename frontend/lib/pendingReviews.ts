@@ -60,7 +60,7 @@ export function isOvertaken(pending: PendingReview, now: Version): boolean {
 /** Whether it can be sent now, rather than waiting for the hiker or for its recording. */
 export const isWaiting = (pending: PendingReview) => !!pending.activityId && !pending.sentRouteId && !pending.theirs && !pending.error;
 
-type Request = (path: string, options?: { method?: 'POST' | 'PUT'; query?: Record<string, string | number | boolean>; body?: unknown }) => Promise<any>;
+type Request = (path: string, options?: { fresh?: boolean; method?: 'POST' | 'PUT'; query?: Record<string, string | number | boolean>; body?: unknown }) => Promise<any>;
 
 /**
  * Sends one. Returns it as it now stands, or null once there is nothing left to do with it.
@@ -69,12 +69,13 @@ type Request = (path: string, options?: { method?: 'POST' | 'PUT'; query?: Recor
 export async function sendReview(pending: PendingReview, request: Request, keep: (tried: PendingReview) => void): Promise<PendingReview | null> {
   let hike: HikeNow;
   try {
-    hike = await request(`/activities/${pending.activityId}`);
+    // The server's own: a copy kept on the phone could hide a newer review, which would then be replaced
+    hike = await request(`/activities/${pending.activityId}`, { fresh: true });
   } catch (e: any) {
     if (e?.status !== 404) throw e;
     // A hike that matched no trail has no page yet, only the list of trails it went along.
     // It waits for the hiker to say which it was. A hike that is gone has neither
-    await request(`/activities/${pending.activityId}/trails`);
+    await request(`/activities/${pending.activityId}/trails`, { fresh: true });
     return pending;
   }
   const now = versionOf(hike);
