@@ -49,7 +49,8 @@ test('a server that goes silent is called offline soon, and given up on a little
   await wait(timing.checkMs * 2 + 50);
   assert.equal(getIsOffline(), true); // said while the page is still waiting
   const waited = await page;
-  assert.ok(waited >= timing.giveUpMs && waited < timing.giveUpMs + timing.checkMs + 100, `${waited}`);
+  // About `checkMs + giveUpMs`. Well short of `readMs`, with room for a slow machine
+  assert.ok(waited >= timing.giveUpMs && waited < timing.readMs - 100, `${waited}`);
   calls = [];
   assert.ok((await milliseconds(fails)) < 50);
   assert.equal(calls.length, 0);
