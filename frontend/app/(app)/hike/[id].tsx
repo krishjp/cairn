@@ -3,17 +3,20 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
+import { EditHikeSheet } from '../../../components/EditHikeSheet';
+import { HikeActions } from '../../../components/HikeActions';
 import { LineMap } from '../../../components/LineMap';
 import { OffTrailNote } from '../../../components/OffTrailNote';
 import { ReviewPhotos } from '../../../components/ReviewPhotos';
+import { ACTIONS_HEIGHT } from '../../../components/TrailActions';
 import { type Photo, PhotoViewer } from '../../../components/PhotoViewer';
 import { mediaUrl } from '../../../lib/media';
+import { toDay } from '../../../lib/date';
 import { useArrived } from '../../../lib/photoQueue';
 import { LoadError } from '../../../components/LoadError';
 import { SCROLL_EDGES, Screen } from '../../../components/Screen';
 import { Colors } from '../../../constants/Colors';
-import { HEADING_SCALE, Radius, Spacing } from '../../../constants/Layout';
+import { HEADING_SCALE, Spacing } from '../../../constants/Layout';
 import { useAuth } from '../../../context/AuthContext';
 import { usePageTitle } from '../../../hooks/usePageTitle';
 import { useRemovePhoto } from '../../../hooks/useRemovePhoto';
@@ -70,6 +73,7 @@ function HikePage({ id }: { id: string }) {
   const [attempt, setAttempt] = useState(0);
   const arrived = useArrived();
   const [viewing, setViewing] = useState<number | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
   const located = useMemo(() => (hike?.photos ?? []).filter((photo) => photo.at).map((photo) => ({ ...photo, url: mediaUrl(photo.url) })), [hike]);
   const removePhoto = useRemovePhoto(() => {
     setViewing(null);
@@ -123,7 +127,7 @@ function HikePage({ id }: { id: string }) {
       ) : !hike ? (
         <LoadingBar style={styles.loading} />
       ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.section }]} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]} showsVerticalScrollIndicator={false}>
           <Text style={styles.hiker}>{hike.is_mine ? 'Your hike' : hike.hiker ?? 'Explorer'}</Text>
           <TouchableOpacity onPress={openTrail} accessibilityRole="link">
             <Text style={[styles.trail, hike.trail.name.length > 24 && styles.trailLong]} maxFontSizeMultiplier={HEADING_SCALE}>
@@ -180,22 +184,27 @@ function HikePage({ id }: { id: string }) {
             onChanged={() => setAttempt((n) => n + 1)}
           />
 
-          <TouchableOpacity style={styles.button} onPress={openTrail} accessibilityRole="link">
-            <Text style={styles.buttonText}>See the trail</Text>
-          </TouchableOpacity>
-          {hike.is_mine && (
-            <TouchableOpacity
-              style={styles.textButton}
-              onPress={() => router.push(`/ranking?fixed_id=${hike.trail.id}&activity_id=${id}${hike.is_reviewed ? '&again=1' : ''}`)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.textButtonText}>{hike.is_reviewed ? 'Rerank or edit this review' : hike.is_ranked ? 'Review this hike' : 'Rank this hike'}</Text>
-            </TouchableOpacity>
-          )}
-          {hike.is_mine && hike.is_reviewed && (
-            <DeleteRankingButton trail={hike.trail} hikeId={id} onDeleted={() => setAttempt((n) => n + 1)} />
-          )}
         </ScrollView>
+      )}
+      {hike && error !== 'missing' && (
+        <HikeActions
+          activityId={id}
+          hike={hike}
+          onEditHike={() => setIsEditing(true)}
+          onChanged={() => setAttempt((n) => n + 1)}
+        />
+      )}
+      {isEditing && hike && (
+        <EditHikeSheet
+          id={id}
+          day={hike.start_date ? toDay(new Date(hike.start_date)) : ''}
+          seconds={hike.elapsed_time ?? hike.moving_time}
+          onClose={() => setIsEditing(false)}
+          onSaved={() => {
+            setIsEditing(false);
+            setAttempt((n) => n + 1);
+          }}
+        />
       )}
       <PhotoViewer photos={located} index={viewing} onChange={(index) => setViewing((open) => (open === null ? null : index))} onClose={() => setViewing(null)}
         onRemove={hike?.is_mine ? removePhoto : undefined}
@@ -223,8 +232,4 @@ const styles = StyleSheet.create({
   sectionTitle: { color: Colors.text, fontSize: 18, fontWeight: '600', marginBottom: 8 },
   review: { color: Colors.text, fontSize: 18, lineHeight: 28, fontStyle: 'italic', fontWeight: '300' },
   note: { color: Colors.textSecondary, fontSize: 13, marginTop: 8 },
-  button: { minHeight: 48, marginTop: 32, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: Colors.text, fontSize: 16, fontWeight: '600' },
-  textButton: { minHeight: 44, marginTop: 8, alignItems: 'center', justifyContent: 'center' },
-  textButtonText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
 });

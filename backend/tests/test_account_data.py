@@ -1,7 +1,7 @@
 """Deleting an account, exporting it and signing out everywhere."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from sqlmodel import Session, select, text
@@ -15,6 +15,7 @@ from app.models.models import (
     Bookmark,
     CanonicalRoute,
     Comparison,
+    DataExport,
     EmailLogin,
     Follow,
     SectionSuggestion,
@@ -151,6 +152,7 @@ def test_delete_account(client, session: Session, people):
 
 
 def test_export(client, session, people):
+    client.post(f"{API}/users/me/export")
     res = client.get(f"{API}/users/me/export")
 
     assert res.status_code == 200
@@ -203,3 +205,19 @@ def test_deleted_accounts_token_is_401(client, session, people):
     )
 
     assert client.get(f"{API}/users/me", headers=headers).status_code == 401
+
+
+def test_the_download_is_prepared_first_and_kept_a_day(client, session, people):
+    url = f"{API}/users/me/export"
+    assert client.get(url).status_code == 404
+    assert client.get(f"{url}/status").json()["status"] == "none"
+
+    assert client.post(url).status_code == 202
+    assert client.get(f"{url}/status").json()["status"] == "ready"
+
+    export = session.get(DataExport, people[0].id, populate_existing=True)
+    export.ready_at = datetime.utcnow() - timedelta(days=2)
+    session.add(export)
+    session.commit()
+    assert client.get(f"{url}/status").json()["status"] == "none"
+    assert client.get(url).status_code == 404

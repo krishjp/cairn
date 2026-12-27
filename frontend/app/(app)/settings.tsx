@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Switch } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
+import { useDataExport } from '../../hooks/useDataExport';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -18,7 +19,6 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { ApiError } from '../../lib/api';
 import { confirm, notify } from '../../lib/dialogs';
-import { saveJson } from '../../lib/download';
 
 /** Syncing and exporting read a lot, so they get longer than other calls. */
 const SLOW_MS = 120_000;
@@ -38,7 +38,7 @@ export default function Settings() {
   const [isLoadingIgnored, setIsLoadingIgnored] = useState(true);
   const [hasIgnoredError, setHasIgnoredError] = useState(false);
   const [isPrivate, setIsPrivate] = useState(user?.isPrivate ?? false);
-  const [isExporting, setIsExporting] = useState(false);
+  const dataExport = useDataExport();
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
@@ -123,17 +123,6 @@ export default function Settings() {
     } catch (error) {
       setIsPrivate(!newValue);
       notify('Error', 'Failed to update privacy settings.');
-    }
-  };
-
-  const downloadData = async () => {
-    setIsExporting(true);
-    try {
-      await saveJson('cairn-data.json', await api('/users/me/export', { timeoutMs: SLOW_MS }));
-    } catch (e: any) {
-      notify("Couldn't download your data", failureText(e));
-    } finally {
-      setIsExporting(false);
     }
   };
 
@@ -281,7 +270,7 @@ export default function Settings() {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Your data</Text>
-          <Row label={isExporting ? 'Preparing your data...' : 'Download my data'} disabled={isExporting} onPress={downloadData} />
+          <Row label={dataExport.label} disabled={dataExport.isBusy} onPress={dataExport.press} />
           <Row label="Sign out everywhere" onPress={signOutEverywhere} />
           <Row label="Delete account" isDanger onPress={() => setIsDeleting(true)} />
         </View>

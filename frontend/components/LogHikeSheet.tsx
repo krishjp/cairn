@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { InputAccessoryView, Keyboard, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
@@ -128,7 +128,7 @@ interface TimeFieldProps {
   onChange: (digits: string) => void;
 }
 
-function TimeField({ unit, label, value, onChange }: TimeFieldProps) {
+export function TimeField({ unit, label, value, onChange }: TimeFieldProps) {
   const { focusStyle, focusProps } = useFocusBorder();
   return (
     <View style={[styles.timeField, focusStyle]}>
@@ -144,15 +144,27 @@ function TimeField({ unit, label, value, onChange }: TimeFieldProps) {
         selectTextOnFocus
         selectionColor={Colors.primary}
         accessibilityLabel={label}
+        inputAccessoryViewID={Platform.OS === 'ios' ? `done-${unit}` : undefined}
       />
       <Text style={styles.timeUnit} aria-hidden>{unit}</Text>
+      {/* A number pad has no key that puts it away */}
+      {Platform.OS === 'ios' && (
+        <InputAccessoryView nativeID={`done-${unit}`}>
+          <View style={styles.accessory}>
+            <TouchableOpacity style={styles.done} onPress={Keyboard.dismiss} accessibilityRole="button">
+              <Text style={styles.doneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </InputAccessoryView>
+      )}
     </View>
   );
 }
 
-function Calendar({ value, onChange }: { value: string; onChange: (day: string) => void }) {
+export function Calendar({ value, onChange }: { value: string; onChange: (day: string) => void }) {
   const today = daysAgo(0);
-  const [year, monthNumber] = value.split('-').map(Number);
+  // No day yet opens on this month, with none picked
+  const [year, monthNumber] = (value || today).split('-').map(Number);
   const [month, setMonth] = useState(new Date(year, monthNumber - 1, 1));
   const move = (months: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + months, 1));
   const now = new Date();
@@ -232,6 +244,9 @@ const styles = StyleSheet.create({
   time: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   timeField: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: Radius.control, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   timeInput: { flex: 1, minWidth: 0, minHeight: 46, color: Colors.text, fontSize: 16 },
+  accessory: { flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: Colors.surfaceSecondary, borderTopWidth: 1, borderTopColor: Colors.border },
+  done: { minHeight: 44, minWidth: 64, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
+  doneText: { color: Colors.primary, fontSize: 16, fontWeight: '700' },
   timeUnit: { color: Colors.textSecondary, fontSize: 14 },
   // Wider than the rest of the sheet, so seven days stay wide enough to tap
   calendar: { marginBottom: 16, marginHorizontal: -8 },

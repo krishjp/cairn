@@ -27,13 +27,16 @@ interface Props {
   isMain?: boolean;
   /** Already done, such as a trail that is saved */
   isOn?: boolean;
+  /** Takes something away for good */
+  isDestructive?: boolean;
+  disabled?: boolean;
   children?: React.ReactNode;
 }
 
-export function TrailAction({ icon, label, onPress, isMain, isOn, children }: Props) {
+export function TrailAction({ icon, label, onPress, isMain, isOn, isDestructive, disabled, children }: Props) {
   return (
-    <TouchableOpacity style={[styles.button, isMain && styles.main]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
-      <Ionicons name={icon} size={isMain ? 20 : 24} color={isMain ? Colors.onPrimary : isOn ? Colors.primary : Colors.text} />
+    <TouchableOpacity style={[styles.button, isMain && styles.main, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}>
+      <Ionicons name={icon} size={isMain ? 20 : 24} color={isMain ? Colors.onPrimary : isDestructive ? Colors.error : isOn ? Colors.primary : Colors.text} />
       {isMain && <Text style={styles.label} numberOfLines={1}>{label}</Text>}
       {children && <View style={styles.under}>{children}</View>}
     </TouchableOpacity>

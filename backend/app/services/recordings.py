@@ -31,7 +31,8 @@ from app.services.trail_line import TrailLine
 def is_same_track(activity: Activity, track: GpxTrack) -> bool:
     """Not by its distance and time, since how those are measured can change."""
     return (
-        activity.start_date == track.start
+        (activity.recorded_start if activity.date_edited else activity.start_date)
+        == track.start
         and (activity.track_breaks or []) == track.breaks
         and has_same_line(activity, track)
     )
@@ -67,10 +68,14 @@ def measure_again(activity: Activity, session: Session) -> None:
     parts = _parts_of(activity, session)
     if parts or activity.on_trail_m is not None:
         route = session.get(CanonicalRoute, activity.canonical_route_id)
-        activity.on_trail_m, activity.on_trail_s = measure_on_trail(activity, route)
+        activity.on_trail_m, seconds = measure_on_trail(activity, route)
+        if not activity.time_edited:
+            activity.on_trail_s = seconds
     for part in parts:
         route = session.get(CanonicalRoute, part.canonical_route_id)
-        part.distance, part.moving_time = measure_on_trail(activity, route)
+        part.distance, seconds = measure_on_trail(activity, route)
+        if not part.time_edited:
+            part.moving_time = seconds
 
 
 def _stays_on_trail(activity: Activity, session: Session) -> bool:
@@ -121,11 +126,14 @@ def replace_track(activity: Activity, track: GpxTrack, session: Session) -> None
     activity.track_breaks = track.breaks or None
     activity.track_times = track.times
     activity.distance = track.distance_m
-    activity.moving_time = track.moving_time_s
-    activity.elapsed_time = track.elapsed_time_s
-    activity.start_date = track.start
-    for part in _parts_of(activity, session):
-        part.start_date = track.start
+    if not activity.time_edited:
+        activity.moving_time = track.moving_time_s
+        activity.elapsed_time = track.elapsed_time_s
+    for hike in [activity, *_parts_of(activity, session)]:
+        if hike.date_edited:
+            hike.recorded_start = track.start
+        else:
+            hike.start_date = track.start
 
     if stays:
         for hike in hikes:

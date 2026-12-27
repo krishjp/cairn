@@ -1,0 +1,66 @@
+import React from 'react';
+import { router } from 'expo-router';
+import { useAuth } from '../context/AuthContext';
+import { notify } from '../lib/dialogs';
+import { pickPhotos } from '../lib/media';
+import { addUploads, useUploads } from '../lib/photoQueue';
+import { useDeleteRanking } from './DeleteRankingButton';
+import { TrailAction, TrailActions } from './TrailActions';
+
+/** The server's limit for one review. */
+const MAX_PHOTOS = 10;
+
+interface Props {
+  activityId: string;
+  hike: {
+    trail: { id: number; name: string };
+    is_mine: boolean;
+    is_ranked: boolean;
+    is_reviewed: boolean;
+    photos?: unknown[];
+  };
+  onEditHike: () => void;
+  onChanged: () => void;
+}
+
+/** A hike page's bar, built from the same buttons as a trail's. */
+export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) {
+  const { user } = useAuth();
+  const waiting = useUploads(user?.id).filter((each) => each.activityId === activityId);
+  const { remove, isDeleting } = useDeleteRanking(hike.trail, onChanged, activityId);
+  const room = MAX_PHOTOS - (hike.photos?.length ?? 0) - waiting.length;
+  const openTrail = () => router.push(`/route/${hike.trail.id}`);
+
+  const addPhotos = async () => {
+    try {
+      const picked = await pickPhotos(room);
+      if (picked.length && user) addUploads(user.id, picked, activityId);
+    } catch {
+      notify("Couldn't add those photos", 'Please try again.');
+    }
+  };
+
+  if (!hike.is_mine) {
+    return (
+      <TrailActions>
+        <TrailAction icon="map-outline" label="See the trail" isMain onPress={openTrail} />
+      </TrailActions>
+    );
+  }
+
+  return (
+    <TrailActions>
+      {/* Furthest from the button most people want */}
+      {hike.is_reviewed && <TrailAction icon="trash-outline" label="Delete this review" isDestructive disabled={isDeleting} onPress={remove} />}
+      <TrailAction icon="calendar-outline" label="Edit date and time" onPress={onEditHike} />
+      <TrailAction icon="map-outline" label="See the trail" onPress={openTrail} />
+      {hike.is_reviewed && room > 0 && <TrailAction icon="camera-outline" label="Add photos" onPress={addPhotos} />}
+      <TrailAction
+        icon={hike.is_reviewed ? 'create-outline' : 'star-outline'}
+        label={hike.is_reviewed ? 'Edit review' : hike.is_ranked ? 'Review hike' : 'Rank hike'}
+        isMain
+        onPress={() => router.push(`/ranking?fixed_id=${hike.trail.id}&activity_id=${activityId}${hike.is_reviewed ? '&again=1' : ''}`)}
+      />
+    </TrailActions>
+  );
+}

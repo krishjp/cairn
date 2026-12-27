@@ -19,7 +19,7 @@ import { useMatchActivity } from '../../hooks/useMatchActivity';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
-import { confirm, notify } from '../../lib/dialogs';
+import { notify } from '../../lib/dialogs';
 import type { AdminNotice } from '../../lib/notices';
 import { hiddenScoresText } from '../../lib/scores';
 import type { TrailSummary } from '../../lib/sections';
@@ -43,7 +43,7 @@ const WIDE_SCREEN = 768;
 const unrankedFirst = (routes: any[]) => [...routes.filter((r) => !r.is_ranked), ...routes.filter((r) => r.is_ranked)];
 
 export default function Dashboard() {
-  const { user, api, signOut } = useAuth();
+  const { user, api } = useAuth();
   const [showProfile, setShowProfile] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
@@ -226,13 +226,6 @@ export default function Dashboard() {
   const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/want_to_hike' | '/settings' | '/record') => {
     setShowProfile(false);
     router.push(path);
-  };
-
-  const handleSignOut = async () => {
-    if (!(await confirm('Sign Out', 'Are you sure you want to sign out?', 'Sign Out'))) return;
-    setShowProfile(false);
-    signOut();
-    router.replace('/');
   };
 
   const scrollToTop = () => {
@@ -569,7 +562,7 @@ export default function Dashboard() {
                   <Ionicons name="map-outline" size={22} color={Colors.primary} />
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>new routes</Text>
-                    <Text style={styles.menuItemSub}>{newRouteCount === 0 ? 'None waiting' : `${newRouteCount} waiting for approval`}</Text>
+                    {newRouteCount > 0 && <Text style={styles.menuItemCount}>{newRouteCount}</Text>}
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
@@ -584,7 +577,7 @@ export default function Dashboard() {
                   <Ionicons name="alert-circle-outline" size={22} color={Colors.primary} />
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>trail notices</Text>
-                    <Text style={styles.menuItemSub}>{noticeCount === 0 ? 'None to check' : `${noticeCount} to check`}</Text>
+                    {noticeCount > 0 && <Text style={styles.menuItemCount}>{noticeCount}</Text>}
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
@@ -598,25 +591,22 @@ export default function Dashboard() {
                 <StravaLogo size={22} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>go to strava</Text>
-                  <Text style={styles.menuItemSub}>Open your dashboard</Text>
                 </View>
                 <Ionicons name="open-outline" size={18} color={Colors.border} />
               </TouchableOpacity>}
 
-              <TouchableOpacity style={styles.menuItem} accessibilityRole="button" onPress={() => openFromProfile('/want_to_hike')}>
+              <TouchableOpacity style={styles.menuItem} accessibilityRole="button" accessibilityLabel="Want to hike" onPress={() => openFromProfile('/want_to_hike')}>
                 <Ionicons name="bookmark-outline" size={22} color={Colors.primary} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>want to hike</Text>
-                  <Text style={styles.menuItemSub}>Trails you bookmarked</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Colors.border} />
               </TouchableOpacity>
               {Platform.OS !== 'web' && (
-                <TouchableOpacity style={styles.menuItem} accessibilityRole="button" onPress={() => openFromProfile('/saved_trails')}>
+                <TouchableOpacity style={styles.menuItem} accessibilityRole="button" accessibilityLabel="Saved trails" onPress={() => openFromProfile('/saved_trails')}>
                   <Ionicons name="download-outline" size={22} color={Colors.primary} />
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>saved trails</Text>
-                    <Text style={styles.menuItemSub}>Open without a connection</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
@@ -631,7 +621,6 @@ export default function Dashboard() {
                   <Ionicons name="footsteps-outline" size={22} color={Colors.primary} />
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>record a hike</Text>
-                    <Text style={styles.menuItemSub}>Low-battery test recorder</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
@@ -646,7 +635,6 @@ export default function Dashboard() {
                 <Ionicons name="people-outline" size={22} color={Colors.primary} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>find hikers</Text>
-                  <Text style={styles.menuItemSub}>Grow your community</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Colors.border} />
               </TouchableOpacity>
@@ -660,17 +648,10 @@ export default function Dashboard() {
                 <Ionicons name="settings-outline" size={22} color={Colors.primary} />
                 <View style={styles.menuItemContent}>
                   <Text style={styles.menuItemTitle}>settings</Text>
-                  <Text style={styles.menuItemSub}>Connections & Preferences</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Colors.border} />
               </TouchableOpacity>
 
-              <TouchableOpacity style={[styles.menuItem, { marginTop: 12 }]} onPress={handleSignOut} accessibilityRole="button" accessibilityLabel="Sign out">
-                <Ionicons name="log-out-outline" size={22} color={Colors.error} />
-                <View style={styles.menuItemContent}>
-                  <Text style={[styles.menuItemTitle, { color: Colors.error }]}>sign out</Text>
-                </View>
-              </TouchableOpacity>
             </View>
             </ScrollView>
           </View>
@@ -791,10 +772,10 @@ const styles = StyleSheet.create({
   statNote: { fontSize: 11, color: Colors.textSecondary, marginTop: 2 },
   statLabel: { fontSize: 12, color: Colors.textSecondary, marginTop: 4 },
   menuList: { gap: 4 },
-  menuItem: { flexDirection: 'row', alignItems: 'center', padding: Spacing.card, backgroundColor: Colors.surfaceSecondary, borderRadius: Radius.card, gap: 16 },
-  menuItemContent: { flex: 1 },
+  menuItem: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: Spacing.card, backgroundColor: Colors.surfaceSecondary, borderRadius: Radius.card, gap: 16 },
+  menuItemContent: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   menuItemTitle: { fontSize: 16, fontWeight: '300', color: Colors.text },
-  menuItemSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  menuItemCount: { fontSize: 13, fontWeight: '600', color: Colors.primary },
   retryButton: { padding: 16 },
   undoBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.gap, marginHorizontal: Spacing.screen, marginBottom: Spacing.gap, paddingLeft: Spacing.card, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card },
   undoText: { color: Colors.text, fontSize: 14 },

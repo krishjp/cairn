@@ -53,6 +53,7 @@ export default function FindFriendsScreen() {
     const name = person.display_name || person.username || 'this hiker';
     const warning = `You'll stop following ${name}. If their account is private, you'd have to ask again.`;
     if (person.follow_status === 'accepted' && !(await confirm(`Unfollow ${name}?`, warning, 'Unfollow'))) return;
+    if (person.follow_status === 'pending' && !(await confirm(`Cancel your request to ${name}?`, "They won't see it any more.", 'Cancel request'))) return;
     try {
       let status: string | null = null;
       if (person.follow_status) {

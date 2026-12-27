@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { matchesPerson, PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from '../../components/People';
@@ -12,6 +12,7 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadingBar } from '../../components/LoadingBar';
+import { FollowBackRows, useFollowBacks } from '../../components/FollowBacks';
 
 export default function RequestsScreen() {
   const { api } = useAuth();
@@ -23,9 +24,10 @@ export default function RequestsScreen() {
   const [outgoing, setOutgoing] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const { recent, earlier, loadFollowBacks, followBack } = useFollowBacks();
 
   const load = useCallback(() => {
-    return Promise.all([api('/users/requests'), api('/users/friends')])
+    return Promise.all([api('/users/requests'), api('/users/friends'), loadFollowBacks()])
       .then(([requests, friends]) => {
         setIncoming(requests);
         setOutgoing(friends.sent ?? []);
@@ -33,7 +35,7 @@ export default function RequestsScreen() {
       })
       .catch(() => setHasError(true))
       .finally(() => setIsLoading(false));
-  }, [api]);
+  }, [api, loadFollowBacks]);
 
   useFocusEffect(
     useCallback(() => {
@@ -52,6 +54,8 @@ export default function RequestsScreen() {
     try {
       await api(`/users/requests/${followerId}/${action}`, { method: 'POST' });
       setIncoming((prev) => prev.filter((r) => r.follower_id !== followerId));
+      // Who was approved is offered below, to be followed back
+      if (action === 'approve') loadFollowBacks().catch(() => {});
     } catch (e: any) {
       notify(`Couldn't ${action} request`, e.message);
     }
@@ -101,6 +105,13 @@ export default function RequestsScreen() {
               )}
             </View>
 
+            {recent.some((p) => matchesPerson(p, searchQuery)) && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Follow Back</Text>
+                <FollowBackRows people={recent.filter((p) => matchesPerson(p, searchQuery))} onFollow={(id) => followBack(id).then(load)} />
+              </View>
+            )}
+
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Outgoing Requests</Text>
               {visibleOutgoing.length === 0 ? (
@@ -115,6 +126,12 @@ export default function RequestsScreen() {
                 </View>
               )}
             </View>
+
+            {earlier.length > 0 && (
+              <TouchableOpacity style={styles.earlier} onPress={() => router.push('/earlier_followers')} accessibilityRole="button">
+                <Text style={styles.earlierText}>Earlier followers you don't follow ({earlier.length})</Text>
+              </TouchableOpacity>
+            )}
           </>
         )}
       </ScrollView>
@@ -124,5 +141,7 @@ export default function RequestsScreen() {
 
 const styles = StyleSheet.create({
   section: { marginBottom: Spacing.section },
+  earlier: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  earlierText: { color: Colors.textSecondary, fontSize: 13 },
   sectionTitle: { fontSize: 12, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 1.5, marginBottom: 12 },
 });

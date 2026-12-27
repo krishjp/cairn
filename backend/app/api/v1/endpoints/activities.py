@@ -7,6 +7,7 @@ from typing import Annotated, Literal, NamedTuple, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from geoalchemy2.shape import from_shape, to_shape
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import case
 from sqlmodel import Session, select
 from starlette.datastructures import UploadFile
 
@@ -83,6 +84,15 @@ class ManualLog(BaseModel):
     moving_time: Optional[int] = Field(default=None, ge=60, le=MAX_MOVING_TIME_S)
 
 
+class HikeEdit(BaseModel):
+    """
+    What to change about a hike. What is left out stays; a null time means none.
+    """
+
+    hiked_on: Optional[date] = None
+    moving_time: Optional[int] = Field(default=None, ge=60, le=MAX_MOVING_TIME_S)
+
+
 class SectionChoice(BaseModel):
     """Changes to the suggested section. Anything left out stays as suggested."""
 
@@ -125,12 +135,7 @@ def log_hike(
     session: Session = Depends(get_session),
 ):
     """Log a hike on a known trail, without a track."""
-    # The hiker's "today" can be a day ahead of UTC.
-    latest = datetime.now(timezone.utc).date() + timedelta(days=1)
-    if not EARLIEST_HIKE <= log.hiked_on <= latest:
-        raise HTTPException(
-            status_code=400, detail="Pick a date that isn't in the future."
-        )
+    _check_day(log.hiked_on)
 
     route = session.get(CanonicalRoute, log.route_id)
     if not route:
@@ -172,6 +177,78 @@ def log_hike(
     return _result(activity, already_logged=False)
 
 
+def _check_day(day: date) -> None:
+    # The hiker's "today" can be a day ahead of UTC.
+    latest = datetime.now(timezone.utc).date() + timedelta(days=1)
+    if not EARLIEST_HIKE <= day <= latest:
+        raise HTTPException(
+            status_code=400, detail="Pick a date that isn't in the future."
+        )
+
+
+@router.put("/{activity_id}")
+def edit_hike(
+    activity_id: uuid.UUID,
+    edit: HikeEdit,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Correct the day or time of one's own hike, however it was logged."""
+    lock_user(current_user, session)
+    activity = session.get(Activity, activity_id)
+    if not activity or activity.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Hike not found.")
+    if edit.hiked_on:
+        _set_day(activity, edit.hiked_on, session)
+    if "moving_time" in edit.model_fields_set:
+        _set_time(activity, edit.moving_time)
+    session.add(activity)
+    session.commit()
+    return {"status": "success"}
+
+
+def _set_day(activity: Activity, day: date, session: Session) -> None:
+    _check_day(day)
+    by_hand = activity.source == SOURCE_MANUAL and not activity.part_of_id
+    # A hand-logged hike is a calendar day. Noon keeps any other on it in most zones.
+    start_date = datetime.combine(day, time.min if by_hand else time(12))
+    if by_hand:
+        # Logging keeps one hike for a trail and day, so moving one must too
+        taken = session.exec(
+            select(Activity.id).where(
+                Activity.user_id == activity.user_id,
+                Activity.source == SOURCE_MANUAL,
+                Activity.canonical_route_id == activity.canonical_route_id,
+                Activity.start_date == start_date,
+                Activity.is_ignored.is_(False),
+                Activity.id != activity.id,
+            )
+        ).first()
+        if taken:
+            raise HTTPException(
+                status_code=409,
+                detail="You already have a hike of this trail that day.",
+            )
+    # One recording can be on several trails, and was all hiked that day
+    recording = activity.part_of_id or activity.id
+    hikes = (Activity.id == recording) | (Activity.part_of_id == recording)
+    for hike in session.exec(select(Activity).where(hikes)).all():
+        if not hike.date_edited:
+            hike.recorded_start = hike.start_date
+            hike.date_edited = True
+        hike.start_date = start_date
+        session.add(hike)
+
+
+def _set_time(activity: Activity, seconds: Optional[int]) -> None:
+    if activity.on_trail_m is not None:  # Shows the time on its trail alone
+        activity.on_trail_s = seconds
+    else:
+        activity.moving_time = seconds
+        activity.elapsed_time = None  # It was measured around the old time
+    activity.time_edited = True
+
+
 def _unhide(activity: Activity, session: Session) -> None:
     """Logging a hidden hike again brings it back."""
     if activity.is_ignored:
@@ -187,7 +264,8 @@ def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
     if activity.track_times:
         # Only the total is missing, and only the same track can give it
         if activity.source == SOURCE_GPX and has_same_line(activity, track):
-            activity.elapsed_time = track.elapsed_time_s
+            if not activity.time_edited:
+                activity.elapsed_time = track.elapsed_time_s
             session.commit()
             session.refresh(activity)
         return
@@ -203,7 +281,7 @@ def _add_times(activity: Activity, track: GpxTrack, session: Session) -> None:
         activity.raw_polyline = from_shape(track.line, srid=4326)
         activity.track_breaks = track.breaks or None
     activity.track_times = track.times
-    if activity.source == SOURCE_GPX:
+    if activity.source == SOURCE_GPX and not activity.time_edited:
         activity.elapsed_time = track.elapsed_time_s
     measure_again(activity, session)
     proposal = session.get(RouteProposal, activity.id)
@@ -228,12 +306,13 @@ def _find_recording(
         ).first()
         if known:
             return known
-    same = [Activity.start_date == track.start]
+    # What the file said, even if the hiker has since corrected the day
+    started = case(
+        (Activity.date_edited, Activity.recorded_start), else_=Activity.start_date
+    )
+    same = [started == track.start]
     if not track.start:  # Nothing dates it, so only the very same line counts
-        same = [
-            Activity.start_date.is_(None),
-            Activity.distance == track.distance_m,
-        ]
+        same = [started.is_(None), Activity.distance == track.distance_m]
     if recording_id:  # One with another id is another recording
         same.append(Activity.recording_id.is_(None))
     candidates = session.exec(
