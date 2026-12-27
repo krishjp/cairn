@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Animated, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { Animated, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform, useWindowDimensions } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -12,7 +12,9 @@ import { MoreMenu } from '../../../components/MoreMenu';
 import { ElevationProfile } from '../../../components/ElevationProfile';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
-import { Screen } from '../../../components/Screen';
+import { Screen, WIDE_CONTENT_WIDTH } from '../../../components/Screen';
+import { useIsWide, useWideHeight } from '../../../hooks/useWide';
+import { PhotoCollage } from '../../../components/PhotoCollage';
 import { TrailNotices } from '../../../components/TrailNotices';
 import { ApiError } from '../../../lib/api';
 import { formatDuration, formatMile, formatMiles } from '../../../lib/format';
@@ -75,6 +77,10 @@ function RouteDetailScreen() {
   const [isOnChart, setIsOnChart] = useState(false);
   const [spot, setSpot] = useState<{ id: string; meters: number } | null>(null);
   const insets = useSafeAreaInsets();
+  const column = Math.min(useWindowDimensions().width, WIDE_CONTENT_WIDTH);
+  const coverHeight = useWideHeight(230, column);
+  const isWide = useIsWide();
+  const mapHeight = useWideHeight(300, column - Spacing.screen * 2);
   // Once the photo has scrolled away, the status bar needs a background of its own
   const [isPastPhoto, setIsPastPhoto] = useState(false);
 
@@ -160,11 +166,11 @@ function RouteDetailScreen() {
   // Older ratings may have been saved with an empty comment
   const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
   // The photo runs behind the status bar, so what sits on it starts below
-  const headerHeight = (image ? 230 : 72) + insets.top;
+  const headerHeight = (image ? coverHeight : 72) + insets.top;
   const controlTop = insets.top + (Platform.OS === 'web' ? 16 : 8);
 
   return (
-    <Screen edges={['left', 'right']}>
+    <Screen wide edges={['left', 'right']}>
       <ScrollView
         scrollEnabled={!isOnChart}
         showsVerticalScrollIndicator={false}
@@ -172,7 +178,11 @@ function RouteDetailScreen() {
         scrollEventThrottle={32}
       >
         <View style={{ height: headerHeight, width: '100%' }}>
-          {image && (
+          {image && isWide && images.length > 1 && (
+            // Clear of the page drawn over its foot
+            <PhotoCollage photos={images} name={route.name} height={headerHeight} countAt={36} onOpen={() => setIsGalleryOpen(true)} />
+          )}
+          {image && !(isWide && images.length > 1) && (
             <PhotoHeader
               photos={images}
               name={route.name}
@@ -290,7 +300,7 @@ function RouteDetailScreen() {
           {drawn?.id === id && drawn.line.length > 1 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Map</Text>
-              <LineMap key={id} line={drawn.line} places={drawn.points} height={300} spot={spot?.id === id ? spot.meters : null} />
+              <LineMap key={id} line={drawn.line} places={drawn.points} height={mapHeight} spot={spot?.id === id ? spot.meters : null} />
             </View>
           )}
 

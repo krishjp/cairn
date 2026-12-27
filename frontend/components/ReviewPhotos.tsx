@@ -5,9 +5,11 @@ import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
 import { useRemovePhoto } from '../hooks/useRemovePhoto';
+import { useIsWide, useWideHeight } from '../hooks/useWide';
 import { mediaUrl } from '../lib/media';
 import { removeUpload, retryUpload, useUploads } from '../lib/photoQueue';
 import { PhotoGallery } from './PhotoGallery';
+import { PhotoCollage } from './PhotoCollage';
 import { PhotoHeader } from './PhotoHeader';
 import type { Photo } from './PhotoViewer';
 
@@ -26,6 +28,9 @@ export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Pr
   const waiting = useUploads(user?.id).filter((each) => each.activityId === activityId);
   const [index, setIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
+  const [boxWidth, setBoxWidth] = useState(0);
+  const height = useWideHeight(260, boxWidth);
+  const isWide = useIsWide();
   const shown = photos.map((photo) => ({ ...photo, url: mediaUrl(photo.url) }));
 
   const removePhoto = useRemovePhoto(onChanged);
@@ -33,10 +38,14 @@ export function ReviewPhotos({ activityId, name, photos, canAdd, onChanged }: Pr
   if (!shown.length && !waiting.length) return null;
 
   return (
-    <View style={styles.section}>
+    <View style={styles.section} onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)}>
       {shown.length > 0 && (
         <View style={styles.header}>
-          <PhotoHeader photos={shown} name={name} height={260} index={index % shown.length} onChange={setIndex} onOpen={() => setIsOpen(true)} />
+          {isWide && shown.length > 1 ? (
+            <PhotoCollage photos={shown} name={name} height={height} onOpen={() => setIsOpen(true)} />
+          ) : (
+            <PhotoHeader photos={shown} name={name} height={height} index={index % shown.length} onChange={setIndex} onOpen={() => setIsOpen(true)} />
+          )}
         </View>
       )}
       {waiting.map((each) => (

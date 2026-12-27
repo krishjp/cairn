@@ -12,7 +12,7 @@ import { LogHikeSheet } from '../../components/LogHikeSheet';
 import { MatchSheet } from '../../components/MatchSheet';
 import { RecordingBanner } from '../../components/RecordingBanner';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../components/Screen';
+import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../components/Screen';
 import { StravaLogo } from '../../components/StravaLogo';
 import { TrailFacts } from '../../components/TrailFacts';
 import { useGpxUpload } from '../../hooks/useGpxUpload';
@@ -280,7 +280,7 @@ export default function Dashboard() {
 
   return (
     <>
-      <Screen edges={SCROLL_EDGES}>
+      <Screen wide edges={SCROLL_EDGES}>
         {/* Minimal Nav */}
         <View style={styles.navBar}>
           <TouchableOpacity onPress={scrollToTop} style={styles.logoTouch} accessibilityRole="button" accessibilityLabel="Scroll to top">
@@ -550,7 +550,7 @@ export default function Dashboard() {
               !isWide && { paddingBottom: insets.bottom + Spacing.card },
               isWide && styles.menuPopover,
               // Under the avatar, which sits at the right edge of the content column
-              isWide && { top: insets.top + 60, right: Math.max((width - MAX_CONTENT_WIDTH) / 2, 0) + Spacing.screen },
+              isWide && { top: insets.top + 60, right: Math.max((width - WIDE_CONTENT_WIDTH) / 2, 0) + Spacing.screen },
             ]}
           >
             <ScrollView showsVerticalScrollIndicator={false}>

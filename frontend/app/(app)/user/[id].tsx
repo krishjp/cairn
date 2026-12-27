@@ -10,7 +10,8 @@ import { LoadError } from '../../../components/LoadError';
 import { LoadingBar } from '../../../components/LoadingBar';
 import type { Photo } from '../../../components/PhotoViewer';
 import { PhotoViewer } from '../../../components/PhotoViewer';
-import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../../components/Screen';
+import { useIsWide } from '../../../hooks/useWide';
+import { WIDE_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../../components/Screen';
 import { Colors } from '../../../constants/Colors';
 import { HEADING_SCALE, Radius, Spacing } from '../../../constants/Layout';
 import { useAuth } from '../../../context/AuthContext';
@@ -104,7 +105,11 @@ export default function UserScreen() {
 
   const followLabel = (p: Profile) =>
     p.follow_status === 'accepted' ? 'Following' : p.follow_status === 'pending' ? 'Requested' : p.follows_me ? 'Follow back' : 'Follow';
-  const size = (Math.min(width, MAX_CONTENT_WIDTH) - GAP * (ACROSS - 1)) / ACROSS;
+  // On a wide window the grid lines up with the rest of the page, four to a row
+  const isWide = useIsWide();
+  const across = isWide ? ACROSS + 1 : ACROSS;
+  const inset = isWide ? Spacing.screen : 0;
+  const size = Math.floor((Math.min(width, WIDE_CONTENT_WIDTH) - inset * 2 - GAP * (across - 1)) / across);
 
   const counts = (p: Profile) =>
     (['followers', 'following'] as const).map((kind) => (
@@ -123,7 +128,7 @@ export default function UserScreen() {
     ));
 
   return (
-    <Screen edges={SCROLL_EDGES}>
+    <Screen wide edges={SCROLL_EDGES}>
       <TouchableOpacity style={styles.back} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
         <Ionicons name="arrow-back" size={24} color={Colors.text} />
       </TouchableOpacity>
@@ -202,7 +207,7 @@ export default function UserScreen() {
                   </TouchableOpacity>
                 ))
               ) : (
-                <View style={styles.grid}>
+                <View style={[styles.grid, { paddingHorizontal: inset }]}>
                   {profile.photos.map((photo, at) => (
                     <TouchableOpacity key={photo.url} onPress={() => setViewing(at)} accessibilityRole="imagebutton" accessibilityLabel={`Photo ${at + 1}`}>
                       <Image source={{ uri: mediaUrl(photo.url) }} style={{ width: size, height: size }} resizeMode="cover" />

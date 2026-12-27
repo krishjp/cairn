@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { mediaUrl } from '../lib/media';
+import { useIsWide, useWideHeight } from '../hooks/useWide';
+import { PhotoCollage } from './PhotoCollage';
 import { PhotoHeader } from './PhotoHeader';
 import { type Photo, PhotoViewer } from './PhotoViewer';
 
@@ -20,6 +22,10 @@ export function PostPhotos({ photos, name, height = 220 }: { photos: Photo[]; na
 
   const box = useRef<View>(null);
   const window = useWindowDimensions();
+  const [boxWidth, setBoxWidth] = useState(0);
+  const tall = useWideHeight(height, boxWidth);
+  // The small copies would look soft across a desktop window
+  const isWide = useIsWide();
   const [isNear, setIsNear] = useState(false);
   // Looked at now and then, as a scroll view doesn't say what is on screen
   useEffect(() => {
@@ -46,8 +52,20 @@ export function PostPhotos({ photos, name, height = 220 }: { photos: Photo[]; na
   };
 
   return (
-    <View ref={box} collapsable={false} style={styles.photos}>
-      <PhotoHeader photos={shown} name={name} height={height} dotsAt={10} small index={at} onChange={setIndex} onOpen={() => setViewing(at)} />
+    <View ref={box} collapsable={false} style={styles.photos} onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)}>
+      {isWide && shown.length > 1 ? (
+        <PhotoCollage
+          photos={shown}
+          name={name}
+          height={tall}
+          onOpen={(chosen) => {
+            setIndex(chosen);
+            setViewing(chosen);
+          }}
+        />
+      ) : (
+        <PhotoHeader photos={shown} name={name} height={tall} dotsAt={10} small={!isWide} index={at} onChange={setIndex} onOpen={() => setViewing(at)} />
+      )}
       <PhotoViewer
         photos={shown}
         index={viewing}
