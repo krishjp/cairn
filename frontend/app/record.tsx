@@ -14,6 +14,8 @@ import { useFocusBorder } from '../hooks/useFocusBorder';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { confirm, notify } from '../lib/dialogs';
 import { formatMiles } from '../lib/format';
+import { takePendingGuide } from '../lib/recorder/guideData';
+import { LiveHike } from '../components/LiveHike';
 import { Drive, detectDrive } from '../lib/recorder/drive';
 import { keptPoints, totalMs, trackStats } from '../lib/recorder/export';
 import { PRESETS, PRESET_IDS, PresetId } from '../lib/recorder/presets';
@@ -82,6 +84,8 @@ export default function Record() {
   // Shown first until the next one starts, so finishing leads on to trimming and adding it
   const [finishedId, setFinishedId] = useState<number | null>(null);
   const scroller = useRef<ScrollView>(null);
+  // Set when this was opened from a trail's Start button
+  const [guide, setGuide] = useState(takePendingGuide);
   const measured = useRef(new Map<number, Measured>());
 
   const measure = (session: SessionSummary): Measured => {
@@ -249,6 +253,31 @@ export default function Record() {
       />
   );
 
+  // A hike under way has the whole screen
+  if (active && state) {
+    const notice =
+      (problem && saveProblemText(problem)) ||
+      (state === 'interrupted' && stalledReason()) ||
+      (state === 'recording' && hasLostSignal(active) ? 'No GPS signal right now. Recording carries on when it returns.' : statusText(active, state, Date.now(), liveSince()));
+    return (
+      <LiveHike
+        key={active.id}
+        sessionId={active.id}
+        state={state}
+        points={active.points}
+        time={active.hikingMs + (state === 'recording' && active.isCurrent && active.lastPointAt ? Date.now() - active.lastPointAt : 0)}
+        meters={active.meters}
+        movingMs={active.movingMs}
+        notice={notice || null}
+        isBusy={isBusy}
+        onPause={() => run('Could not pause', pauseRecording)}
+        onResume={() => run(state === 'paused' ? 'Could not resume' : 'Could not continue', resumeRecording)}
+        onFinish={handleFinish}
+        onDiscard={handleDiscard}
+      />
+    );
+  }
+
   return (
     <Screen edges={SCROLL_EDGES}>
       {/* The number pad has no Done key, so dragging or tapping elsewhere closes it */}
@@ -267,77 +296,46 @@ export default function Record() {
               {pastCard(finished)}
             </>
           )}
-          {active && state ? (
-            <View style={[styles.card, state === 'interrupted' && styles.cardWarning]}>
-              <Text style={styles.cardTitle} accessibilityRole="header">
-                {state === 'paused' ? 'Paused' : state === 'interrupted' ? 'Not recording' : `Recording · ${PRESETS[active.preset as PresetId]?.name}`}
-              </Text>
-              <Stats
-                time={active.hikingMs + (state === 'recording' && active.isCurrent && active.lastPointAt ? Date.now() - active.lastPointAt : 0)}
-                meters={active.meters}
-                total={totalMs(active, Date.now())}
-              />
-              <Notice text={(state === 'interrupted' && stalledReason()) || statusText(active, state, Date.now(), liveSince())} />
-              {problem && <Text style={styles.error} accessibilityRole="alert">{saveProblemText(problem)}</Text>}
-              {state === 'recording' && (
-                <>
-                  <Text style={styles.sub}>
-                    {active.lastPointAt ? `Last point at ${clock(active.lastPointAt)}. ` : 'Waiting for the first point. '}
-                    {active.points} points saved.
-                  </Text>
-                  <Text style={styles.sub}>
-                    You can lock the phone or use other apps. If you swipe Cairn away, your phone may stop recording until you open it again.
-                  </Text>
-                </>
-              )}
-              {state === 'recording' && hasLostSignal(active) && (
-                <Text style={styles.sub} accessibilityRole="alert">No GPS signal right now. Recording carries on when it returns.</Text>
-              )}
-              {state === 'recording' && <Button big label="Pause" disabled={isBusy} onPress={() => run('Could not pause', pauseRecording)} />}
-              {state === 'paused' && <Button big label="Resume" disabled={isBusy} onPress={() => run('Could not resume', resumeRecording)} />}
-              {state === 'interrupted' && <Button big label="Continue" disabled={isBusy} onPress={() => run('Could not continue', resumeRecording)} />}
-              <Button
-                variant="finish"
-                label={state === 'interrupted' ? 'Finish at the last saved point' : 'Finish'}
-                disabled={isBusy}
-                onPress={handleFinish}
-              />
-              <Link label="Discard recording" disabled={isBusy} onPress={handleDiscard} />
-            </View>
-          ) : (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle} accessibilityRole="header">How much detail?</Text>
-              {PRESET_IDS.map((id) => (
-                <TouchableOpacity
-                  key={id}
-                  style={[styles.preset, preset === id && styles.presetSelected]}
-                  onPress={() => setPreset(id)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: preset === id }}
-                >
-                  <Text style={styles.presetName}>{PRESETS[id].name}</Text>
-                  <Text style={styles.sub}>{PRESETS[id].summary}</Text>
-                </TouchableOpacity>
-              ))}
-              <Button
-                big
-                label="Start recording"
-                disabled={isBusy}
-                onPress={() =>
-                  run('Could not start', async () => {
-                    await startRecording(preset, parsePct(startPct));
-                    setStartPct('');
-                  })
-                }
-              />
-              <Text style={styles.sub}>
-                Keeps recording with the phone locked or another app open. No signal or account needed: the track is saved on this phone.
-              </Text>
-              <BatteryTest {...battery}>
-                <PctInput label="Battery % now, from the status bar" value={startPct} onChangeText={setStartPct} />
-              </BatteryTest>
-            </View>
-          )}
+          <View style={styles.card}>
+            {guide && (
+              <>
+                <Text style={styles.cardTitle} accessibilityRole="header">{guide.name}</Text>
+                <Text style={styles.sub}>You'll see the trail and where you are on it.</Text>
+              </>
+            )}
+            <Text style={styles.cardTitle} accessibilityRole="header">How much detail?</Text>
+            {PRESET_IDS.map((id) => (
+              <TouchableOpacity
+                key={id}
+                style={[styles.preset, preset === id && styles.presetSelected]}
+                onPress={() => setPreset(id)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: preset === id }}
+              >
+                <Text style={styles.presetName}>{PRESETS[id].name}</Text>
+                <Text style={styles.sub}>{PRESETS[id].summary}</Text>
+              </TouchableOpacity>
+            ))}
+            <Button
+              big
+              label={guide ? 'Start hike' : 'Start recording'}
+              disabled={isBusy}
+              onPress={() =>
+                run('Could not start', async () => {
+                  await startRecording(preset, parsePct(startPct), guide ? JSON.stringify(guide) : undefined);
+                  setGuide(null);
+                  setStartPct('');
+                })
+              }
+            />
+            {guide && <Link label="Record without a trail" disabled={isBusy} onPress={() => setGuide(null)} />}
+            <Text style={styles.sub}>
+              Keeps recording with the phone locked or another app open. No signal or account needed: the track is saved on this phone.
+            </Text>
+            <BatteryTest {...battery}>
+              <PctInput label="Battery % now, from the status bar" value={startPct} onChangeText={setStartPct} />
+            </BatteryTest>
+          </View>
           {isBusy && <ActivityIndicator color={Colors.primary} />}
 
           {past.some((s) => s !== finished) && <Text style={styles.listTitle} accessibilityRole="header">on this phone</Text>}

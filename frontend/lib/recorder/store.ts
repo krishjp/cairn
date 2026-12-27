@@ -70,7 +70,7 @@ export type SessionSummary = Session & { points: number; lastPointAt: number | n
 /** Columns added since the first release, in order. */
 const ADDED_COLUMNS = ['gapFrom INTEGER', 'gapTo INTEGER', 'addedAt INTEGER', 'addedBy TEXT', 'routeId INTEGER',
   'pausedAt INTEGER', 'trimFrom INTEGER', 'trimTo INTEGER', 'driveAnswered INTEGER', 'deletedAt INTEGER', 'recordingId TEXT', 'queuedBy TEXT'];
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 /** 128 random bits from SQLite, made anew for each row. Says nothing about the phone. */
 const NEW_ID = 'lower(hex(randomblob(16)))';
@@ -156,6 +156,8 @@ export class Store {
       for (const column of ADDED_COLUMNS) {
         if (!existing.includes(column.split(' ')[0])) this.db.execSync(`ALTER TABLE sessions ADD COLUMN ${column}`);
       }
+      // The trail being followed, as it was when the hike started, so that it needs no connection
+      this.db.execSync('CREATE TABLE IF NOT EXISTS guides (sessionId INTEGER PRIMARY KEY, guide TEXT NOT NULL)');
       this.db.execSync(`UPDATE sessions SET recordingId = ${NEW_ID} WHERE recordingId IS NULL`);
       this.db.execSync(`PRAGMA user_version = ${DB_VERSION}`);
     });
@@ -169,6 +171,22 @@ export class Store {
       JSON.stringify(setup),
       startPct,
     ]).lastInsertRowId;
+  }
+
+  setGuide(sessionId: number, guide: string) {
+    this.db.runSync('INSERT OR REPLACE INTO guides (sessionId, guide) VALUES (?, ?)', [sessionId, guide]);
+  }
+
+  guide(sessionId: number): string | null {
+    return this.db.getAllSync<{ guide: string }>('SELECT guide FROM guides WHERE sessionId = ?', [sessionId])[0]?.guide ?? null;
+  }
+
+  /** The points saved after a time, to add to what was already read. */
+  pointsSince(sessionId: number, t: number): StoredPoint[] {
+    return this.db.getAllSync<StoredPoint>(
+      'SELECT t, segment, lat, lon, ele, acc FROM points WHERE sessionId = ? AND t > ? ORDER BY t',
+      [sessionId, t]
+    );
   }
 
   /** The recording that hasn't been stopped, including one left behind by a crash. */
@@ -267,6 +285,7 @@ export class Store {
     this.db.withTransactionSync(() => {
       this.db.runSync('DELETE FROM points WHERE sessionId = ?', [sessionId]);
       this.db.runSync('DELETE FROM battery WHERE sessionId = ?', [sessionId]);
+      this.db.runSync('DELETE FROM guides WHERE sessionId = ?', [sessionId]);
       this.db.runSync('DELETE FROM sessions WHERE id = ?', [sessionId]);
     });
   }

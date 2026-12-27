@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Animated, StyleSheet, Text } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useOneAtATime } from '../hooks/useOneAtATime';
-import { removeSaved, saveTrail, shareOf, subscribe } from '../lib/offline/download';
+import { removeSaved, shareOf, subscribe } from '../lib/offline/download';
 import { sizeOf } from '../lib/offline/area';
 import { readSaved } from '../lib/offline/saved';
-import type { TrailSections } from '../lib/sections';
+import { keepTrail } from '../lib/offline/keep';
 import { LoadingBar } from './LoadingBar';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
 import { TrailAction } from './TrailActions';
@@ -34,13 +34,7 @@ export function SaveOffline({ trail, onRemoved }: { trail: any; onRemoved?: () =
       setError(null);
       progress.setValue(0);
       try {
-        // An imported route is only on this phone
-        const own = trail.planned ? readSaved(trail.id) : null;
-        const { line, points } = own ?? (await api<TrailSections>(`/routes/${trail.id}/sections`));
-        const gpx = own ? own.gpx : await api<string>(`/routes/${trail.id}/gpx`, { asText: true });
-        // Other people's reviews and ratings stay off the phone
-        const { reviews, hiker_photos, personal_rating, circle_avg, global_rating, ...details } = trail;
-        await saveTrail(details, line, points, gpx);
+        await keepTrail(trail, api);
         setSaved(readSaved(trail.id));
       } catch {
         setSaved(readSaved(trail.id));

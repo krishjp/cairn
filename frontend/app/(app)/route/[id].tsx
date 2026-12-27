@@ -31,6 +31,7 @@ import { PostPhotos } from '../../../components/PostPhotos';
 import type { Photo } from '../../../components/PhotoViewer';
 import { PhotoGallery } from '../../../components/PhotoGallery';
 import { mediaUrl } from '../../../lib/media';
+import { StartHike } from '../../../components/StartHike';
 import { ShareTrail } from '../../../components/ShareTrail';
 import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../../components/TrailActions';
 import { readSaved } from '../../../lib/offline/saved';
@@ -421,7 +422,14 @@ function RouteDetailScreen() {
         <SaveOffline key={route.id} trail={route} />
         <ShareTrail id={route.id} name={route.name} />
         <BookmarkTrail key={`bookmark-${route.id}`} id={route.id} isBookmarked={route.is_bookmarked} />
-        <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
+        {Platform.OS === 'web' ? (
+          <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
+        ) : (
+          <>
+            <TrailAction icon="add" label="Log hike" onPress={() => setLogging(route)} />
+            <StartHike key={`start-${route.id}`} trail={route} drawn={drawn?.id === id ? drawn : null} />
+          </>
+        )}
       </TrailActions>
       {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}
       <PhotoGallery photos={images} isOpen={isGalleryOpen} onClose={() => setIsGalleryOpen(false)} />

@@ -61,7 +61,8 @@ async function logQuietly(sessionId: number, event: Parameters<typeof logBattery
   await logBattery(sessionId, event).catch((e) => console.error('Could not log the battery:', e));
 }
 
-export const startRecording = (preset: PresetId, startPct: number | null) =>
+/** `guide` is the trail to follow, as `guideText` wrote it. */
+export const startRecording = (preset: PresetId, startPct: number | null, guide?: string) =>
   serial(async () => {
     const backgroundPermission = await askForLocation();
     const options = optionsFor(preset);
@@ -82,6 +83,7 @@ export const startRecording = (preset: PresetId, startPct: number | null) =>
     );
     goLive(id);
     try {
+      if (guide) store.setGuide(id, guide);
       await logBattery(id, 'start');
       await Location.startLocationUpdatesAsync(LOCATION_TASK, options);
       notice = null;

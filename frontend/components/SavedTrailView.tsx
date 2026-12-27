@@ -11,6 +11,7 @@ import { pageFacts } from '../lib/sections';
 import { LineMap } from './LineMap';
 import { SaveOffline } from './SaveOffline';
 import { SCROLL_EDGES, Screen } from './Screen';
+import { StartHike } from './StartHike';
 import { ShareTrail } from './ShareTrail';
 import { ACTIONS_HEIGHT, TrailActions } from './TrailActions';
 import { TrailNotices } from './TrailNotices';
@@ -49,6 +50,7 @@ export function SavedTrailView({ saved }: { saved: SavedTrail }) {
       <TrailActions>
         <SaveOffline trail={trail} onRemoved={goBack} />
         <ShareTrail id={saved.id} name={trail.name} />
+        <StartHike trail={trail} drawn={saved} />
       </TrailActions>
     </Screen>
   );
