@@ -412,6 +412,9 @@ type BatteryProps = { isOpen: boolean; onToggle: () => void };
 
 /** Fields for BATTERY_TEST.md, out of the way of everyone else. */
 function BatteryTest({ isOpen, onToggle, children }: BatteryProps & { children: React.ReactNode }) {
+  const { user } = useAuth();
+  // A developer's tool
+  if (!user?.isAdmin) return null;
   return (
     <View>
       <TouchableOpacity style={styles.disclosure} onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}>

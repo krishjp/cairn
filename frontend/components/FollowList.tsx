@@ -75,7 +75,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
         ) : (
           <View style={peopleStyles.card}>
             {visible.map((person) => (
-              <PersonRow key={person.id} name={person.display_name} username={person.username}>
+              <PersonRow key={person.id} userId={person.id} name={person.display_name} username={person.username}>
                 <SmallButton label={copy.action} onPress={() => handleRemove(person)} />
               </PersonRow>
             ))}

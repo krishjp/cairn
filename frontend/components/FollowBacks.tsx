@@ -52,7 +52,7 @@ export function FollowBackRows({ people, onFollow }: { people: Follower[]; onFol
   return (
     <View style={peopleStyles.card}>
       {people.map((person) => (
-        <PersonRow key={person.id} name={person.display_name} username={person.username} picture={person.avatar}>
+        <PersonRow key={person.id} userId={person.id} name={person.display_name} username={person.username} picture={person.avatar}>
           <SmallButton label="Follow back" variant="primary" onPress={() => !isBusy && run(async () => { await onFollow(person.id); })} />
         </PersonRow>
       ))}

@@ -21,6 +21,7 @@ from app.core.db import get_session
 from app.models.models import User, Follow
 from app.api.deps import get_current_user
 from app.services.review_photos import avatar_urls
+from app.services.profiles import describe_profile
 from app.services.account_data import delete_account
 from app.services.data_exports import build_export, collect, queue_export, state_of
 from app.services.accounts import own_profile
@@ -224,6 +225,19 @@ def search_users(
             }
         )
     return result
+
+
+@router.get("/{user_id}/profile", response_model=dict)
+def get_profile(
+    user_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """A hiker's page, as this person may see it."""
+    user = session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return describe_profile(user, current_user, session)
 
 
 @router.post("/follow/{user_id}")

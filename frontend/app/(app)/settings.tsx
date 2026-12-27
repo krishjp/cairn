@@ -40,6 +40,7 @@ export default function Settings() {
   const [isPrivate, setIsPrivate] = useState(user?.isPrivate ?? false);
   const dataExport = useDataExport();
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isChoosingSignOut, setIsChoosingSignOut] = useState(false);
 
   useEffect(() => {
     fetchIgnored();
@@ -150,11 +151,9 @@ export default function Settings() {
     notify('Account deleted', 'Your account and everything in it has been removed.');
   };
 
-  const handleSignOut = async () => {
-    if (await confirm('Sign Out', 'Are you sure you want to sign out?', 'Sign Out')) {
-      signOut();
-      router.replace('/');
-    }
+  const signOutHere = () => {
+    signOut();
+    router.replace('/');
   };
 
   return (
@@ -271,13 +270,30 @@ export default function Settings() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Your data</Text>
           <Row label={dataExport.label} disabled={dataExport.isBusy} onPress={dataExport.press} />
-          <Row label="Sign out everywhere" onPress={signOutEverywhere} />
           <Row label="Delete account" isDanger onPress={() => setIsDeleting(true)} />
         </View>
 
-        <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut} accessibilityRole="button" accessibilityLabel="Sign Out">
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
+        <View style={styles.signOutRow}>
+          <TouchableOpacity
+            style={styles.signOutButton}
+            onPress={() => setIsChoosingSignOut((open) => !open)}
+            accessibilityRole="button"
+            accessibilityLabel="Sign Out"
+            accessibilityState={{ expanded: isChoosingSignOut }}
+          >
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </TouchableOpacity>
+          {isChoosingSignOut && (
+            <View style={styles.signOutChoices}>
+              <TouchableOpacity style={styles.signOutChoice} onPress={signOutHere} accessibilityRole="button">
+                <Text style={styles.itemLabel}>Only here</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.signOutChoice, styles.signOutSecond]} onPress={signOutEverywhere} accessibilityRole="button">
+                <Text style={styles.itemLabel}>Everywhere</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
         <MapCredit />
         {user?.stravaLinked && <PoweredByStrava />}
         </View>
@@ -430,8 +446,30 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 10,
   },
-  signOutButton: {
+  signOutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     marginBottom: 12,
+  },
+  signOutChoices: {
+    flex: 1,
+    borderRadius: Radius.control,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  signOutChoice: {
+    minHeight: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  signOutSecond: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  signOutButton: {
+    flex: 1,
     minHeight: 48,
     justifyContent: 'center',
     borderRadius: Radius.control,

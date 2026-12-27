@@ -35,9 +35,7 @@ export function ProfilePicture() {
 
   return (
     <View style={styles.box}>
-      <TouchableOpacity onPress={change} accessibilityRole="button" accessibilityLabel="Change profile picture">
-        <Avatar name={user?.name ?? 'U'} picture={picture} style={styles.circle} textStyle={styles.letter} />
-      </TouchableOpacity>
+      <Avatar name={user?.name ?? 'U'} picture={picture} style={styles.circle} textStyle={styles.letter} />
       <View style={styles.actions}>
         <TouchableOpacity style={styles.action} onPress={change} accessibilityRole="button">
           <Text style={styles.change}>{picture ? 'Change picture' : 'Add a picture'}</Text>
