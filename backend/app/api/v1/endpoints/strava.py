@@ -11,6 +11,7 @@ from app.core.db import get_session
 from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
+from app.services.blocking import is_blocked
 from app.services.review_photos import avatar_urls, photos_by_trail
 from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
@@ -327,9 +328,9 @@ def get_user_activities(
     if not is_own:
         target = session.get(User, target_user_id)
         follow = session.get(Follow, (current_user.id, target_user_id))
-        if not target or (
-            target.is_private and not (follow and follow.status == "accepted")
-        ):
+        if not target or is_blocked(current_user.id, target.id, session):
+            raise HTTPException(status_code=403, detail="This profile is private")
+        if target.is_private and not (follow and follow.status == "accepted"):
             raise HTTPException(status_code=403, detail="This profile is private")
         only_matched = True
     stmt = (

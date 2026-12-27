@@ -6,6 +6,7 @@ import { notify } from '../lib/dialogs';
 import { pickPhotos } from '../lib/media';
 import { addUploads, useUploads } from '../lib/photoQueue';
 import { useDeleteRanking } from './DeleteRankingButton';
+import { useModerationItems } from './Moderation';
 import { MoreMenu } from './MoreMenu';
 import { TrailAction, TrailActions } from './TrailActions';
 
@@ -17,6 +18,8 @@ interface Props {
   hike: {
     trail: { id: number; name: string };
     is_mine: boolean;
+    hiker: string | null;
+    hiker_id: string;
     is_ranked: boolean;
     is_reviewed: boolean;
     photos?: unknown[];
@@ -25,12 +28,15 @@ interface Props {
   onChanged: () => void;
 }
 
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/dashboard'));
+
 /** A hike page's bar, built from the same buttons as a trail's. */
 export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) {
   const { user } = useAuth();
   const waiting = useUploads(user?.id).filter((each) => each.activityId === activityId);
   const { remove } = useDeleteRanking(hike.trail, onChanged, activityId);
-  const deleteHike = useDeleteHike(() => (router.canGoBack() ? router.back() : router.replace('/dashboard')));
+  const deleteHike = useDeleteHike(leave);
+  const moderation = useModerationItems();
   const room = MAX_PHOTOS - (hike.photos?.length ?? 0) - waiting.length;
   const openTrail = () => router.push(`/route/${hike.trail.id}`);
 
@@ -46,6 +52,11 @@ export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) 
   if (!hike.is_mine) {
     return (
       <TrailActions>
+        <MoreMenu
+          isInBar
+          title="more"
+          items={moderation({ userId: hike.hiker_id, name: hike.hiker ?? 'this hiker', activityId }, leave)}
+        />
         <TrailAction icon="map-outline" label="See the trail" isMain onPress={openTrail} />
       </TrailActions>
     );

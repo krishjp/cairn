@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Switch } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Switch, Linking } from 'react-native';
 import { PageScroll } from '../../components/PageScroll';
 import { useAuth } from '../../context/AuthContext';
+import { CONTACT_EMAIL } from '../../constants/Legal';
 import { useDataExport } from '../../hooks/useDataExport';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -271,7 +272,16 @@ export default function Settings() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Your data</Text>
           <Row label={dataExport.label} disabled={dataExport.isBusy} onPress={dataExport.press} />
+          <Row label="Blocked hikers" onPress={() => router.push('/blocked')} />
           <Row label="Delete account" isDanger onPress={() => setIsDeleting(true)} />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Legal</Text>
+          <Row label="Privacy Policy" onPress={() => router.push('/privacy')} />
+          <Row label="Terms of Use" onPress={() => router.push('/terms')} />
+          <Row label="Credits" onPress={() => router.push('/credits')} />
+          <Row label="Contact us" onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}`)} />
         </View>
 
         <View style={styles.signOutRow}>

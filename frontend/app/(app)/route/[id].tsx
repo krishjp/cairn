@@ -10,6 +10,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useBookmark } from '../../../components/BookmarkTrail';
 import { DeleteRankingButton } from '../../../components/DeleteRankingButton';
 import { MoreMenu } from '../../../components/MoreMenu';
+import { useModerationItems } from '../../../components/Moderation';
 import { ElevationProfile } from '../../../components/ElevationProfile';
 import { LogHikeSheet } from '../../../components/LogHikeSheet';
 import { MapCredit } from '../../../components/MapCredit';
@@ -58,7 +59,8 @@ export default function RouteScreen() {
 
 function RouteDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api } = useAuth();
+  const { api, user } = useAuth();
+  const moderation = useModerationItems();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<any>(null);
@@ -380,17 +382,19 @@ function RouteDetailScreen() {
               reviews.map((review: any, index: number) => {
                 // A hiker has one score of the trail, so it shows once however many reviews they wrote
                 const score = reviews.findIndex((each: any) => each.user_id === review.user_id) === index ? review.rating : null;
+                const isOthers = review.user_id !== user?.id;
                 return (
-                // A tap anywhere opens the hike. The name and the text are the links, so neither is inside the other
+                // The three dots sit beside the card, so that using them doesn't open the hike
+                <View key={index}>
+                {/* A tap anywhere opens the hike. The name and the text are the links, so neither is inside the other */}
                 <Pressable
-                  key={index}
                   style={styles.reviewCard}
                   onPress={() => router.push(`/hike/${review.activity_id}`)}
                   accessible={false}
                   focusable={false}
                   tabIndex={-1}
                 >
-                  <View style={styles.reviewUserRow}>
+                  <View style={[styles.reviewUserRow, isOthers && styles.reviewUserRowWithMenu]}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <TouchableOpacity style={styles.reviewUserLink} hitSlop={12} onPress={() => router.push(`/user/${review.user_id}`)} accessibilityRole="link">
                         <Text style={styles.reviewUser} numberOfLines={1}>{review.user}</Text>
@@ -427,6 +431,15 @@ function RouteDetailScreen() {
                     </View>
                   )}
                 </Pressable>
+                {isOthers && (
+                  <View style={styles.reviewMenu}>
+                    <MoreMenu
+                      title={review.user}
+                      items={moderation({ userId: review.user_id, name: review.user, activityId: review.activity_id }, () => setAttempt((n) => n + 1))}
+                    />
+                  </View>
+                )}
+                </View>
                 );
               })
             ) : (
@@ -673,6 +686,9 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
+  // Room for the three dots at the top right
+  reviewUserRowWithMenu: { paddingRight: 40 },
+  reviewMenu: { position: 'absolute', top: 4, right: 4 },
   // The photos keep their own space below
   reviewPhotos: { marginTop: 12, marginBottom: -16 },
   reviewUserLink: { alignSelf: 'flex-start', maxWidth: '100%' },

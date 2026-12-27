@@ -18,7 +18,9 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.db import get_session
-from app.models.models import User, Follow
+from app.models.models import Block, User, Follow
+from app.services.blocking import blocked_with, is_blocked
+from app.services.content_filter import REFUSAL, is_refused
 from app.api.deps import get_current_user
 from app.services.review_photos import avatar_urls
 from app.services.profiles import describe_profile
@@ -84,6 +86,8 @@ def update_my_profile(
     """Update current user's profile."""
     changes = user_update.model_dump(exclude_unset=True)
     changes = {key: value for key, value in changes.items() if value is not None}
+    if is_refused(changes.get("display_name")):
+        raise HTTPException(status_code=400, detail=REFUSAL)
     # Another change may have been made since the account was read. Locked, so that
     # nobody can follow it meanwhile as what it was before.
     session.refresh(current_user, with_for_update=True)
@@ -202,7 +206,15 @@ def search_users(
         User.display_name.icontains(query, autoescape=True),
         User.username.icontains(query, autoescape=True),
     )
-    stmt = select(User).where(matches, User.id != current_user.id).limit(20)
+    stmt = (
+        select(User)
+        .where(
+            matches,
+            User.id != current_user.id,
+            User.id.not_in(blocked_with(current_user.id)),
+        )
+        .limit(20)
+    )
     users = session.exec(stmt).all()
 
     result = []
@@ -235,7 +247,8 @@ def get_profile(
 ):
     """A hiker's page, as this person may see it."""
     user = session.get(User, user_id)
-    if not user:
+    # Whoever was blocked isn't told: to them this person is gone
+    if not user or session.get(Block, (user_id, current_user.id)):
         raise HTTPException(status_code=404, detail="User not found.")
     return describe_profile(user, current_user, session)
 
@@ -257,7 +270,7 @@ def follow_user(
         .with_for_update(read=True)
         .execution_options(populate_existing=True)
     ).first()
-    if not target_user:
+    if not target_user or is_blocked(current_user.id, user_id, session):
         raise HTTPException(status_code=404, detail="User not found.")
 
     status = "accepted" if not target_user.is_private else "pending"

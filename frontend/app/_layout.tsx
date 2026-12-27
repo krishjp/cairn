@@ -40,6 +40,8 @@ export default function RootLayout() {
           <Stack.Screen name="auth/email" options={{ headerShown: false }} />
           <Stack.Screen name="record" options={{ headerShown: false }} />
           <Stack.Screen name="auth/strava" options={{ title: 'Connect Strava' }} />
+          <Stack.Screen name="privacy" options={{ headerShown: false }} />
+          <Stack.Screen name="terms" options={{ headerShown: false }} />
           <Stack.Screen name="(app)" options={{ headerShown: false }} />
         </Stack>
         <OfflineNote />

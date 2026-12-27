@@ -234,6 +234,9 @@ export default function EmailAuth() {
               maxLength={50}
             />
             <PrimaryButton label="Create account" onPress={signUp} isBusy={isBusy} disabled={!name.trim()} />
+            <Text style={styles.agreement}>By creating an account you agree to the Terms of Use and Privacy Policy.</Text>
+            <QuietButton label="Read the Terms of Use" onPress={() => router.push('/terms')} />
+            <QuietButton label="Read the Privacy Policy" onPress={() => router.push('/privacy')} />
           </>
         )}
 
@@ -305,6 +308,7 @@ const styles = StyleSheet.create({
   outlined: { height: 56, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
   outlinedText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },
+  agreement: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 16 },
   quiet: { minHeight: 44, justifyContent: 'center', marginTop: 12 },
   quietText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
 });

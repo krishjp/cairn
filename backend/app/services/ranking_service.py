@@ -7,6 +7,7 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, func, select
 
 from app.core.config import settings
+from app.services.blocking import blocked_with
 from app.models.models import (
     Activity,
     Comparison,
@@ -98,10 +99,13 @@ def visible_to(viewer_id: uuid.UUID):
             or_(hiker.is_private, follows_back),
         )
     )
-    return or_(
-        UserRouteRating.is_private.is_(False),
-        UserRouteRating.user_id == viewer_id,
-        UserRouteRating.user_id.in_(friends),
+    return and_(
+        UserRouteRating.user_id.not_in(blocked_with(viewer_id)),
+        or_(
+            UserRouteRating.is_private.is_(False),
+            UserRouteRating.user_id == viewer_id,
+            UserRouteRating.user_id.in_(friends),
+        ),
     )
 
 

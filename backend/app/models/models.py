@@ -816,3 +816,30 @@ class DataExport(SQLModel, table=True):
     data: Optional[bytes] = Field(
         default=None, sa_column=Column(LargeBinary, nullable=True)
     )
+
+
+class Block(SQLModel, table=True):
+    """Neither of the two sees the other's profile, hikes, reviews or photos."""
+
+    __tablename__ = "blocks"
+    blocker_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True)
+    blocked_id: uuid.UUID = Field(foreign_key="users.id", primary_key=True, index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class Report(SQLModel, table=True):
+    """Something a hiker asked an admin to look at. Deleted once it is answered."""
+
+    __tablename__ = "reports"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    reporter_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    reported_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    # Left out when it is the person's name or profile photo
+    activity_id: Optional[uuid.UUID] = Field(
+        default=None,
+        sa_column=Column(
+            Uuid, ForeignKey("activities.id", ondelete="CASCADE"), index=True
+        ),
+    )
+    reason: str = Field(sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(default_factory=datetime.utcnow)

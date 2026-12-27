@@ -11,6 +11,7 @@ from app.models.models import (
     UserAvatar,
     Activity,
     AuthIdentity,
+    Block,
     Bookmark,
     CanonicalRoute,
     Comparison,
@@ -18,6 +19,7 @@ from app.models.models import (
     EmailLogin,
     Follow,
     HikeReview,
+    Report,
     RouteProposal,
     StravaAccount,
     User,
@@ -31,6 +33,10 @@ from app.services.ranking_service import lock_user
 
 # Every column that points at a user. A test fails if the database has one more.
 OWNED = (
+    Report.reporter_id,
+    Report.reported_id,
+    Block.blocker_id,
+    Block.blocked_id,
     UserRouteRating.user_id,
     Comparison.user_id,
     Bookmark.user_id,
@@ -188,6 +194,24 @@ def export_account(user: User, session: Session) -> dict:
                 "since": as_utc(f.created_at),
             }
             for f, other in follows
+        ],
+        "blocked": [
+            {"username": u.username, "since": as_utc(b.created_at)}
+            for b, u in session.exec(
+                select(Block, User)
+                .join(User, User.id == Block.blocked_id)
+                .where(Block.blocker_id == user.id)
+            ).all()
+        ],
+        "reports": [
+            {
+                "reason": r.reason,
+                "activity_id": r.activity_id,
+                "at": as_utc(r.created_at),
+            }
+            for r in session.exec(
+                select(Report).where(Report.reporter_id == user.id)
+            ).all()
         ],
         "bookmarks": [
             {**trail(b.canonical_route_id), "saved_at": as_utc(b.created_at)}

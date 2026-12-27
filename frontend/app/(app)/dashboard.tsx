@@ -98,6 +98,7 @@ export default function Dashboard() {
   const [newRouteCount, setNewRouteCount] = useState(0);
   // Closures from parks to answer, and notices to check again
   const [noticeCount, setNoticeCount] = useState(0);
+  const [reportCount, setReportCount] = useState(0);
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
@@ -175,6 +176,8 @@ export default function Dashboard() {
           api<AdminNotice[]>('/admin/notices'),
         ]);
         setNoticeCount(closures.total + notices.filter((notice) => notice.is_due).length);
+        // On its own: a server from before reports would otherwise fail the counts above
+        setReportCount(await api<{ total: number }>('/admin/reports', { query: { limit: 0 } }).then(({ total }) => total, () => 0));
       }
       setHasCountsError(false);
     } catch (err) {
@@ -277,7 +280,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/want_to_hike' | '/settings') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/reports' | '/saved_trails' | '/want_to_hike' | '/settings') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -310,7 +313,7 @@ export default function Dashboard() {
             >
               <View>
                 <Avatar name={user?.name || 'U'} picture={myPicture} style={styles.avatarMini} textStyle={styles.avatarTextMini} />
-                {requestCount + newRouteCount + noticeCount > 0 && <View style={styles.notificationDot} />}
+                {requestCount + newRouteCount + noticeCount + reportCount > 0 && <View style={styles.notificationDot} />}
               </View>
             </TouchableOpacity>
           </View>
@@ -634,6 +637,21 @@ export default function Dashboard() {
                   <View style={styles.menuItemContent}>
                     <Text style={styles.menuItemTitle}>trail notices</Text>
                     {noticeCount > 0 && <Text style={styles.menuItemCount}>{noticeCount}</Text>}
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+                </TouchableOpacity>
+              )}
+              {user?.isAdmin && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reports, ${reportCount} waiting`}
+                  onPress={() => openFromProfile('/reports')}
+                >
+                  <Ionicons name="flag-outline" size={22} color={Colors.primary} />
+                  <View style={styles.menuItemContent}>
+                    <Text style={styles.menuItemTitle}>reports</Text>
+                    {reportCount > 0 && <Text style={styles.menuItemCount}>{reportCount}</Text>}
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>

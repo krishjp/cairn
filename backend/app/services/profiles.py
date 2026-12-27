@@ -5,6 +5,7 @@ from sqlalchemy.orm import aliased
 from sqlmodel import Session, select
 
 from app.models.models import (
+    Block,
     Activity,
     CanonicalRoute,
     Follow,
@@ -25,7 +26,8 @@ def describe_profile(user: User, viewer: User, session: Session) -> dict:
     mine = None if is_me else session.get(Follow, (viewer.id, user.id))
     theirs = None if is_me else session.get(Follow, (user.id, viewer.id))
     status = mine.status if mine else None
-    can_view = is_me or not user.is_private or status == "accepted"
+    is_blocked = not is_me and bool(session.get(Block, (viewer.id, user.id)))
+    can_view = not is_blocked and (is_me or not user.is_private or status == "accepted")
 
     def count(column) -> int:
         return session.exec(
@@ -44,6 +46,7 @@ def describe_profile(user: User, viewer: User, session: Session) -> dict:
         "followers": count(Follow.followed_id),
         "following": count(Follow.follower_id),
         "can_view": can_view,
+        "is_blocked": is_blocked,
         "followed_by": [],
         "trails": [],
         "reviews": [],
