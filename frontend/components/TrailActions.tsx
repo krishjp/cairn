@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
 import { Radius, Spacing } from '../constants/Layout';
+import { showBottomBar } from '../lib/bottomBar';
 
 /** How much room a page leaves under its content, so the buttons never hide the end of it. */
 export const ACTIONS_HEIGHT = 76;
@@ -12,6 +14,8 @@ export const ACTIONS_HEIGHT = 76;
 /** A trail's actions, floating at the bottom while the page scrolls under them. */
 export function TrailActions({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
+  // Only while its page is the one on screen: others stay mounted beneath it
+  useFocusEffect(useCallback(() => showBottomBar(), []));
   return (
     <LinearGradient colors={['transparent', Colors.background]} locations={[0, 0.6]} style={[styles.bar, { paddingBottom: Math.max(insets.bottom - 8, 12) }]} pointerEvents="box-none">
       {children}

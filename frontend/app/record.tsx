@@ -33,6 +33,7 @@ import { KEEP_DELETED_DAYS, daysLeft, type SessionSummary, type StoredPoint } fr
 import { clock, formatElapsed, hasLostSignal, recordingState, saveProblemText, statusText } from '../lib/recorder/summary';
 import { flushLive, getStore, liveSessionId, liveSince, saveProblem } from '../lib/recorder/task';
 import { getSent, sendQueued, subscribeSent } from '../lib/recorder/sendQueued';
+import { useReviews } from '../lib/reviewQueue';
 import type { Added } from '../lib/recorder/upload';
 import type { OffTrail } from '../lib/sections';
 
@@ -77,6 +78,7 @@ export default function Record() {
   const [showBattery, setShowBattery] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const sent = useSyncExternalStore(subscribeSent, getSent);
+  const reviews = useReviews();
   // The points are read once, when the trim screen opens, so the refresh doesn't redraw its map
   const [trimming, setTrimming] = useState<{ session: Recording; points: StoredPoint[]; from: number | null; to: number | null } | null>(null);
   // What the latest uploads said; after a restart only what was stored is left
@@ -231,6 +233,7 @@ export default function Record() {
         disabled={isBusy}
         isAdding={sent.sending === s.id}
         addError={sent.errors[s.id]}
+        hasReview={reviews.some((each) => each.sessionId === s.id && each.userId === user?.id)}
         onCancelAdd={() => {
           getStore().setQueued(s.id, null);
           refresh();
@@ -429,6 +432,13 @@ function driveQuestion({ until, from }: Drive): string {
   return `It looks like you drove ${when}. Trim the drive?`;
 }
 
+/** Writing the review needs no connection. The trail's name is known if one was followed. */
+function reviewRecording(sessionId: number) {
+  const guide = getStore().guide(sessionId);
+  const name = guide ? JSON.parse(guide).name : '';
+  router.push(`/ranking?recording=${sessionId}&name=${encodeURIComponent(name)}`);
+}
+
 function PastRecording(props: {
   session: Recording;
   result?: Added;
@@ -440,6 +450,8 @@ function PastRecording(props: {
   battery: BatteryProps;
   onAdd: () => void;
   onCancelAdd: () => void;
+  /** A review of this recording is waiting for it to be sent. */
+  hasReview: boolean;
   onSettled: (hike: OffTrail, routeId?: number | null) => void;
   onTrim: (from: number | null, to: number | null) => void;
   onApplyTrim: (from: number | null, to: number | null) => void;
@@ -514,6 +526,12 @@ function PastRecording(props: {
         <>
           {props.addError && <Text style={styles.error}>Not added: {props.addError} The recording is still on this phone.</Text>}
           <Button label="Add to my hikes" disabled={props.disabled} onPress={props.onAdd} />
+        </>
+      )}
+      {session.addedAt === null && userId !== null && session.meters > 0 && (
+        <>
+          {props.hasReview && <Text style={styles.added}>Your review is saved, and is sent after the hike.</Text>}
+          <Button variant="quiet" label={props.hasReview ? 'Change your review' : 'Review it now'} disabled={props.disabled} onPress={() => reviewRecording(session.id)} />
         </>
       )}
       {session.addedAt !== null && <Text style={styles.sub}>It can't be trimmed any more: Cairn already has this hike as it was added.</Text>}

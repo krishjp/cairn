@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
 import { useIsOffline } from '../hooks/useIsOffline';
 import { canReachCairn } from '../lib/api';
+import { useHasBottomBar } from '../lib/bottomBar';
+import { ACTIONS_HEIGHT } from './TrailActions';
 
 const CHECK_EVERY_MS = 15_000;
 
@@ -14,6 +16,7 @@ export function OfflineNote() {
   const isOffline = useIsOffline();
   const insets = useSafeAreaInsets();
   const path = usePathname();
+  const hasBar = useHasBottomBar();
   // Recording needs no connection, so nothing is said or checked there, which also saves battery
   const isShown = isOffline && path !== '/record';
 
@@ -33,7 +36,7 @@ export function OfflineNote() {
 
   if (!isShown) return null;
   return (
-    <View style={[styles.place, { bottom: insets.bottom + 4 }]} pointerEvents="none">
+    <View style={[styles.place, { bottom: insets.bottom + 4 + (hasBar ? ACTIONS_HEIGHT : 0) }]} pointerEvents="none">
       <View style={styles.note} accessible accessibilityRole="alert" accessibilityLabel="Offline">
         <Ionicons name="cloud-offline-outline" size={14} color={Colors.textSecondary} />
         <Text style={styles.text}>Offline</Text>
