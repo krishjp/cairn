@@ -9,6 +9,8 @@ import { useFadeIn } from '../../../hooks/useSoftSwitch';
 import { Avatar } from '../../../components/Avatar';
 import { LoadError } from '../../../components/LoadError';
 import { LoadingBar } from '../../../components/LoadingBar';
+import { useModerationItems } from '../../../components/Moderation';
+import { MoreMenu } from '../../../components/MoreMenu';
 import type { Photo } from '../../../components/PhotoViewer';
 import { PhotoViewer } from '../../../components/PhotoViewer';
 import { useIsWide } from '../../../hooks/useWide';
@@ -34,6 +36,7 @@ interface Profile {
   is_me: boolean;
   is_private: boolean;
   follow_status: 'pending' | 'accepted' | null;
+  is_blocked: boolean;
   follows_me: boolean;
   followers: number;
   following: number;
@@ -60,6 +63,7 @@ export default function UserScreen() {
   const fade = useFadeIn(tab);
   const [viewing, setViewing] = useState<number | null>(null);
   const { isBusy, run } = useOneAtATime();
+  const moderation = useModerationItems();
   const name = profile?.display_name || profile?.username || 'Hiker';
   usePageTitle(profile ? name : 'Hiker');
 
@@ -104,6 +108,15 @@ export default function UserScreen() {
     }
   };
 
+  const unblock = async () => {
+    try {
+      await api(`/blocks/${id}`, { method: 'DELETE' });
+      await load();
+    } catch (e: any) {
+      notify('Couldn’t unblock them', e.message);
+    }
+  };
+
   const followLabel = (p: Profile) =>
     p.follow_status === 'accepted' ? 'Following' : p.follow_status === 'pending' ? 'Requested' : p.follows_me ? 'Follow back' : 'Follow';
   // On a wide window the grid lines up with the rest of the page, four to a row
@@ -130,9 +143,16 @@ export default function UserScreen() {
 
   return (
     <Screen wide edges={SCROLL_EDGES}>
-      <TouchableOpacity style={styles.back} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
-        <Ionicons name="arrow-back" size={24} color={Colors.text} />
-      </TouchableOpacity>
+      <View style={styles.topRow}>
+        <TouchableOpacity style={styles.back} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
+          <Ionicons name="arrow-back" size={24} color={Colors.text} />
+        </TouchableOpacity>
+        {profile && !profile.is_me && !profile.is_blocked && (
+          <View style={styles.menu}>
+            <MoreMenu title={name} items={moderation({ userId: profile.id, name }, load)} />
+          </View>
+        )}
+      </View>
       {error === 'missing' ? (
         <Text style={styles.empty}>This hiker isn't here.</Text>
       ) : error && !profile ? (
@@ -150,7 +170,7 @@ export default function UserScreen() {
             </Text>
             <View style={styles.counts}>
               {counts(profile)}
-              {!profile.is_me && (
+              {!profile.is_me && !profile.is_blocked && (
                 <TouchableOpacity
                   style={[styles.follow, !profile.follow_status && styles.followPrimary]}
                   onPress={() => !isBusy && run(() => toggleFollow(profile))}
@@ -168,7 +188,14 @@ export default function UserScreen() {
             )}
           </View>
 
-          {!profile.can_view ? (
+          {profile.is_blocked ? (
+            <View style={styles.locked}>
+              <Text style={styles.empty}>You’ve blocked {name}.</Text>
+              <TouchableOpacity style={[styles.follow, styles.unblock]} onPress={() => !isBusy && run(unblock)} accessibilityRole="button">
+                <Text style={styles.followText}>Unblock</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !profile.can_view ? (
             <View style={styles.locked}>
               <Ionicons name="lock-closed-outline" size={28} color={Colors.textSecondary} />
               <Text style={styles.empty}>This account is private. Once they approve you, you'll see their hikes.</Text>
@@ -233,6 +260,9 @@ export default function UserScreen() {
 }
 
 const styles = StyleSheet.create({
+  unblock: { alignSelf: 'center', marginLeft: 0 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  menu: { marginRight: Spacing.screen - 12, marginTop: 8 },
   back: { width: 44, height: 44, justifyContent: 'center', marginLeft: Spacing.screen, marginTop: 4 },
   loading: { marginTop: 40 },
   head: { paddingHorizontal: Spacing.screen, paddingBottom: Spacing.section },

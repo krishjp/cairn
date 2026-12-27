@@ -26,6 +26,8 @@ export default function AppLayout() {
     >
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="settings" />
+      <Stack.Screen name="blocked" />
+      <Stack.Screen name="reports" />
       <Stack.Screen name="credits" />
       <Stack.Screen name="intro" />
       <Stack.Screen name="ranking" />

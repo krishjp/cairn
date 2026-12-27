@@ -183,6 +183,16 @@ The global average also drives the leaderboard, the trending list on the welcome
 | N2 | A trail reviewed already | Renamed from the server: `PUT /api/v1/admin/trails/{id}/name`. Later imports keep the name |
 | N3 | Open any trail page | The trail and its named places on a map |
 
+## Reporting, blocking and legal
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| R1 | The three dots on someone else's review, hike or profile, then "Report" and a reason | Thanks, and an admin sees it under "reports" |
+| R2 | Same menu, "Block", then confirm | Neither sees the other's profile, reviews or photos, and they stop following each other. Settings, "Blocked hikers", undoes it |
+| R3 | Admin: "reports", then keep, remove, or delete the account | The report leaves the list, and the content or account goes as chosen |
+| R4 | Write a slur or a threat in a review or a name | Refused with a message, and nothing is saved |
+| R5 | Signed out, open /privacy and /terms | Both show |
+
 ## G. When things go wrong
 
 | ID | Flow | Expected |

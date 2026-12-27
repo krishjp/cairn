@@ -9,7 +9,9 @@ from app.api.v1.endpoints import (
     activities,
     admin,
     admin_closures,
+    admin_reports,
     auth,
+    moderation,
     photos,
     ranking,
     routes,
@@ -85,6 +87,10 @@ app.include_router(admin.router, prefix=f"{settings.API_V1_STR}/admin", tags=["a
 app.include_router(
     admin_closures.router, prefix=f"{settings.API_V1_STR}/admin", tags=["admin"]
 )
+app.include_router(
+    admin_reports.router, prefix=f"{settings.API_V1_STR}/admin", tags=["admin"]
+)
+app.include_router(moderation.router, prefix=settings.API_V1_STR, tags=["moderation"])
 app.include_router(
     ranking.router, prefix=f"{settings.API_V1_STR}/ranking", tags=["ranking"]
 )

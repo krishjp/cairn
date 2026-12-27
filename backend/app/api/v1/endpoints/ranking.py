@@ -33,6 +33,8 @@ from app.services.review_photos import (
     photos_by_trail,
     public_photos,
 )
+from app.services.blocking import blocked_with
+from app.services.content_filter import REFUSAL, is_refused
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -509,6 +511,8 @@ def initialize_with_bucket(
     # Blank or whitespace-only comments are stored as None
     if public_comment is not None:
         public_comment = public_comment.strip() or None
+    if is_refused(public_comment):
+        raise HTTPException(status_code=400, detail=REFUSAL)
 
     lock_user(current_user, session)
     logged = session.exec(
@@ -627,6 +631,8 @@ def change_comment(
         raise HTTPException(status_code=404, detail="Review not found.")
     if review.public_comment is not None:
         comment = review.public_comment.strip() or None
+        if is_refused(comment):
+            raise HTTPException(status_code=400, detail=REFUSAL)
         target = written or rating
         if comment != target.public_comment:
             target.public_comment = comment
@@ -913,7 +919,10 @@ def get_route_detail(
     friend_rows = latest_reviews(
         UserRouteRating.user_id.in_(relevant_user_ids), visible_to(current_user.id)
     )
-    global_rows = latest_reviews(UserRouteRating.is_private.is_(False))
+    global_rows = latest_reviews(
+        UserRouteRating.is_private.is_(False),
+        UserRouteRating.user_id.not_in(blocked_with(current_user.id)),
+    )
 
     maps = maps_of(
         [row[2] for row in friend_rows + global_rows if row[2]],

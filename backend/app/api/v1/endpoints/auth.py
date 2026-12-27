@@ -19,6 +19,7 @@ from app.core.security import (
 )
 from app.api.deps import get_current_user
 from app.services import email_login
+from app.services.content_filter import REFUSAL, is_refused
 from app.services.accounts import (
     EMAIL_PROVIDER,
     find_user_by_email,
@@ -174,6 +175,9 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
         raise HTTPException(
             status_code=400, detail="Enter a name of up to 50 characters."
         )
+
+    if is_refused(body.display_name):
+        raise HTTPException(status_code=400, detail=REFUSAL)
 
     email = claims["email"]
     user = find_user_by_email(email, session)
