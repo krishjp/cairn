@@ -31,6 +31,8 @@ export interface TrailMapProps {
   end: number | null;
   /** Metres from the start of a point to mark, as the one looked at on a chart. */
   spot?: number | null;
+  /** Where photos were taken. */
+  pins?: LngLat[];
   /** Answers where to zoom in instead, when too much of the trail is under the finger. */
   onTap: (tap: LngLat, zoom: number) => LngLat | null;
   /** The area on screen, each time it settles. */
@@ -107,6 +109,19 @@ export function findTapped(line: LinePoint[], places: TrailPoint[], tap: LngLat,
   return underFinger > CLEAR_M ? { meters, isUnclear: true } : { meters };
 }
 
+/** Which pin was tapped, or null when the tap was on none. */
+export function tappedPin(pins: LngLat[], tap: LngLat, zoom: number): number | null {
+  const perDegree = (WORLD_PX * 2 ** zoom) / 360;
+  const stretch = 1 / Math.cos((tap[1] * Math.PI) / 180);
+  let found: number | null = null;
+  let nearest = PLACE_REACH;
+  pins.forEach(([lon, lat], i) => {
+    const away = Math.hypot((lon - tap[0]) * perDegree, (lat - tap[1]) * perDegree * stretch);
+    if (away <= nearest) [found, nearest] = [i, away];
+  });
+  return found;
+}
+
 export function coordinateAt(line: LinePoint[], meters: number): LngLat {
   // The first point at or past the distance
   let low = 0;
@@ -165,7 +180,7 @@ export function boundsOf(line: LinePoint[], start: number | null, end: number | 
 }
 
 /** Everything drawn over the map. The layers in mapStyle.ts tell the parts apart by `role`. */
-export function trailFeatures({ line, places, start, end, routes, smooth, spot }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end' | 'routes' | 'smooth' | 'spot'>): GeoJSON.FeatureCollection {
+export function trailFeatures({ line, places, start, end, routes, smooth, spot, pins }: Pick<TrailMapProps, 'line' | 'places' | 'start' | 'end' | 'routes' | 'smooth' | 'spot' | 'pins'>): GeoJSON.FeatureCollection {
   const feature = (geometry: GeoJSON.Geometry, properties: object): GeoJSON.Feature => ({ type: 'Feature', geometry, properties });
   const pointAt = (meters: number, properties: object) => feature({ type: 'Point', coordinates: coordinateAt(line, meters) }, properties);
   const rank = ({ kind }: TrailPoint) => (NAMED_FIRST.includes(kind) ? NAMED_FIRST.indexOf(kind) : NAMED_FIRST.length);
@@ -188,6 +203,7 @@ export function trailFeatures({ line, places, start, end, routes, smooth, spot }
   if (start !== null) features.push(pointAt(start, { role: 'start' }));
   if (end !== null) features.push(pointAt(end, { role: 'end' }));
   if (spot != null) features.push(pointAt(spot, { role: 'spot' }));
+  pins?.forEach((pin) => features.push(feature({ type: 'Point', coordinates: pin }, { role: 'photo' })));
   return { type: 'FeatureCollection', features };
 }
 

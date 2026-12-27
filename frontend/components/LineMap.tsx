@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
-import type { LinePoint, MapRoute, TrailMapProps } from '../lib/trailMap';
+import { type LinePoint, type LngLat, type MapRoute, tappedPin, type TrailMapProps } from '../lib/trailMap';
 import type { TrailPoint } from '../lib/sections';
 import { TileCredit } from './MapCredit';
 
@@ -19,12 +19,15 @@ interface Props {
   tiles?: string;
   /** Metres along the line of a point to mark. */
   spot?: number | null;
+  /** Where photos were taken, and what tapping one of those dots does. */
+  pins?: LngLat[];
+  onPin?: (index: number) => void;
 }
 
 const NO_PLACES: TrailPoint[] = [];
 
 /** A whole route on a map, only to look at. */
-export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot }: Props) {
+export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot, pins, onPin }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -51,7 +54,12 @@ export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES
           start={0}
           end={line[line.length - 1][2]}
           spot={spot}
-          onTap={() => null}
+          pins={pins}
+          onTap={(tap, zoom) => {
+            const pin = pins ? tappedPin(pins, tap, zoom) : null;
+            if (pin !== null) onPin?.(pin);
+            return null;
+          }}
           onView={() => {}}
           onFail={() => setHasFailed(true)}
         />

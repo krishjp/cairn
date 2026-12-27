@@ -24,12 +24,12 @@ from app.models.models import (
 from app.services.matching import near_line
 from app.services.ranking_service import can_see_scores, visible_to
 from app.services.recordings import off_trail_fields
+from app.services.review_photos import JOINS_WITHIN_M, photos_of
 from app.services.reviews import average, reviews_of, score_of
 from app.services.trail_line import TrailLine
 
-# A track is shown from where it first comes this close to the trail to where it last
-# does. What comes before and after could lead to someone's home or car.
-JOINS_WITHIN_M = 50.0
+# A track is shown from where it first comes this close (JOINS_WITHIN_M) to the trail
+# to where it last does. What comes before and after could lead to someone's home or car.
 # Between those, side trips are shown up to this far from the trail
 STRAYS_WITHIN_M = 100.0
 MAX_POINTS = 1500
@@ -200,6 +200,9 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
         if hiker.id == viewer.id
         else None,
         "reviewed_at": as_utc(reviewed_at) if reviewed_at else None,
+        "photos": photos_of(activity.id, hiker.display_name, details["start_date"], session)
+        if rating
+        else [],
         **details,
     }
 

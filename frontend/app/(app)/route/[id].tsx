@@ -27,7 +27,9 @@ import { SavedTrailView } from '../../../components/SavedTrailView';
 import { SaveOffline } from '../../../components/SaveOffline';
 import { LineMap } from '../../../components/LineMap';
 import { PhotoHeader } from '../../../components/PhotoHeader';
-import { PhotoViewer, type Photo } from '../../../components/PhotoViewer';
+import type { Photo } from '../../../components/PhotoViewer';
+import { PhotoGallery } from '../../../components/PhotoGallery';
+import { mediaUrl } from '../../../lib/media';
 import { ShareTrail } from '../../../components/ShareTrail';
 import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../../components/TrailActions';
 import { readSaved } from '../../../lib/offline/saved';
@@ -58,7 +60,7 @@ function RouteDetailScreen() {
   // The trail's line and named places, for its map
   const [drawn, setDrawn] = useState<(Pick<TrailSections, 'line' | 'points'> & { id: string }) | null>(null);
   const [logging, setLogging] = useState<TrailSummary | null>(null);
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   usePageTitle(route?.name ?? 'Trail');
   // Where on the trail the elevation chart is being looked at, to mark on the map
@@ -140,7 +142,11 @@ function RouteDetailScreen() {
   }
 
   // Photos saved before credits were have only an address, so they can't be shown
-  const images: Photo[] = (route.images ?? []).filter((photo: any) => photo.credit);
+  // Hikers' photos of the trail come before the free ones of what it passes
+  const images: Photo[] = [
+    ...(route.hiker_photos ?? []).map((photo: Photo) => ({ ...photo, url: mediaUrl(photo.url) })),
+    ...(route.images ?? []).filter((photo: any) => photo.credit),
+  ];
   const image = images[currentImageIndex % images.length];
   // Older ratings may have been saved with an empty comment
   const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
@@ -164,7 +170,7 @@ function RouteDetailScreen() {
               height={headerHeight}
               index={currentImageIndex % images.length}
               onChange={setCurrentImageIndex}
-              onOpen={() => setViewing(currentImageIndex % images.length)}
+              onOpen={() => setIsGalleryOpen(true)}
             />
           )}
           {image && (
@@ -386,7 +392,7 @@ function RouteDetailScreen() {
           </View>
           <MapCredit />
           {image && (
-            <TouchableOpacity style={styles.photoCredit} onPress={() => setViewing(currentImageIndex % images.length)} accessibilityRole="button">
+            <TouchableOpacity style={styles.photoCredit} onPress={() => setIsGalleryOpen(true)} accessibilityRole="button">
               <Text style={styles.photoCreditText}>Photo credits are in the full photo view.</Text>
             </TouchableOpacity>
           )}
@@ -399,16 +405,7 @@ function RouteDetailScreen() {
         <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
       </TrailActions>
       {isPastPhoto && <View style={[styles.statusBacking, { height: insets.top }]} />}
-      <PhotoViewer
-        photos={images}
-        index={viewing}
-        onChange={(index) => {
-          // The photos can report a last scroll while closing, which must not open them again
-          setViewing((open) => (open === null ? null : index));
-          setCurrentImageIndex(index);
-        }}
-        onClose={() => setViewing(null)}
-      />
+      <PhotoGallery photos={images} isOpen={isGalleryOpen} onClose={() => setIsGalleryOpen(false)} />
       <LogHikeSheet trail={logging} onClose={() => setLogging(null)} />
     </Screen>
   );

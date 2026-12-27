@@ -6,7 +6,9 @@ from geoalchemy2.shape import to_shape
 from shapely.geometry import mapping
 from sqlmodel import Session, delete, or_, select, update
 
+from app.services.review_photos import photos_of
 from app.models.models import (
+    UserAvatar,
     Activity,
     AuthIdentity,
     Bookmark,
@@ -36,6 +38,7 @@ OWNED = (
     Follow.followed_id,
     StravaAccount.user_id,
     AuthIdentity.user_id,
+    UserAvatar.user_id,
 )
 
 
@@ -121,6 +124,11 @@ def export_account(user: User, session: Session) -> dict:
             "named_route": proposals.get(a.id),
             "trail_name": names.get(a.canonical_route_id),
             "track": _geojson(a),
+            # Links that work for a day or two
+            "photos": [
+                {"url": p["url"], "location": p["at"]}
+                for p in photos_of(a.id, user.display_name, None, session)
+            ],
         }
         for a in rows(Activity)
     ]

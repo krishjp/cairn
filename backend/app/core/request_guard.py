@@ -61,7 +61,12 @@ class RequestGuard:
         query = unquote_to_bytes(scope.get("query_string", b""))
         if "\x00" in scope["path"] or b"\x00" in query:
             return await refuse(422, BAD_CHARACTERS)
-        if scope["path"] in self.unlimited:
+        path = scope["path"]
+        is_photo = path.startswith(f"{settings.API_V1_STR}/activities/") and (
+            path.endswith("/photos")
+        )
+        is_avatar = path == f"{settings.API_V1_STR}/me/avatar"
+        if path in self.unlimited or is_photo or is_avatar:
             return await self.app(scope, receive, send)
 
         too_large = "That request is too large."

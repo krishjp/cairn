@@ -1,11 +1,12 @@
 import React from 'react';
+import { Avatar } from './Avatar';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 import { goBack } from '../lib/navigation';
 import { Radius, Spacing } from '../constants/Layout';
 import { useFocusBorder } from '../hooks/useFocusBorder';
-import { AVATAR_SCALE, HEADING_SCALE } from '../constants/Layout';
+import { HEADING_SCALE } from '../constants/Layout';
 
 /** Shared building blocks for the followers, following, requests and find-hikers screens. */
 
@@ -63,19 +64,19 @@ export function SearchField({ isSearching, ...inputProps }: TextInputProps & { i
 }
 
 interface PersonRowProps {
+  /** The address of their profile picture. */
+  picture?: string | null;
   name?: string | null;
   username?: string | null;
   /** Action buttons, kept at full size while long names truncate. */
   children?: React.ReactNode;
 }
 
-export function PersonRow({ name, username, children }: PersonRowProps) {
+export function PersonRow({ name, username, picture, children }: PersonRowProps) {
   const displayName = name || username || 'Hiker';
   return (
     <View style={styles.row}>
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText} maxFontSizeMultiplier={AVATAR_SCALE}>{displayName[0].toUpperCase()}</Text>
-      </View>
+      <Avatar name={displayName} picture={picture} style={styles.avatar} textStyle={styles.avatarText} />
       <View style={styles.names}>
         <Text style={styles.name} numberOfLines={2}>{displayName}</Text>
         {username ? <Text style={styles.handle} numberOfLines={1}>@{username}</Text> : null}

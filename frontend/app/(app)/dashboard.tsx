@@ -27,8 +27,10 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
-import { AVATAR_SCALE, HEADING_SCALE } from '../../constants/Layout';
+import { HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
+import { Avatar } from '../../components/Avatar';
+import { useMyPicture } from '../../hooks/useMyPicture';
 import { takeFirstFeed } from '../../lib/firstFeed';
 import { readCached, writeCached } from '../../lib/pageCache';
 
@@ -54,6 +56,7 @@ export default function Dashboard() {
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // What the intro loaded, shown while a newer one is on its way
+  const { picture: myPicture } = useMyPicture();
   const [firstFeed] = useState(() => takeFirstFeed(user?.id));
   // Else what was seen last time, until the server answers
   const [keptFeed] = useState(() => firstFeed ?? readCached<any>('feed', user?.id));
@@ -251,8 +254,8 @@ export default function Dashboard() {
               accessibilityRole="button"
               accessibilityLabel={requestCount > 0 ? `Profile, ${requestCount} pending requests` : 'Profile'}
             >
-              <View style={styles.avatarMini}>
-                <Text style={styles.avatarTextMini} maxFontSizeMultiplier={AVATAR_SCALE}>{user?.name?.[0] || 'U'}</Text>
+              <View>
+                <Avatar name={user?.name || 'U'} picture={myPicture} style={styles.avatarMini} textStyle={styles.avatarTextMini} />
                 {requestCount + newRouteCount + noticeCount > 0 && <View style={styles.notificationDot} />}
               </View>
             </TouchableOpacity>
@@ -512,9 +515,7 @@ export default function Dashboard() {
             <ScrollView showsVerticalScrollIndicator={false}>
 
             <View style={[styles.profileHeader, isWide && styles.profileHeaderCompact]}>
-              <View style={styles.avatarLarge}>
-                <Text style={styles.avatarTextLarge} maxFontSizeMultiplier={AVATAR_SCALE}>{user?.name?.[0] || 'U'}</Text>
-              </View>
+              <Avatar name={user?.name || 'U'} picture={myPicture} style={styles.avatarLarge} textStyle={styles.avatarTextLarge} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={styles.modalWordRow}>
                   <Text style={styles.profileName} numberOfLines={2} accessibilityRole="header">{user?.name || 'Explorer'}</Text>

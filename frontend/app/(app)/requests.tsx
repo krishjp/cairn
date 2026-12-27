@@ -92,7 +92,7 @@ export default function RequestsScreen() {
               ) : (
                 <View style={peopleStyles.card}>
                   {visibleIncoming.map((request) => (
-                    <PersonRow key={request.follower_id} name={request.display_name} username={request.username}>
+                    <PersonRow key={request.follower_id} name={request.display_name} username={request.username} picture={request.avatar}>
                       <SmallButton label="Approve" variant="primary" onPress={() => respond(request.follower_id, 'approve')} />
                       <SmallButton label="Decline" icon="close" onPress={() => respond(request.follower_id, 'reject')} />
                     </PersonRow>
@@ -108,7 +108,7 @@ export default function RequestsScreen() {
               ) : (
                 <View style={peopleStyles.card}>
                   {visibleOutgoing.map((person) => (
-                    <PersonRow key={person.id} name={person.display_name} username={person.username}>
+                    <PersonRow key={person.id} name={person.display_name} username={person.username} picture={person.avatar}>
                       <SmallButton label="Cancel" variant="danger" onPress={() => cancelOutgoing(person.id)} />
                     </PersonRow>
                   ))}

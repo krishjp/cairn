@@ -40,6 +40,7 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-sqlite",
+      ["expo-image-picker", { "photosPermission": "Cairn opens your photos so you can add them to a review or your profile.", "cameraPermission": false, "microphonePermission": false }],
       "./plugins/withPodDeploymentTarget",
       "./plugins/withSceneLifecycle",
       "@maplibre/maplibre-react-native",

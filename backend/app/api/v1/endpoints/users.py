@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.db import get_session
 from app.models.models import User, Follow
 from app.api.deps import get_current_user
+from app.services.review_photos import avatar_urls
 from app.services.account_data import delete_account, export_account
 from app.services.accounts import own_profile
 
@@ -50,6 +51,8 @@ class OwnProfile(BaseModel):
     is_admin: bool
     email: Optional[str]
     strava_linked: bool
+    # The address of their profile picture, if they have one
+    avatar: Optional[str] = None
 
 
 @router.get("/me", response_model=OwnProfile)
@@ -166,6 +169,7 @@ def search_users(
     users = session.exec(stmt).all()
 
     result = []
+    pictures = avatar_urls([u.id for u in users], session)
     for user in users:
         # Check follow status
         follow_stmt = select(Follow).where(
@@ -178,6 +182,7 @@ def search_users(
                 "id": user.id,
                 "display_name": user.display_name,
                 "username": user.username,
+                "avatar": pictures.get(user.id),
                 "is_private": user.is_private,
                 "follow_status": follow.status if follow else None,
             }
@@ -266,8 +271,10 @@ def get_follow_requests(
     )
     results = session.exec(stmt).all()
 
+    pictures = avatar_urls([user.id for _, user in results], session)
     return [
         {
+            "avatar": pictures.get(user.id),
             "follower_id": user.id,
             "display_name": user.display_name,
             "username": user.username,
@@ -372,17 +379,21 @@ def get_friends(
     )
     sent = session.exec(sent_stmt).all()
 
+    pictures = avatar_urls([u.id for u in [*following, *followers, *sent]], session)
+
+    def listed(people) -> list:
+        return [
+            {
+                "id": u.id,
+                "display_name": u.display_name,
+                "username": u.username,
+                "avatar": pictures.get(u.id),
+            }
+            for u in people
+        ]
+
     return {
-        "following": [
-            {"id": u.id, "display_name": u.display_name, "username": u.username}
-            for u in following
-        ],
-        "followers": [
-            {"id": u.id, "display_name": u.display_name, "username": u.username}
-            for u in followers
-        ],
-        "sent": [
-            {"id": u.id, "display_name": u.display_name, "username": u.username}
-            for u in sent
-        ],
+        "following": listed(following),
+        "followers": listed(followers),
+        "sent": listed(sent),
     }

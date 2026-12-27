@@ -10,6 +10,7 @@ import { MapCredit } from '../../components/MapCredit';
 import { PeopleHeader } from '../../components/People';
 import { PoweredByStrava } from '../../components/PoweredByStrava';
 import { STRAVA_ENABLED } from '../../lib/strava';
+import { ProfilePicture } from '../../components/ProfilePicture';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Radius, Spacing } from '../../constants/Layout';
@@ -174,6 +175,7 @@ export default function Settings() {
         <View style={styles.content}>
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Account</Text>
+          <ProfilePicture />
           <View style={styles.item}>
             <Text style={styles.itemLabel}>User</Text>
             <Text style={styles.itemValue}>{user?.name || 'Explorer'}</Text>

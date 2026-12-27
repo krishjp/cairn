@@ -26,6 +26,7 @@ import math
 import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
+from app.services.review_photos import public_photos
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -952,6 +953,7 @@ def get_route_detail(
         "global_rating": round(global_avg, 2) if global_avg is not None else None,
         "reviews": {"friends": friends_list, "global": global_list},
         "my_reviews": my_reviews,
+        "hiker_photos": public_photos(route_id, session),
         "show_scores": show_scores,
         "hikes_until_scores": remaining,
     }

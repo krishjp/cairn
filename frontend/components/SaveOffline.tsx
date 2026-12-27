@@ -39,7 +39,7 @@ export function SaveOffline({ trail, onRemoved }: { trail: any; onRemoved?: () =
         const { line, points } = own ?? (await api<TrailSections>(`/routes/${trail.id}/sections`));
         const gpx = own ? own.gpx : await api<string>(`/routes/${trail.id}/gpx`, { asText: true });
         // Other people's reviews and ratings stay off the phone
-        const { reviews, personal_rating, circle_avg, global_rating, ...details } = trail;
+        const { reviews, hiker_photos, personal_rating, circle_avg, global_rating, ...details } = trail;
         await saveTrail(details, line, points, gpx);
         setSaved(readSaved(trail.id));
       } catch {

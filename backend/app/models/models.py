@@ -4,6 +4,7 @@ import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
 from sqlalchemy import (
+    LargeBinary,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -68,6 +69,48 @@ class HikeReview(SQLModel, table=True):
         default=None, sa_column=Column(Text, nullable=True)
     )
     reviewed_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, default=datetime.utcnow, nullable=False),
+    )
+
+
+class ReviewPhoto(SQLModel, table=True):
+    """
+    A photo on a hike's review, as a JPEG with nothing but the picture: see
+    services/review_photos.py. Kept here, so it is backed up and deleted with the rest.
+    """
+
+    __tablename__ = "review_photos"
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    activity_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid,
+            ForeignKey("hike_reviews.activity_id", ondelete="CASCADE"),
+            index=True,
+            nullable=False,
+        )
+    )
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, default=datetime.utcnow, nullable=False),
+    )
+    # Where on the trail it was taken. Never set for one taken elsewhere
+    lon: Optional[float] = None
+    lat: Optional[float] = None
+
+
+class UserAvatar(SQLModel, table=True):
+    """A profile picture, cleaned like a review's photo."""
+
+    __tablename__ = "user_avatars"
+    user_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+        )
+    )
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    updated_at: datetime = Field(
         default_factory=datetime.utcnow,
         sa_column=Column(DateTime, default=datetime.utcnow, nullable=False),
     )
