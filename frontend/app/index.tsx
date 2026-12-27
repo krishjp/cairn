@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Animated, Pressable, Easing, Platform } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, Animated, Pressable, Easing, Platform } from 'react-native';
+import { PageScroll } from '../components/PageScroll';
 import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { CairnLogo } from '../components/CairnLogo';
@@ -117,7 +118,7 @@ export default function Home() {
     <View style={styles.container}>
       <Screen edges={SCROLL_EDGES}>
         <RecordingBanner />
-        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
+        <PageScroll contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>
             <CairnLogo size={32} color={Colors.primary} />
@@ -175,7 +176,7 @@ export default function Home() {
             </View>
 
           </View>
-        </ScrollView>
+        </PageScroll>
       </Screen>
     </View>
   );

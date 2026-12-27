@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useAuth } from '../../context/AuthContext';
 import { PeopleHeader, peopleStyles, PersonRow, SearchField, SmallButton } from '../../components/People';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
@@ -85,7 +86,7 @@ export default function FindFriendsScreen() {
         isSearching={isSearching}
         autoFocus
       />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
       >
@@ -108,7 +109,7 @@ export default function FindFriendsScreen() {
         ) : !isSearching ? (
           <Text style={peopleStyles.emptyText}>No hikers found matching "{searchQuery}"</Text>
         ) : null}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { PageScroll } from '../../../components/PageScroll';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -127,7 +128,7 @@ function HikePage({ id }: { id: string }) {
       ) : !hike ? (
         <LoadingBar style={styles.loading} />
       ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]} showsVerticalScrollIndicator={false}>
+        <PageScroll contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]} showsVerticalScrollIndicator={false}>
           <TouchableOpacity
             style={styles.hikerLink}
             hitSlop={12}
@@ -192,7 +193,7 @@ function HikePage({ id }: { id: string }) {
             onChanged={() => setAttempt((n) => n + 1)}
           />
 
-        </ScrollView>
+        </PageScroll>
       )}
       {hike && error !== 'missing' && (
         <HikeActions

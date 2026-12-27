@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, TouchableOpacity, TextInput } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -355,12 +356,12 @@ export default function Ranking() {
     return (
       <Screen edges={SCROLL_EDGES}>
         <NavBar />
-        <ScrollView contentContainerStyle={[styles.emptyState, bottomPadding]}>
+        <PageScroll contentContainerStyle={[styles.emptyState, bottomPadding]}>
           <Ionicons name="phone-portrait-outline" size={64} color={Colors.primary} />
           <Text style={styles.emptyTitle} accessibilityRole="header">saved on this phone</Text>
           <Text style={styles.emptySub}>Cairn sends your review once it can be reached, with the app open. You can rank it against your other hikes then.</Text>
           <DoneButton label="Done" onPress={goBack} />
-        </ScrollView>
+        </PageScroll>
       </Screen>
     );
   }
@@ -383,7 +384,7 @@ export default function Ranking() {
     return (
       <Screen edges={SCROLL_EDGES}>
         <NavBar />
-        <ScrollView contentContainerStyle={[styles.emptyState, bottomPadding]}>
+        <PageScroll contentContainerStyle={[styles.emptyState, bottomPadding]}>
           <Ionicons
             name={isError ? 'cloud-offline-outline' : 'checkmark-done-circle-outline'}
             size={64}
@@ -411,7 +412,7 @@ export default function Ranking() {
               </TouchableOpacity>
             </>
           )}
-        </ScrollView>
+        </PageScroll>
       </Screen>
     );
   }
@@ -420,7 +421,7 @@ export default function Ranking() {
     return (
       <Screen edges={SCROLL_EDGES}>
         <NavBar />
-        <ScrollView
+        <PageScroll
           contentContainerStyle={[styles.scrollContent, bottomPadding]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={DISMISS_KEYBOARD}
@@ -561,7 +562,7 @@ export default function Ranking() {
               </Text>
             </TouchableOpacity>
           )}
-        </ScrollView>
+        </PageScroll>
       </Screen>
     );
   }
@@ -569,7 +570,7 @@ export default function Ranking() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <NavBar />
-      <ScrollView contentContainerStyle={[styles.scrollContent, bottomPadding]}>
+      <PageScroll contentContainerStyle={[styles.scrollContent, bottomPadding]}>
         <View style={styles.header}>
           <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>compare</Text>
           <Text style={styles.headerPart}>verb • <Text style={styles.subheading}>comparing experiences</Text></Text>
@@ -599,7 +600,7 @@ export default function Ranking() {
         <TouchableOpacity style={styles.skipButton} onPress={skip} disabled={isSubmitting} accessibilityRole="button">
           <Text style={styles.skipText}>I'm not sure / Skip this pair</Text>
         </TouchableOpacity>
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

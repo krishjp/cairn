@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
@@ -78,7 +79,7 @@ export default function RequestsScreen() {
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="requests" definition="pending connections" />
       <SearchField placeholder="search requests..." value={searchQuery} onChangeText={setSearchQuery} />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
@@ -134,7 +135,7 @@ export default function RequestsScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

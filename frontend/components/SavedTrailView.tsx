@@ -1,5 +1,6 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from './PageScroll';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
@@ -22,7 +23,7 @@ export function SavedTrailView({ saved }: { saved: SavedTrail }) {
   const { trail, line, points } = saved;
   return (
     <Screen edges={SCROLL_EDGES}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]}>
+      <PageScroll contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]}>
         <TouchableOpacity style={styles.back} onPress={goBack} accessibilityRole="button" accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={24} color={Colors.text} />
         </TouchableOpacity>
@@ -46,7 +47,7 @@ export function SavedTrailView({ saved }: { saved: SavedTrail }) {
         {trail.planned && (
           <Text style={styles.hint}>Once you've hiked it, record or upload the hike and name it to suggest it as a trail.</Text>
         )}
-      </ScrollView>
+      </PageScroll>
       <TrailActions>
         <SaveOffline trail={trail} onRemoved={goBack} />
         <ShareTrail id={saved.id} name={trail.name} />

@@ -84,7 +84,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Consensus Rankings**: Displays Personal, Mountain Circle Average, and Global Consensus scores.
 - **Social Proof**: Toggleable reviews between friends and the global community.
 - **Automated Content**: Automatic Wikipedia summary fetching and Wikimedia Commons photo population during seeding.
-- **Wide screens** (900 px and up): The feed, trail, hike and profile pages use one column up to 1200 px. Photos and maps grow with the window, and several photos show together: one large, two beside it and a count of the rest. Tapping one opens the same full view as on a phone. Forms stay narrow.
+- **Wide screens** (900 px and up): The feed, trail, hike and profile pages use one column up to 1200 px. Photos and maps grow with the window, and several photos show together: one large, two beside it and a count of the rest. Tapping one opens the same full view as on a phone. Forms stay narrow. In a browser a page scrolls from the space beside its column too, with the bar at the edge of the window.
 
 ## 4. Security & Identity
 - **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search, the public leaderboard and trending list, and Strava's callback and webhook work without one.

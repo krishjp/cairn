@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FollowBackRows, useFollowBacks } from '../../components/FollowBacks';
@@ -29,7 +30,7 @@ export default function EarlierFollowersScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="earlier" definition="followers you don't follow" />
-      <ScrollView contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}>
+      <PageScroll contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}>
         {state === 'loading' ? (
           <LoadingBar style={{ marginTop: 40 }} />
         ) : state === 'failed' ? (
@@ -39,7 +40,7 @@ export default function EarlierFollowersScreen() {
         ) : (
           <FollowBackRows people={earlier} onFollow={followBack} />
         )}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

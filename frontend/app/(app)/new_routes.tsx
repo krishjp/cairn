@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EndReview, LongTrail } from '../../components/EndReview';
@@ -102,7 +103,7 @@ export default function NewRoutesScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="new routes" compact />
-      <ScrollView
+      <PageScroll
         ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
@@ -136,7 +137,7 @@ export default function NewRoutesScreen() {
         {!search && !hasError && routes && inAll > 1 && (
           <Text style={[sheetStyles.sub, styles.waiting]}>{inAll} waiting: {breakdown.join(', ')}.</Text>
         )}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

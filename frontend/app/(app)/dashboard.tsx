@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { PendingReviews } from '../../components/PendingReviews';
@@ -309,7 +310,7 @@ export default function Dashboard() {
         </View>
 
         <RecordingBanner />
-        <ScrollView
+        <PageScroll
           ref={scrollRef}
           onScroll={({ nativeEvent }) => loadOlder(nativeEvent)}
           scrollEventThrottle={200}
@@ -504,7 +505,7 @@ export default function Dashboard() {
             )
           )}
           </Animated.View>
-        </ScrollView>
+        </PageScroll>
         {hiddenId && (
           <View style={[styles.undoBar, { marginBottom: insets.bottom + Spacing.gap }]} aria-live="polite">
             <Text style={styles.undoText}>Hike hidden.</Text>

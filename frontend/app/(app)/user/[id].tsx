@@ -1,6 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Animated, Image, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { PageScroll } from '../../../components/PageScroll';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SegmentedControl } from '../../../components/SegmentedControl';
@@ -139,7 +140,7 @@ export default function UserScreen() {
       ) : !profile ? (
         <LoadingBar style={styles.loading} />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.section }} showsVerticalScrollIndicator={false}>
+        <PageScroll contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.section }} showsVerticalScrollIndicator={false}>
           <View style={styles.head}>
             <Avatar name={name} picture={profile.avatar} style={styles.avatar} textStyle={styles.avatarText} />
             <Text style={styles.name} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{name}</Text>
@@ -218,7 +219,7 @@ export default function UserScreen() {
               </Animated.View>
             </>
           )}
-        </ScrollView>
+        </PageScroll>
       )}
       <PhotoViewer
         photos={(profile?.photos ?? []).map((photo) => ({ ...photo, url: mediaUrl(photo.url) }))}
