@@ -7,12 +7,12 @@ interface Props {
   name: string;
   /** The address of their picture, if they have one. */
   picture?: string | null;
-  /** The circle, and the letter shown without a picture. */
+  /** The frame, and the letter shown without a picture. */
   style: StyleProp<ViewStyle>;
   textStyle: StyleProp<TextStyle>;
 }
 
-/** A person's picture in a circle, or their initial. */
+/** A person's picture in a rounded square, or their initial. */
 export function Avatar({ name, picture, style, textStyle }: Props) {
   const [hasFailed, setHasFailed] = useState(false);
   useEffect(() => setHasFailed(false), [picture]);

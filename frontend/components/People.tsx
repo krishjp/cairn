@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { goBack } from '../lib/navigation';
-import { Radius, Spacing } from '../constants/Layout';
+import { BUTTON_TEXT, Radius, Spacing } from '../constants/Layout';
 import { useFocusBorder } from '../hooks/useFocusBorder';
 import { HEADING_SCALE } from '../constants/Layout';
 
@@ -165,5 +165,5 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.control, paddingHorizontal: 12, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border },
   buttonPrimary: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  buttonText: { color: Colors.textSecondary, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  buttonText: { ...BUTTON_TEXT, color: Colors.textSecondary },
 });

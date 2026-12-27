@@ -43,6 +43,8 @@ MAX_PER_REVIEW = 10
 MAX_PER_HIKER = 500
 AVATAR_SIDE = 512
 MAX_SIDE = 1600
+# About as wide as a phone shows a photo in a list
+PREVIEW_SIDE = 720
 # Larger than any phone's photo, and small enough to open without running out of memory
 MAX_PIXELS = 60_000_000
 MAX_ON_TRAIL = 100
@@ -136,6 +138,41 @@ def photos_of(
         }
         for id, added, lon, lat in rows
     ]
+
+
+def preview_address(photo_id: uuid.UUID) -> str:
+    """Of a small copy, for lists. Whoever may see the photo may see it."""
+    return f"{address(photo_id)}&size=preview"
+
+
+def preview_of(data: bytes) -> bytes:
+    with Image.open(io.BytesIO(data)) as image:
+        image.draft("RGB", (PREVIEW_SIDE, PREVIEW_SIDE))  # Opens it smaller, quickly
+        image.thumbnail((PREVIEW_SIDE, PREVIEW_SIDE))
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=72)
+    return out.getvalue()
+
+
+def photos_by_hike(
+    hikers: dict[uuid.UUID, str], session: Session
+) -> dict[uuid.UUID, list[dict]]:
+    """
+    The photos on each of these hikes, given with their hikers' names, for a list of
+    reviews. Only give it hikes whose reviews the person may see.
+    """
+    rows = session.exec(
+        select(ReviewPhoto.id, ReviewPhoto.activity_id)
+        .where(ReviewPhoto.activity_id.in_(list(hikers)))
+        .order_by(ReviewPhoto.created_at, ReviewPhoto.id)
+    ).all()
+    result: dict[uuid.UUID, list[dict]] = {}
+    for id, hike in rows:
+        shown = {"id": str(id), "url": address(id), "preview": preview_address(id)}
+        result.setdefault(hike, []).append(
+            {**shown, "credit": hikers[hike], "hike": str(hike)}
+        )
+    return result
 
 
 def _public(route_id: int):

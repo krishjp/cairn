@@ -11,6 +11,7 @@ from app.core.db import get_session
 from app.core.config import settings
 from app.core.redirects import require_allowed_redirect
 from app.services import strava as strava_service
+from app.services.review_photos import avatar_urls, photos_by_hike
 from app.services.strava import get_activity_stream, read_stream
 from app.services.hike_page import hikes_for
 from app.services.hikes import set_hidden
@@ -443,9 +444,15 @@ def get_social_feed(
         ).all()
     }
 
+    photos = photos_by_hike(
+        {act.id: act.user.display_name for act in activities}, session
+    )
+    avatars = avatar_urls({act.user_id for act in activities}, session)
     result = []
     for act, act_dict in zip(activities, hikes_for(current_user, activities, session)):
         act_dict.pop("notes", None)
+        act_dict["photos"] = photos.get(act.id, [])
+        act_dict["avatar"] = avatars.get(act.user_id)
         act_dict["user_name"] = act.user.display_name
 
         # Get public comment from pre-fetched ratings

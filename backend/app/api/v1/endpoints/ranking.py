@@ -26,7 +26,7 @@ import math
 import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
-from app.services.review_photos import offer_cover, public_photos
+from app.services.review_photos import photos_by_hike, offer_cover, public_photos
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -893,7 +893,18 @@ def get_route_detail(
         session,
     )
 
+    # Only a review of a hike of its own has photos
+    photos = photos_by_hike(
+        {row[2]: row[1] for row in friend_rows + global_rows if row[2]}
+        | {
+            activity.id: current_user.display_name
+            for _, activity in written[current_user.id]
+        },
+        session,
+    )
+
     def entry(rating, name, activity_id, comment, date) -> dict:
+        shown_photos = photos.get(activity_id, [])
         score = scores.get(activity_id, rating.rating_score)
         if not activity_id:
             activity_id, has_map = latest.get(rating.user_id, (None, False))
@@ -910,6 +921,7 @@ def get_route_detail(
             else None,
             "activity_id": activity_id,
             "has_map": has_map,
+            "photos": shown_photos,
         }
 
     friends_list = [entry(*row) for row in friend_rows]
@@ -923,6 +935,7 @@ def get_route_detail(
             "reviewed_at": as_utc(review.reviewed_at),
             "text": review.public_comment,
             "rating": round(scores[review.activity_id], 2) if show_scores else None,
+            "photos": photos.get(activity.id, []),
         }
         for review, activity in (written[current_user.id] if personal else [])
     ]

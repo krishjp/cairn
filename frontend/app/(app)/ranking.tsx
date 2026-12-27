@@ -13,7 +13,7 @@ import { goBack } from '../../lib/navigation';
 import { hiddenScoresText } from '../../lib/scores';
 import { trailDistance } from '../../lib/sections';
 import { storage } from '../../lib/storage';
-import { Radius, Spacing } from '../../constants/Layout';
+import { BUTTON_TEXT, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
@@ -614,6 +614,6 @@ const styles = StyleSheet.create({
   audienceText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: Colors.textSecondary },
   audienceNote: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary, marginTop: 8 },
   copyButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
-  copyButtonText: { fontSize: 12, color: Colors.primary, fontWeight: '600' },
+  copyButtonText: { ...BUTTON_TEXT, color: Colors.primary },
   stravaNotePreview: { fontSize: 11, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 6 },
 });

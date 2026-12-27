@@ -14,6 +14,9 @@ export const Spacing = {
   section: 32, // Between sections
 };
 
+/** The words on every small button. The large ones across a page are a size up. */
+export const BUTTON_TEXT = { fontSize: 14, fontWeight: '600' } as const;
+
 /** How far big headings and avatar letters follow the phone's text size. Body text follows it all the way. */
 export const HEADING_SCALE = 1.3;
 export const AVATAR_SCALE = 1.2;

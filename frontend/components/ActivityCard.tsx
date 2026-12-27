@@ -6,7 +6,9 @@ import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { formatDuration, formatMiles } from '../lib/format';
 import { onTrail, RouteProposal, Suggestion } from '../lib/sections';
-import { Radius, Spacing } from '../constants/Layout';
+import { BUTTON_TEXT, Radius, Spacing } from '../constants/Layout';
+import { Avatar } from './Avatar';
+import { PostPhotos } from './PostPhotos';
 
 interface Props {
   item: any;
@@ -81,6 +83,12 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
       </View>
 
       <View style={styles.cardMetadata}>
+        {/* In the feed, where each card is someone's hike. The name beside it is the link for screen readers */}
+        {!isRankView && !isStaging && item.user_id && (
+          <Pressable style={styles.avatarLink} onPress={() => router.push(`/user/${item.user_id}`)} hitSlop={6} accessible={false} focusable={false} tabIndex={-1}>
+            <Avatar name={item.user_name || 'Explorer'} picture={item.avatar} style={styles.avatar} textStyle={styles.avatarText} />
+          </Pressable>
+        )}
         <Text
           style={styles.userName}
           numberOfLines={1}
@@ -109,6 +117,8 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
       </View>
 
       {comment ? <Text style={styles.activityNotes} numberOfLines={2}>"{comment}"</Text> : null}
+
+      {!isRankView && !isStaging && item.photos?.length > 0 && <PostPhotos photos={item.photos} name={item.trail_name || item.name} />}
 
       {proposal && proposal.status !== 'approved' && (
         <Text style={styles.suggestion}>
@@ -192,7 +202,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
             accessibilityRole="button"
             accessibilityLabel="Rank this hike"
           >
-            <Text style={styles.primaryActionText}>Rank This Hike</Text>
+            <Text style={styles.primaryActionText}>Rank this hike</Text>
             <Ionicons name="arrow-forward" size={12} color={Colors.onPrimary} />
           </TouchableOpacity>
         ) : isRankView ? (
@@ -242,6 +252,9 @@ const styles = StyleSheet.create({
   ratingValueText: { color: Colors.primary, fontSize: 14, fontWeight: '800' },
   ratingLabelText: { color: Colors.primary, fontSize: 11, fontWeight: '600', textTransform: 'uppercase' },
   cardMetadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 6, marginBottom: 12 },
+  avatarLink: { marginRight: 8 },
+  avatar: { width: 32, height: 32, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: Colors.text, fontSize: 14, fontWeight: '700' },
   userName: { flexShrink: 1, fontSize: 12, color: Colors.primary, fontWeight: '700' },
   dateText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '300' },
   pendingBadge: { marginLeft: 8, backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control },
@@ -280,7 +293,7 @@ const styles = StyleSheet.create({
   suggestion: { fontSize: 15, lineHeight: 22, color: Colors.textSecondary, fontWeight: '300', marginBottom: 16 },
   suggestionName: { color: Colors.text, fontWeight: '600' },
   secondaryAction: { minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
-  secondaryActionText: { color: Colors.text, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  secondaryActionText: { ...BUTTON_TEXT, color: Colors.text },
   primaryAction: { backgroundColor: Colors.primary, paddingHorizontal: 12, minHeight: 44, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  primaryActionText: { color: Colors.onPrimary, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  primaryActionText: { ...BUTTON_TEXT, color: Colors.onPrimary },
 });

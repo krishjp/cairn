@@ -18,7 +18,7 @@ import { formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import { hiddenScoresText } from '../../../lib/scores';
 import { byRating, pageFacts, Section, toMileText, TrailSections, TrailSummary } from '../../../lib/sections';
-import { Radius, Spacing } from '../../../constants/Layout';
+import { BUTTON_TEXT, Radius, Spacing } from '../../../constants/Layout';
 import { usePageTitle } from '../../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
 import { HEADING_SCALE } from '../../../constants/Layout';
@@ -27,6 +27,7 @@ import { SavedTrailView } from '../../../components/SavedTrailView';
 import { SaveOffline } from '../../../components/SaveOffline';
 import { LineMap } from '../../../components/LineMap';
 import { PhotoHeader } from '../../../components/PhotoHeader';
+import { PostPhotos } from '../../../components/PostPhotos';
 import type { Photo } from '../../../components/PhotoViewer';
 import { PhotoGallery } from '../../../components/PhotoGallery';
 import { mediaUrl } from '../../../lib/media';
@@ -248,6 +249,11 @@ function RouteDetailScreen() {
                     )}
                   </View>
                   {review.text ? <Text style={styles.reviewText}>"{review.text}"</Text> : null}
+                  {review.photos?.length > 0 && (
+                    <View style={styles.reviewPhotos}>
+                      <PostPhotos photos={review.photos} name={route.name} height={180} />
+                    </View>
+                  )}
                   <View style={styles.myRanking}>
                     <TouchableOpacity
                       style={styles.changeRating}
@@ -390,6 +396,11 @@ function RouteDetailScreen() {
                   >
                     <Text style={styles.reviewText}>"{review.text}"</Text>
                   </TouchableOpacity>
+                  {review.photos?.length > 0 && (
+                    <View style={styles.reviewPhotos}>
+                      <PostPhotos photos={review.photos} name={route.name} height={180} />
+                    </View>
+                  )}
                 </Pressable>
               ))
             ) : (
@@ -514,12 +525,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.primary,
   },
-  sectionLogText: {
-    color: Colors.primary,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-  },
+  sectionLogText: { ...BUTTON_TEXT, color: Colors.primary },
   content: {
     padding: Spacing.screen,
     paddingTop: Spacing.gap,
@@ -571,7 +577,7 @@ const styles = StyleSheet.create({
   },
   changeRating: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
   myRanking: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 16, marginTop: 4 },
-  changeRatingText: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
+  changeRatingText: { ...BUTTON_TEXT, color: Colors.primary },
   ratingGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -631,12 +637,7 @@ const styles = StyleSheet.create({
   toggleBtnActive: {
     backgroundColor: Colors.border,
   },
-  toggleText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
+  toggleText: { ...BUTTON_TEXT, color: Colors.textSecondary },
   toggleTextActive: {
     color: Colors.text,
   },
@@ -654,6 +655,8 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 8,
   },
+  // The photos keep their own space below
+  reviewPhotos: { marginTop: 12, marginBottom: -16 },
   reviewUserLink: { alignSelf: 'flex-start', maxWidth: '100%' },
   reviewUser: {
     color: Colors.primary,

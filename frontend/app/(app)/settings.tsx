@@ -14,7 +14,7 @@ import { STRAVA_ENABLED } from '../../lib/strava';
 import { ProfilePicture } from '../../components/ProfilePicture';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
-import { Radius, Spacing } from '../../constants/Layout';
+import { BUTTON_TEXT, Radius, Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { ApiError } from '../../lib/api';
@@ -434,11 +434,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.primary,
   },
-  restoreBtnText: {
-    fontSize: 12,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
+  restoreBtnText: { ...BUTTON_TEXT, color: Colors.primary },
   emptyText: {
     fontSize: 14,
     color: Colors.textSecondary,
