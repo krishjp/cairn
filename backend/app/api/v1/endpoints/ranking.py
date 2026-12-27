@@ -1,3 +1,4 @@
+from collections import defaultdict
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import case
@@ -26,7 +27,7 @@ import math
 import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
-from app.services.review_photos import photos_by_hike, offer_cover, public_photos
+from app.services.review_photos import MAX_PER_REVIEW, offer_cover, photos_by_hike, public_photos
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -289,6 +290,25 @@ def get_personal_leaderboard(
                 "notes": latest_activity.notes,
             }
         )
+
+    # Each trail shows the photos from all their hikes of it, the latest hike's first
+    hikes = session.exec(
+        select(Activity.id, Activity.canonical_route_id)
+        .where(
+            Activity.user_id == current_user.id,
+            Activity.canonical_route_id.in_(matched_route_ids),
+            Activity.is_ignored.is_(False),
+        )
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
+    ).all()
+    photos = photos_by_hike(
+        {hike: current_user.display_name for hike, _ in hikes}, session
+    )
+    on_trail = defaultdict(list)
+    for hike, route_id in hikes:
+        on_trail[route_id] += photos.get(hike, [])
+    for processed in processed_routes:
+        processed["photos"] = on_trail[processed["id"]][:MAX_PER_REVIEW]
 
     # `limit` applies to ranked hikes only; unranked hikes are always returned
     # so they can still be ranked (ranked first, then unranked).

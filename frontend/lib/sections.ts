@@ -127,7 +127,7 @@ export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion
 type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'parent'>;
 
 /** Short one-way trails are hiked there and back. The distance and the climb have to agree on this. */
-function howHiked({ length_m, is_one_way, loop_m, parent }: Length) {
+export function howHiked({ length_m, is_one_way, loop_m, parent }: Length) {
   if (!is_one_way) return 'around';
   const wayBack = (length_m ?? 0) - (loop_m ?? 0);
   return parent || wayBack > MAX_RETURN_M ? 'one way' : 'round trip';

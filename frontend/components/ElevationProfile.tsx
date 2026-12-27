@@ -31,10 +31,12 @@ interface Props {
   onPick: (meters: number | null) => void;
   /** Told while the chart has the finger, so that the page can stop scrolling. */
   onHold: (isHeld: boolean) => void;
+  /** How far into the walk the hiker is, from 0 to 1, while they are on it. */
+  here?: number;
 }
 
 /** How a hike goes up and down from start to finish, with its steep stretches shaded. */
-export function ElevationProfile({ trail, elevation, profile, profileAt, onPick, onHold }: Props) {
+export function ElevationProfile({ trail, elevation, profile, profileAt, onPick, onHold, here }: Props) {
   const [width, setWidth] = useState(0);
   const { heights, at: along, meters, gain, loss, soFar, steepness } = elevationWalk(trail, elevation, profile, profileAt);
   /** The height being touched, by index. */
@@ -132,6 +134,9 @@ export function ElevationProfile({ trail, elevation, profile, profileAt, onPick,
               />
             ))}
             <Rect x={0} y={HEIGHT - 1} width={width} height={1} fill={Colors.border} />
+            {here !== undefined && (
+              <Circle cx={x(Math.round(here * (heights.length - 1)))} cy={y(heights[Math.round(here * (heights.length - 1))])} r={7} fill="#FFB300" stroke={Colors.text} strokeWidth={3} />
+            )}
             {at !== null && (
               <>
                 <Rect x={Number(x(at)) - 1} y={0} width={2} height={HEIGHT} fill={Colors.text} />

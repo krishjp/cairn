@@ -248,3 +248,14 @@ def test_reviews_carry_photos_with_a_small_copy(client, session):
         assert max(image.size) == review_photos.PREVIEW_SIDE
     changed = review["photos"][0]["preview"].replace("signature=", "signature=0")
     assert client.get(changed).status_code == 403
+
+
+def test_my_rankings_show_the_photos_of_a_trail(client, session):
+    _, route, hike = reviewed_hike(client, session)
+    added = upload(client, hike["id"]).json()["id"]
+
+    listed = client.get(f"{API}/ranking/personal-leaderboard").json()["routes"]
+
+    [mine] = [r for r in listed if r["id"] == route.id]
+    assert [(p["id"], p["hike"]) for p in mine["photos"]] == [(added, hike["id"])]
+    assert mine["photos"][0]["preview"].endswith("size=preview")

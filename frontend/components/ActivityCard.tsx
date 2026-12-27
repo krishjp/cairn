@@ -118,7 +118,7 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
 
       {comment ? <Text style={styles.activityNotes} numberOfLines={2}>"{comment}"</Text> : null}
 
-      {!isRankView && !isStaging && item.photos?.length > 0 && <PostPhotos photos={item.photos} name={item.trail_name || item.name} />}
+      {!isStaging && item.photos?.length > 0 && <PostPhotos photos={item.photos} name={item.trail_name || item.name} />}
 
       {proposal && proposal.status !== 'approved' && (
         <Text style={styles.suggestion}>
