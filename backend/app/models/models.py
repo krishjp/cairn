@@ -203,6 +203,10 @@ class CanonicalRoute(SQLModel, table=True):
     description: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    # The article the description is taken from, which its licence asks us to credit
+    description_source: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     images: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
     # Other names people search for, like "JMT", one per line
     aliases: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))

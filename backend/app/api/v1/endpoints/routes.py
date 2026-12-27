@@ -125,6 +125,24 @@ def search_routes(
     ]
 
 
+@router.get("/credits")
+def get_credits(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The articles that trail descriptions are taken from, and the trails of each."""
+    rows = session.exec(
+        select(CanonicalRoute.description_source, CanonicalRoute.name)
+        .where(CanonicalRoute.description_source.is_not(None))
+        .where(CanonicalRoute.description.is_not(None))
+        .order_by(CanonicalRoute.name, CanonicalRoute.id)
+    ).all()
+    articles: dict[str, list[str]] = {}
+    for url, name in rows:
+        articles.setdefault(url, []).append(name)
+    return [{"url": url, "trails": trails} for url, trails in articles.items()]
+
+
 @router.post("/plan", openapi_extra=GPX_UPLOAD_BODY)
 def read_planned_route(upload: GpxUpload = Depends(_read_gpx_upload)):
     """

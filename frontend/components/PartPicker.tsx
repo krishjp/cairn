@@ -6,7 +6,6 @@ import { useAuth } from '../context/AuthContext';
 import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
 import { formatMile, formatMiles } from '../lib/format';
 import { byPopularity, lineLength, parseMile, Part, pointAt, Range, searchPoints, toMileText, toRange, trailDistance, TrailPoint, TrailSections } from '../lib/sections';
-import { MapCredit } from './MapCredit';
 import { PartMap } from './PartMap';
 import { SheetButton, sheetStyles } from './Sheet';
 import { Radius } from '../constants/Layout';
@@ -85,7 +84,6 @@ export function PartPicker({ trail, view, onChooseRange, initial, onPick, disabl
         disabled={disabled}
       />
       <Row title="Choose start and end" icon="options-outline" onPress={onChooseRange} disabled={disabled} />
-      <MapCredit />
     </View>
   );
 }
