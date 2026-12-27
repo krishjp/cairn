@@ -25,6 +25,7 @@ export default function AppLayout() {
       <Stack.Screen name="dashboard" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="credits" />
+      <Stack.Screen name="intro" />
       <Stack.Screen name="ranking" />
       <Stack.Screen name="following" />
       <Stack.Screen name="followers" />
@@ -33,6 +34,7 @@ export default function AppLayout() {
       <Stack.Screen name="new_routes" />
       <Stack.Screen name="trail_notices" />
       <Stack.Screen name="saved_trails" />
+      <Stack.Screen name="want_to_hike" />
       <Stack.Screen name="hike/[id]" />
     </Stack>
   );

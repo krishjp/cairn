@@ -3,11 +3,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, and_, func, or_, select
 from app.core.db import get_session
-from app.models.models import Bookmark, CanonicalRoute, TrailPoint, User
+from app.models.models import Bookmark, CanonicalRoute, TrailPoint, User, as_utc
 from app.api.deps import (
     get_current_user,
     get_optional_user,
 )
+from app.services.elevation import elevation_of
 from app.services.notices import closed_routes
 from app.services.ranking_service import lock_user, public_ratings
 from app.services.sections import (
@@ -288,22 +289,46 @@ def toggle_bookmark(
         return {"status": "bookmarked"}
 
 
+def about(route: CanonicalRoute) -> Optional[str]:
+    """Its description, unless that only says where it is, as the list already does."""
+    text = route.description
+    if not text or (text.startswith("In ") and not route.description_source):
+        return None
+    return text
+
+
 @router.get("/bookmarks")
 def get_bookmarks(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """List all bookmarked trails for the current user."""
+    """The trails the current user bookmarked, the latest first."""
     stmt = (
-        select(CanonicalRoute).join(Bookmark).where(Bookmark.user_id == current_user.id)
+        select(CanonicalRoute, Bookmark.created_at)
+        .join(Bookmark)
+        .where(Bookmark.user_id == current_user.id)
+        .order_by(Bookmark.created_at.desc(), CanonicalRoute.id)
     )
     results = session.exec(stmt).all()
-    ratings = public_ratings([r.id for r in results], session)
+    ratings = public_ratings([r.id for r, _ in results], session)
     return [
         {
             "id": r.id,
             "name": r.name,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
+            # The park says more than the town does
+            "location": ", ".join(p for p in (r.area or r.town, r.region) if p) or None,
+            "saved_at": as_utc(saved_at),
+            "about": about(r),
+            # The same facts as at the top of the trail's page
+            "length_m": trail_length(r),
+            **line_facts(r),
+            "parent": {"id": r.parent_id} if r.parent_id else None,
+            "elevation": elevation_of(
+                r,
+                session.get(CanonicalRoute, r.parent_id) if r.parent_id else None,
+                session,
+            ),
         }
-        for r in results
+        for r, saved_at in results
     ]

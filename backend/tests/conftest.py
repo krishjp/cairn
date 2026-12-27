@@ -40,9 +40,17 @@ def no_map_files(monkeypatch, tmp_path):
     monkeypatch.setattr(osm_files, "MAPS", tmp_path / "maps")
 
 
+from app.core.config import settings
 from app.services import osm_files
 from app.api.deps import get_current_user, get_current_admin_user, get_optional_user
 from app.models.models import SOURCE_MANUAL, Activity, User
+
+
+@pytest.fixture(autouse=True)
+def strava_keys(monkeypatch):
+    """Strava is off without keys. Tests that need it off take these away."""
+    monkeypatch.setattr(settings, "STRAVA_CLIENT_ID", "test-client")
+    monkeypatch.setattr(settings, "STRAVA_CLIENT_SECRET", "test-secret")
 
 
 @pytest.fixture(name="client")

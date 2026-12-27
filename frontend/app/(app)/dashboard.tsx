@@ -220,7 +220,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/settings' | '/record') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/want_to_hike' | '/settings' | '/record') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -602,6 +602,14 @@ export default function Dashboard() {
                 <Ionicons name="open-outline" size={18} color={Colors.border} />
               </TouchableOpacity>}
 
+              <TouchableOpacity style={styles.menuItem} accessibilityRole="button" onPress={() => openFromProfile('/want_to_hike')}>
+                <Ionicons name="bookmark-outline" size={22} color={Colors.primary} />
+                <View style={styles.menuItemContent}>
+                  <Text style={styles.menuItemTitle}>want to hike</Text>
+                  <Text style={styles.menuItemSub}>Trails you bookmarked</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.border} />
+              </TouchableOpacity>
               {Platform.OS !== 'web' && (
                 <TouchableOpacity style={styles.menuItem} accessibilityRole="button" onPress={() => openFromProfile('/saved_trails')}>
                   <Ionicons name="download-outline" size={22} color={Colors.primary} />

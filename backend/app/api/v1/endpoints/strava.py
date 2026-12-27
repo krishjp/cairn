@@ -50,6 +50,10 @@ LINK_EXPIRE_MINUTES = 15
 
 
 def _authorize_url(state: str) -> str:
+    if not settings.STRAVA_MOCK and not (
+        settings.STRAVA_CLIENT_ID and settings.STRAVA_CLIENT_SECRET
+    ):
+        raise HTTPException(status_code=503, detail="Strava isn't available yet.")
     if settings.STRAVA_MOCK:
         # Skip Strava's consent page and go straight to our own callback.
         query = urlencode({"code": "mock", "state": state})

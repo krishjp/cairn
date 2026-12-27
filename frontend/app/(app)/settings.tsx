@@ -9,6 +9,7 @@ import { LoadError } from '../../components/LoadError';
 import { MapCredit } from '../../components/MapCredit';
 import { PeopleHeader } from '../../components/People';
 import { PoweredByStrava } from '../../components/PoweredByStrava';
+import { STRAVA_ENABLED } from '../../lib/strava';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Radius, Spacing } from '../../constants/Layout';
@@ -208,38 +209,40 @@ export default function Settings() {
           </View>
         </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Integrations</Text>
-          <TouchableOpacity 
-            style={styles.syncCard} 
-            onPress={user?.stravaLinked ? handleSync : connectStrava}
-            disabled={isSyncing}
-            accessibilityRole="button"
-            accessibilityLabel={user?.stravaLinked ? 'Sync with Strava' : 'Connect Strava'}
-          >
-            <View style={styles.syncLeft}>
-              <View style={styles.stravaIcon}>
-                <Ionicons name="flash" size={20} color="white" aria-hidden />
+        {STRAVA_ENABLED && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Integrations</Text>
+            <TouchableOpacity 
+              style={styles.syncCard} 
+              onPress={user?.stravaLinked ? handleSync : connectStrava}
+              disabled={isSyncing}
+              accessibilityRole="button"
+              accessibilityLabel={user?.stravaLinked ? 'Sync with Strava' : 'Connect Strava'}
+            >
+              <View style={styles.syncLeft}>
+                <View style={styles.stravaIcon}>
+                  <Ionicons name="flash" size={20} color="white" aria-hidden />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.syncTitle}>{user?.stravaLinked ? 'Strava Sync' : 'Connect Strava'}</Text>
+                  <Text style={styles.syncSub}>
+                    {user?.stravaLinked ? 'Pull latest hiking activities' : 'Optional: import the hikes you record there'}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.syncTitle}>{user?.stravaLinked ? 'Strava Sync' : 'Connect Strava'}</Text>
-                <Text style={styles.syncSub}>
-                  {user?.stravaLinked ? 'Pull latest hiking activities' : 'Optional: import the hikes you record there'}
-                </Text>
-              </View>
-            </View>
-            {isSyncing ? (
-              <ActivityIndicator color={Colors.primary} />
-            ) : (
-              <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
-            )}
-          </TouchableOpacity>
-          {user?.stravaLinked && (
-            <TouchableOpacity onPress={connectStrava} style={styles.reconnect} accessibilityRole="button">
-              <Text style={styles.reconnectText}>Reconnect Strava</Text>
+              {isSyncing ? (
+                <ActivityIndicator color={Colors.primary} />
+              ) : (
+                <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
+              )}
             </TouchableOpacity>
-          )}
-        </View>
+            {user?.stravaLinked && (
+              <TouchableOpacity onPress={connectStrava} style={styles.reconnect} accessibilityRole="button">
+                <Text style={styles.reconnectText}>Reconnect Strava</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Hidden Activities</Text>
@@ -267,6 +270,11 @@ export default function Settings() {
               </View>
             ))
           )}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Help</Text>
+          <Row label="How Cairn works" onPress={() => router.push('/intro')} />
         </View>
 
         <View style={styles.section}>
