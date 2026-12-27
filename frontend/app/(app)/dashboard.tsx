@@ -24,7 +24,7 @@ import type { AdminNotice } from '../../lib/notices';
 import { hiddenScoresText } from '../../lib/scores';
 import type { TrailSummary } from '../../lib/sections';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
+import { BUTTON_TEXT, DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { HEADING_SCALE } from '../../constants/Layout';
@@ -223,7 +223,7 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [hiddenId]);
 
-  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/want_to_hike' | '/settings' | '/record') => {
+  const openFromProfile = (path: '/following' | '/followers' | '/requests' | '/find_friends' | '/new_routes' | '/trail_notices' | '/saved_trails' | '/want_to_hike' | '/settings') => {
     setShowProfile(false);
     router.push(path);
   };
@@ -241,6 +241,13 @@ export default function Dashboard() {
             <CairnLogo size={32} color={Colors.primary} />
           </TouchableOpacity>
           <View style={styles.navRight}>
+            {/* The browser can't record */}
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity style={styles.record} onPress={() => router.push('/record')} accessibilityRole="button" accessibilityLabel="Record a hike">
+                <Ionicons name="footsteps" size={16} color={Colors.onPrimary} />
+                <Text style={styles.recordText}>Record</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               onPress={() => setShowProfile(true)}
               style={styles.profileTrigger}
@@ -611,20 +618,6 @@ export default function Dashboard() {
                   <Ionicons name="chevron-forward" size={18} color={Colors.border} />
                 </TouchableOpacity>
               )}
-              {Platform.OS !== 'web' && (
-                <TouchableOpacity
-                  style={styles.menuItem}
-                  accessibilityRole="button"
-                  accessibilityLabel="Record a hike"
-                  onPress={() => openFromProfile('/record')}
-                >
-                  <Ionicons name="footsteps-outline" size={22} color={Colors.primary} />
-                  <View style={styles.menuItemContent}>
-                    <Text style={styles.menuItemTitle}>record a hike</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={Colors.border} />
-                </TouchableOpacity>
-              )}
 
               <TouchableOpacity
                 style={styles.menuItem}
@@ -676,6 +669,8 @@ const styles = StyleSheet.create({
   navRight: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   profileTrigger: { padding: 6 },
   avatarMini: { width: 32, height: 32, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, justifyContent: 'center', alignItems: 'center', position: 'relative' },
+  record: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.control, backgroundColor: Colors.primary },
+  recordText: { ...BUTTON_TEXT, color: Colors.onPrimary },
   avatarTextMini: { color: Colors.text, fontSize: 14, fontWeight: '700' },
   notificationDot: {
     position: 'absolute',
@@ -707,7 +702,7 @@ const styles = StyleSheet.create({
   searchResultItem: { flexDirection: 'row', alignItems: 'center', padding: Spacing.card, borderBottomWidth: 1, borderBottomColor: Colors.border },
   searchResultLink: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
   logButton: { minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', paddingHorizontal: 12, marginLeft: 12, borderWidth: 1, borderColor: Colors.primary },
-  logButtonText: { color: Colors.primary, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  logButtonText: { ...BUTTON_TEXT, color: Colors.primary },
   gpxButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start' },
   gpxButtonText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
   resultName: { fontSize: 16, color: Colors.text, fontWeight: '600' },

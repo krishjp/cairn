@@ -9,10 +9,14 @@ interface Props {
   index: number;
   onChange: (index: number) => void;
   onOpen: () => void;
+  /** How far up the dots sit. The default clears a page drawn over the photo's foot. */
+  dotsAt?: number;
+  /** Shows the small copies, where the pictures aren't the width of the page. */
+  small?: boolean;
 }
 
 /** A trail's photos, trimmed to fill the top of its page. Swipe between them; tap to see one whole. */
-export function PhotoHeader({ photos, name, height, index, onChange, onOpen }: Props) {
+export function PhotoHeader({ photos, name, height, index, onChange, onOpen, dotsAt = 36, small }: Props) {
   const [width, setWidth] = useState(0);
   const pages = useRef<ScrollView>(null);
   // Kept here while a finger is moving, so that the whole page isn't drawn again mid-swipe
@@ -55,12 +59,12 @@ export function PhotoHeader({ photos, name, height, index, onChange, onOpen }: P
         {photos.map((photo, at) => (
           <TouchableOpacity key={photo.url} activeOpacity={0.9} onPress={onOpen} accessibilityRole="imagebutton" accessibilityLabel={`Photo of ${name}. Show it whole`}>
             {/* A decoded photo is large: only the one showing and its neighbours are held */}
-            {Math.abs(at - shown) <= 1 ? <Image source={{ uri: photo.url }} style={{ width, height }} resizeMode="cover" /> : <View style={{ width, height }} />}
+            {Math.abs(at - shown) <= 1 ? <Image source={{ uri: (small && photo.preview) || photo.url }} style={{ width, height }} resizeMode="cover" /> : <View style={{ width, height }} />}
           </TouchableOpacity>
         ))}
       </ScrollView>
       {photos.length > 1 && (
-        <View style={styles.dots} pointerEvents="none">
+        <View style={[styles.dots, { bottom: dotsAt }]} pointerEvents="none">
           {photos.map((photo, at) => <View key={photo.url} style={[styles.dot, at === shown && styles.dotOn]} />)}
         </View>
       )}
@@ -69,7 +73,7 @@ export function PhotoHeader({ photos, name, height, index, onChange, onOpen }: P
 }
 
 const styles = StyleSheet.create({
-  dots: { position: 'absolute', left: 0, right: 0, bottom: 36, flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  dots: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 8 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.5)' },
   dotOn: { backgroundColor: '#fff' },
 });

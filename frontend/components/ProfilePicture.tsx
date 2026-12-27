@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/Colors';
+import { Radius } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
 import { useMyPicture } from '../hooks/useMyPicture';
 import { useOneAtATime } from '../hooks/useOneAtATime';
@@ -68,7 +69,7 @@ export function ProfilePicture() {
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', gap: 4, marginBottom: 16 },
-  circle: { width: 96, height: 96, borderRadius: 48, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' },
+  circle: { width: 96, height: 96, borderRadius: Radius.card, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' },
   letter: { color: Colors.text, fontSize: 36, fontWeight: '300' },
   actions: { flexDirection: 'row', gap: 24 },
   action: { minHeight: 44, justifyContent: 'center' },

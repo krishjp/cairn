@@ -7,6 +7,8 @@ import { ZoomablePhoto } from './ZoomablePhoto';
 
 export interface Photo {
   url: string;
+  /** A small copy, to show in lists and until the whole one arrives. */
+  preview?: string;
   /** Where a free photo is from. Hikers' own have neither this nor a licence. */
   source?: string;
   credit: string;

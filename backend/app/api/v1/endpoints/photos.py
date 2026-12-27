@@ -31,6 +31,7 @@ from app.services.review_photos import (
     avatar_urls,
     cleaned,
     offer_cover,
+    preview_of,
     signature,
     spot_on_trail,
 )
@@ -210,7 +211,7 @@ def delete_photo(
     return {"status": "deleted"}
 
 
-def _picture(id: uuid.UUID, expires: int, given: str, data) -> Response:
+def _picture(id: uuid.UUID, expires: int, given: str, data, resize=None) -> Response:
     valid = hmac.compare_digest(given.encode(), signature(id, expires).encode())
     if not valid or expires < time.time():
         raise HTTPException(status_code=403, detail="That link has expired.")
@@ -218,7 +219,7 @@ def _picture(id: uuid.UUID, expires: int, given: str, data) -> Response:
     if not found:
         raise HTTPException(status_code=404, detail="Photo not found")
     return Response(
-        found.data,
+        resize(found.data) if resize else found.data,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=86400"},
     )
@@ -229,6 +230,7 @@ def get_photo(
     photo_id: uuid.UUID,
     expires: int,
     signature_given: str = Query("", alias="signature"),
+    size: Optional[str] = None,
     session: Session = Depends(get_session),
 ):
     return _picture(
@@ -236,6 +238,7 @@ def get_photo(
         expires,
         signature_given,
         lambda: session.get(ReviewPhoto, photo_id),
+        preview_of if size == "preview" else None,
     )
 
 

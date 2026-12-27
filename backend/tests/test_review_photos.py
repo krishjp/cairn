@@ -219,3 +219,32 @@ def test_the_cover_stays_however_many_come_after(client, session, monkeypatch):
 
     assert shown[0] == best
     assert len(shown) == 2
+
+
+def test_the_feed_shows_a_hikes_photos_to_those_who_may_see_it(client, session):
+    hiker, _, hike = reviewed_hike(client, session)
+    added = upload(client, hike["id"]).json()["id"]
+
+    [post] = client.get(f"{API}/strava/feed").json()["activities"]
+
+    assert [(p["id"], p["hike"]) for p in post["photos"]] == [(added, hike["id"])]
+    assert client.get(post["photos"][0]["url"]).status_code == 200
+    as_user(person(session, "stranger"))
+    assert client.get(f"{API}/strava/feed").json()["activities"] == []
+
+
+def test_reviews_carry_photos_with_a_small_copy(client, session):
+    hiker, route, hike = reviewed_hike(client, session)
+    said = {"public_comment": "Lovely"}
+    client.put(f"{API}/ranking/comment/{route.id}", json=said).raise_for_status()
+    upload(client, hike["id"])
+
+    page = client.get(f"{API}/ranking/route/{route.id}").json()
+
+    [review], [mine] = page["reviews"]["global"], page["my_reviews"]
+    assert len(review["photos"]) == 1 and review["photos"] == mine["photos"]
+    small = client.get(review["photos"][0]["preview"])
+    with Image.open(io.BytesIO(small.content)) as image:
+        assert max(image.size) == review_photos.PREVIEW_SIDE
+    changed = review["photos"][0]["preview"].replace("signature=", "signature=0")
+    assert client.get(changed).status_code == 403

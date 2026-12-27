@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   back: { width: 44, height: 44, justifyContent: 'center', marginLeft: Spacing.screen, marginTop: 4 },
   loading: { marginTop: 40 },
   head: { paddingHorizontal: Spacing.screen, paddingBottom: Spacing.section },
-  avatar: { width: 96, height: 96, borderRadius: 48, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  avatar: { width: 96, height: 96, borderRadius: Radius.card, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   avatarText: { color: Colors.text, fontSize: 40, fontWeight: '700' },
   name: { fontSize: 36, color: Colors.text, fontWeight: '300', letterSpacing: -0.5 },
   handle: { fontSize: 14, color: Colors.textSecondary, marginTop: 4 },
