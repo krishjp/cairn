@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
+import { PendingReviews } from '../../components/PendingReviews';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityCard } from '../../components/ActivityCard';
@@ -425,6 +426,7 @@ export default function Dashboard() {
           <View style={styles.divider} />
 
           <Animated.View style={{ opacity: fade }}>
+          <PendingReviews />
           {!loadedViews[viewMode] ? (
             <LoadingBar style={{ marginTop: 40 }} />
           ) : isErrorShown ? (

@@ -109,6 +109,7 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 *   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and credited photos of landmarks they pass from Wikimedia Commons.
 *   **Named Routes:** A hiker can name a recorded or uploaded hike that is on no known trail. It becomes a trail once an admin approves it.
 *   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home. While recording it draws the walk on a map, and a hike started from a trail's page also shows the trail, how far is left and a warning when you stray.
+*   **Reviewing without a signal:** Write it right after a hike. The phone sends it later, never over a newer review without asking, and then you rank it.
 *   **Photos:** Up to 10 on each review, and a profile picture. They are stored without location or camera data. The phone keeps the small copies it has shown, so lists have them without a signal.
 *   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
 

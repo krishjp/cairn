@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { CairnLogo } from '../../components/CairnLogo';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { ApiError } from '../../lib/api';
+import { type HikeNow, isNoAnswer, type Version, versionOf } from '../../lib/pendingReviews';
+import { addRecordingToHikes } from '../../lib/reviewRecording';
+import { addReview, removeReview, useReviews } from '../../lib/reviewQueue';
 import { notify } from '../../lib/dialogs';
 import { formatMiles } from '../../lib/format';
 import { goBack } from '../../lib/navigation';
@@ -21,7 +24,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
 
-type Step = 'loading' | 'bucket' | 'compare' | 'complete' | 'error';
+type Step = 'loading' | 'bucket' | 'compare' | 'complete' | 'error' | 'kept';
+
+// The browser doesn't send later, so it only says that saving failed
+const CAN_KEEP = Platform.OS !== 'web';
 
 const BUCKETS = [
   { value: 3, title: 'peak', sub: '"I loved it" • 7.0 - 10.0', icon: 'triangle' },
@@ -47,6 +53,16 @@ interface Summary {
   next: any;
 }
 
+/** What was typed and not saved. Older versions kept the words alone. */
+function readDraft(stored: string | null): { text: string; base?: Version } | null {
+  if (stored === null) return null;
+  try {
+    const draft = JSON.parse(stored);
+    if (typeof draft?.text === 'string') return draft;
+  } catch {}
+  return { text: stored };
+}
+
 export default function Ranking() {
   const { api, user } = useAuth();
   usePageTitle('Compare');
@@ -54,7 +70,13 @@ export default function Ranking() {
   const bottomPadding = { paddingBottom: insets.bottom + 40 };
   // `logged` is set when arriving from logging a hike, `again` to change a rating
   // `activity_id` is the hike being reviewed; without it, the one last reviewed
-  const { fixed_id, activity_id, logged, again } = useLocalSearchParams<{ fixed_id?: string; activity_id?: string; logged?: string; again?: string }>();
+  // `recording` is one not sent yet, and `compare` asks only the questions, about a review already sent
+  const { fixed_id, activity_id, logged, again, recording, name, compare } = useLocalSearchParams<{ fixed_id?: string; activity_id?: string; logged?: string; again?: string; recording?: string; name?: string; compare?: string }>();
+  /** The review being written over, to tell later whether it changed meanwhile. */
+  const base = useRef<Version | undefined>(undefined);
+  // Typed before the review changed somewhere else, so not put over the newer words
+  const [olderDraft, setOlderDraft] = useState<string | null>(null);
+  const reviews = useReviews();
   // Another hike on a ranked trail gets a review of its own, so nothing is "kept"
   const [isNewReview, setIsNewReview] = useState(false);
   // The trail was ranked before: ask again, keeping what was said last time
@@ -83,16 +105,16 @@ export default function Ranking() {
   // Not on `logged`, which is cleared once read
   useEffect(() => {
     start();
-  }, [fixed_id, activity_id]);
+  }, [fixed_id, activity_id, recording]);
 
   // Nothing is typed on the error page, and starting again only reads
   useReloadWhenBack(step === 'error', () => start());
 
-  const draftKey = (routeId: number | string) => `cairn.draft.${user?.id}.${activity_id ?? routeId}`;
+  const draftKey = (routeId?: number | string) => `cairn.draft.${user?.id}.${recording ? `recording-${recording}` : activity_id ?? routeId}`;
 
   const changeComment = (text: string) => {
     setPublicComment(text);
-    const saving = text === savedComment.current ? storage.remove(draftKey(hike.id)) : storage.set(draftKey(hike.id), text);
+    const saving = text === savedComment.current ? storage.remove(draftKey(hike.id)) : storage.set(draftKey(hike.id), JSON.stringify({ text, base: base.current }));
     saving.catch((e) => console.error('Failed to keep the draft:', e));
   };
 
@@ -106,23 +128,46 @@ export default function Ranking() {
     savedComment.current = '';
     setIsPrivate(user?.isPrivate ?? false);
     setWasJustLogged(Boolean(logged));
+    setOlderDraft(null);
+    base.current = undefined;
+    const waiting = reviews.find((each) => !each.sentRouteId && (activity_id ? each.activityId === activity_id : !!recording && each.sessionId === Number(recording)));
+    const stored = fixed_id || recording ? await storage.get(draftKey(fixed_id)).catch(() => null) : null;
+    const kept = readDraft(stored);
+    let routes: any[] = [];
+    let reviewed: (HikeNow & Record<string, any>) | null = null;
+    if (recording) {
+      base.current = { text: null, at: null };
+      setPublicComment(waiting?.comment ?? kept?.text ?? '');
+      if (waiting) setIsPrivate(waiting.isPrivate);
+      setHike({ name: name || 'this hike' });
+      setStep('bucket');
+      return;
+    }
     try {
-      const { routes } = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } });
+      ({ routes } = await api('/ranking/personal-leaderboard', { query: { limit: 1000 } }));
       setHistory(Object.fromEntries(routes.map((r: any) => [r.id, r])));
-      const draft = fixed_id ? await storage.get(draftKey(fixed_id)).catch(() => null) : null;
+      if (compare) {
+        reviews.filter((each) => each.sentRouteId && each.activityId === activity_id).forEach((each) => removeReview(each.id));
+        return loadNextPair(Number(fixed_id));
+      }
       // Read once: left in the address, a reload would say the hike was added again
       if (logged) router.setParams({ logged: undefined });
 
       const before = routes.find((r: any) => String(r.id) === fixed_id && r.is_ranked);
       // What was said of this hike in particular
-      const reviewed = activity_id ? await api(`/activities/${activity_id}`) : null;
+      reviewed = activity_id ? await api(`/activities/${activity_id}`) : null;
+      if (reviewed) base.current = versionOf(reviewed);
+      // A review still waiting to be sent is newer than any draft
+      const isOlder = !!kept?.base && !!base.current && (kept.base.at !== base.current.at || kept.base.text !== base.current.text);
+      if (isOlder && !waiting) setOlderDraft(kept!.text);
+      const draft = waiting?.comment ?? (isOlder ? null : kept?.text ?? null);
       if (before && (activity_id || logged || again || draft !== null)) {
         const isNew = reviewed !== null && !reviewed.is_reviewed;
         setIsNewReview(isNew);
         setIsAgain(!isNew);
         savedComment.current = isNew ? '' : (reviewed ? reviewed.review : before.public_comment) ?? '';
         savedPrivate.current = before.is_private;
-        setIsPrivate(before.is_private);
+        setIsPrivate(waiting?.isPrivate ?? before.is_private);
         setPublicComment(draft ?? savedComment.current);
         // The level marked "now" is the trail's, which isn't this one review's
         setHike({ ...before, strava_notes: before.notes, bucket: reviewed ? undefined : before.bucket });
@@ -140,8 +185,55 @@ export default function Ranking() {
         setStep('bucket');
       }
     } catch (err) {
-      handleLoadError(err);
+      // Without a connection the review can still be written, and sent later
+      if (CAN_KEEP && activity_id && !compare && err instanceof ApiError && isNoAnswer(err.status)) {
+        const trail = routes.find((r: any) => String(r.id) === fixed_id);
+        savedComment.current = reviewed?.review ?? '';
+        setIsAgain(Boolean(reviewed?.is_reviewed));
+        setPublicComment(waiting?.comment ?? kept?.text ?? savedComment.current);
+        if (waiting) setIsPrivate(waiting.isPrivate);
+        setHike({ id: Number(fixed_id), name: trail?.name ?? reviewed?.trail?.name ?? 'this trail' });
+        setStep('bucket');
+      } else {
+        handleLoadError(err);
+      }
     }
+  };
+
+  /** Keeps the review on the phone, to send once Cairn can be reached. */
+  const keepForLater = async (bucket: number | undefined, wasTried: boolean) => {
+    addReview({
+      userId: user!.id,
+      ...(recording ? { sessionId: Number(recording) } : { activityId: activity_id }),
+      trailName: hike.name === 'this hike' || hike.name === 'this trail' ? null : hike.name,
+      bucket,
+      comment: publicComment.trim(),
+      isPrivate,
+      base: base.current,
+      wasTried,
+    });
+    if (recording) {
+      // The review needs the hike, so saving one adds the recording to the hikes
+      addRecordingToHikes(Number(recording), user!.id, api);
+    }
+    await storage.remove(draftKey(hike.id)).catch(() => {});
+    setStep('kept');
+  };
+
+  /** Sends now if it can, else keeps it on the phone. */
+  const saveOrKeep = async (bucket: number | undefined, send: () => Promise<unknown>) => {
+    if (recording) return keepForLater(bucket, false);
+    try {
+      await send();
+    } catch (err) {
+      if (!CAN_KEEP || !activity_id || !(err instanceof ApiError) || !isNoAnswer(err.status)) throw err;
+      await keepForLater(bucket, true);
+      return false;
+    }
+    // This one is newer than any still waiting
+    reviews.filter((each) => each.activityId === activity_id).forEach((each) => removeReview(each.id));
+    await storage.remove(draftKey(hike.id)).catch(() => {});
+    return true;
   };
 
   const showPair = (pair: any) => {
@@ -208,13 +300,14 @@ export default function Ranking() {
   const chooseBucket = (bucket: number) =>
     submit(async () => {
       const comment = publicComment.trim();
-      await api('/ranking/initialize-with-bucket', {
-        method: 'POST',
-        query: { route_id: hike.id, bucket, update: isAgain, ...(activity_id && { activity_id }) },
-        body: { public_comment: comment, is_private: isPrivate },
-      });
-      await storage.remove(draftKey(hike.id)).catch(() => {});
-      await loadNextPair(hike.id);
+      const isSent = await saveOrKeep(bucket, () =>
+        api('/ranking/initialize-with-bucket', {
+          method: 'POST',
+          query: { route_id: hike.id, bucket, update: isAgain, ...(activity_id && { activity_id }) },
+          body: { public_comment: comment, is_private: isPrivate },
+        })
+      );
+      if (isSent) await loadNextPair(hike.id);
     });
 
   const hasChanges = publicComment.trim() !== savedComment.current.trim() || isPrivate !== savedPrivate.current;
@@ -222,15 +315,18 @@ export default function Ranking() {
   /** Only the review or who sees it changes: the score and past comparisons stay. */
   const keepRating = () =>
     submit(async () => {
-      if (hasChanges) {
-        await api(`/ranking/comment/${hike.id}`, {
+      if (!hasChanges) {
+        await storage.remove(draftKey(hike.id)).catch(() => {});
+        return finish(hike.id);
+      }
+      const isSent = await saveOrKeep(undefined, () =>
+        api(`/ranking/comment/${hike.id}`, {
           method: 'PUT',
           query: activity_id ? { activity_id } : undefined,
           body: { public_comment: publicComment, is_private: isPrivate },
-        });
-      }
-      await storage.remove(draftKey(hike.id)).catch(() => {});
-      await finish(hike.id);
+        })
+      );
+      if (isSent) await finish(hike.id);
     });
 
   const vote = (winnerId: number, loserId: number) =>
@@ -251,6 +347,20 @@ export default function Ranking() {
         <View style={styles.centered}>
           <LoadingBar />
         </View>
+      </Screen>
+    );
+  }
+
+  if (step === 'kept') {
+    return (
+      <Screen edges={SCROLL_EDGES}>
+        <NavBar />
+        <ScrollView contentContainerStyle={[styles.emptyState, bottomPadding]}>
+          <Ionicons name="phone-portrait-outline" size={64} color={Colors.primary} />
+          <Text style={styles.emptyTitle} accessibilityRole="header">saved on this phone</Text>
+          <Text style={styles.emptySub}>Cairn sends your review once it can be reached, with the app open. You can rank it against your other hikes then.</Text>
+          <DoneButton label="Done" onPress={goBack} />
+        </ScrollView>
       </Screen>
     );
   }
@@ -405,6 +515,19 @@ export default function Ranking() {
             </Text>
           </View>
 
+          {olderDraft !== null && (
+            <TouchableOpacity
+              style={styles.quietButton}
+              onPress={() => {
+                changeComment(olderDraft);
+                setOlderDraft(null);
+              }}
+              accessibilityRole="button"
+              accessibilityHint={olderDraft}
+            >
+              <Text style={styles.quietButtonText}>This review changed since you last typed here. Use what you typed</Text>
+            </TouchableOpacity>
+          )}
           <View style={styles.bucketContainer}>
             {BUCKETS.map((bucket) => (
               <TouchableOpacity

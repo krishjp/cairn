@@ -99,6 +99,8 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | C22 | Scroll down a feed of more than 20 posts | Older ones are there before the end is reached; offline, the newest 20 show |
 | C23 | Review a second hike of a ranked trail at the same level, pick the other trail in a comparison, then delete that review | The score drops after the choice, and returns to what it was after the delete, with nothing asked |
 | C24 | Look at a trail's page and a hike's page with several reviews | One score for each hiker; none on your own hikes |
+| C25 | Offline, finish a recording and tap "Review it now", then reconnect | Saved on the phone; the hike is added, then the review; the feed offers "Rank it". A hike that matched no trail waits until one is chosen |
+| C26 | Offline, edit a review, change the same review on the website, then reconnect | Nothing is overwritten: the feed shows both and asks which to keep |
 
 ## D. Two hikers and the same trail
 

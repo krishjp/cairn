@@ -56,6 +56,7 @@ Unlike restaurants, hikes are lines, not points.
 - **Public lists**: Trails with at least **3 ratings** come before the rest, so one person's favourite can't top them.
 - **Metric:** Human-readable **0.00 - 10.00 scale**.
 - **Calibration Phase**: Users must rank **5 trails** before they see their own scores. Other people's and public averages show. The full rules are in [RANKING.md](RANKING.md).
+- **Reviewing offline** (phone): The level, words and audience are saved on the phone and sent when Cairn can be reached, after the recording they belong to. A review changed elsewhere meanwhile is never replaced without asking. Comparisons are asked after it is sent. Deleting needs a connection.
 - **Scores of reviews**: Each review has a score of its own that is never shown, and a trail's score is their average.
 - **Hidden hikes**: A rating and its review count and show only while its hiker has a hike on that trail that isn't hidden, and not if every hike they reviewed there is hidden.
 - **Public averages**: A friends-only rating counts in a trail's public average only when the trail has at least **3 ratings**. With fewer, the average would give it away, so the average and count use public ratings only, and with none there is no score. Circle scores include the ratings of followed hikers that the viewer may see.
