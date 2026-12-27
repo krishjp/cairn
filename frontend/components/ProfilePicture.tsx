@@ -1,19 +1,23 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useMyPicture } from '../hooks/useMyPicture';
+import { useOneAtATime } from '../hooks/useOneAtATime';
 import { confirm, notify } from '../lib/dialogs';
 import { pickPhotos } from '../lib/media';
 import { addUploads, removeUpload } from '../lib/photoQueue';
 import { Avatar } from './Avatar';
+import { LoadingBar } from './LoadingBar';
 
 /** The hiker's picture, to add, change or remove. */
 export function ProfilePicture() {
   const { api, user } = useAuth();
   const { picture, waiting, reload } = useMyPicture();
 
-  const change = async () => {
+  const picking = useOneAtATime();
+
+  const pick = async () => {
     try {
       const [photo] = await pickPhotos(1, true);
       if (photo && user) addUploads(user.id, [photo]);
@@ -21,6 +25,10 @@ export function ProfilePicture() {
       notify("Couldn't use that photo", 'Please try another.');
     }
   };
+
+  // The photo library with its crop step is slow to open. Not on the web, where
+  // closing the file chooser may never be heard of, which would leave this stuck
+  const change = () => (Platform.OS === 'web' ? pick() : picking.run(pick));
 
   const remove = async () => {
     if (!(await confirm('Remove your picture?', 'Your initial shows instead.', 'Remove'))) return;
@@ -37,8 +45,14 @@ export function ProfilePicture() {
     <View style={styles.box}>
       <Avatar name={user?.name ?? 'U'} picture={picture} style={styles.circle} textStyle={styles.letter} />
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.action} onPress={change} accessibilityRole="button">
-          <Text style={styles.change}>{picture ? 'Change picture' : 'Add a picture'}</Text>
+        <TouchableOpacity
+          style={styles.action}
+          onPress={change}
+          disabled={picking.isBusy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: picking.isBusy, busy: picking.isBusy }}
+        >
+          <Text style={[styles.change, picking.isBusy && styles.opening]}>{picture ? 'Change picture' : 'Add a picture'}</Text>
         </TouchableOpacity>
         {picture && (
           <TouchableOpacity style={styles.action} onPress={remove} accessibilityRole="button">
@@ -46,6 +60,7 @@ export function ProfilePicture() {
           </TouchableOpacity>
         )}
       </View>
+      {picking.isBusy && <LoadingBar />}
       {waiting && <Text style={styles.remove}>{waiting.error ?? 'Uploading...'}</Text>}
     </View>
   );
@@ -59,4 +74,5 @@ const styles = StyleSheet.create({
   action: { minHeight: 44, justifyContent: 'center' },
   change: { color: Colors.primary, fontSize: 15, fontWeight: '600' },
   remove: { color: Colors.textSecondary, fontSize: 14 },
+  opening: { opacity: 0.5 },
 });
