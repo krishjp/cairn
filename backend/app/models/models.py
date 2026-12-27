@@ -74,6 +74,27 @@ class HikeReview(SQLModel, table=True):
     )
 
 
+class TrailCover(SQLModel, table=True):
+    """
+    The photo at the top of a trail's page, kept so that the trail's photos aren't
+    ranked again each time the page loads. Goes when the photo does.
+    """
+
+    __tablename__ = "trail_covers"
+    canonical_route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    photo_id: uuid.UUID = Field(
+        sa_column=Column(
+            Uuid, ForeignKey("review_photos.id", ondelete="CASCADE"), nullable=False
+        )
+    )
+
+
 class ReviewPhoto(SQLModel, table=True):
     """
     A photo on a hike's review, as a JPEG with nothing but the picture: see
@@ -95,6 +116,8 @@ class ReviewPhoto(SQLModel, table=True):
         default_factory=datetime.utcnow,
         sa_column=Column(DateTime, default=datetime.utcnow, nullable=False),
     )
+    # From 0 to 1, to choose a trail's cover: see services/photo_quality.py
+    quality: Optional[float] = None
     # Where on the trail it was taken. Never set for one taken elsewhere
     lon: Optional[float] = None
     lat: Optional[float] = None

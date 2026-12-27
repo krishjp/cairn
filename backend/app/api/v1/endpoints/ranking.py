@@ -26,7 +26,7 @@ import math
 import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
-from app.services.review_photos import public_photos
+from app.services.review_photos import offer_cover, public_photos
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -522,6 +522,8 @@ def initialize_with_bucket(
         if review and review.is_private is not None:
             rating.is_private = review.is_private
         session.commit()
+        if review and review.is_private is False:
+            offer_cover(route_id, session)
         return {"status": "already_ranked"}
 
     # Map buckets to starting scores
@@ -548,6 +550,8 @@ def initialize_with_bucket(
     write_review(activity, score, public_comment, session)
     settle(current_user.id, before, session)
     session.commit()
+    if not rating.is_private:
+        offer_cover(route_id, session)
 
     return {"status": "success"}
 
@@ -588,6 +592,8 @@ def change_comment(
     if review.is_private is not None:
         rating.is_private = review.is_private
     session.commit()
+    if review.is_private is False:
+        offer_cover(route_id, session)
     return {"status": "success"}
 
 
