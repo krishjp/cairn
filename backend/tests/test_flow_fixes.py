@@ -447,3 +447,21 @@ def test_a_trail_says_whether_it_is_bookmarked(client, session):
 
     assert client.get(page).json()["is_bookmarked"] is True
     assert [t["id"] for t in client.get(f"{API}/routes/bookmarks").json()] == [route.id]
+
+
+def test_a_bookmark_says_where_and_when(client, session):
+    as_user(person(session, "hiker"))
+    in_park, in_town = trail(session, "In a park"), trail(session, "In town")
+    in_park.area, in_park.town, in_park.region = "Zion National Park", "Hurricane", "Utah"
+    in_town.town, in_town.region = "Irvine", "California"
+    session.commit()
+
+    client.post(f"{API}/routes/bookmark/{in_park.id}")
+    client.post(f"{API}/routes/bookmark/{in_town.id}")
+
+    saved = client.get(f"{API}/routes/bookmarks").json()
+    assert [t["location"] for t in saved] == [
+        "Irvine, California",
+        "Zion National Park, Utah",
+    ]
+    assert all(t["saved_at"] for t in saved)
