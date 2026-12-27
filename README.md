@@ -66,6 +66,18 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 *   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home.
 *   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
 
+### Adding a region
+One command loads an area's trails from OpenStreetMap and everything else there is a source for: official trails, parks, descriptions, photos, towns, climbs, notices and closures. Back up first. It can be run again to finish, or to pick up map changes.
+
+```bash
+docker compose --env-file .env.production --profile tunnel exec backend \
+  python -m app.load_region --park zion --dry-run
+```
+
+Drop `--dry-run` to load it. Use `--bbox` for an area that isn't named in `app/core/constants.py`, and `--map north-america/us/utah` to read a downloaded map file.
+
+Outside the US there are no climbs (USGS), official trails (The National Map) or closures (National Park Service). Towns come from the public Nominatim server, which is for small jobs: don't load whole states with it.
+
 ### 2. Ranking Engine
 Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 comparisons with high efficiency. The system tracks both **Quality ($\mu$)** and **Uncertainty ($\sigma$)**.
 

@@ -49,8 +49,12 @@ def find_summary(name: str, trail: TrailLine) -> Optional[tuple[str, str]]:
     return None
 
 
-def enrich():
-    """Each trail is saved when it's done, so this can be stopped and run again."""
+def enrich(only_new: bool = False):
+    """
+    Each trail is saved when it's done, so this can be stopped and run again. With
+    `only_new`, trails that were looked at before are left alone, even if nothing was
+    found for them.
+    """
     with Session(engine) as session:
         # Sections have made-up names, so searching for them finds nothing useful
         ids = session.exec(
@@ -60,6 +64,9 @@ def enrich():
         for id in ids:
             route = session.get(CanonicalRoute, id)
             if not route:  # Removed meanwhile
+                continue
+            if only_new and route.images is not None:
+                session.commit()
                 continue
             name, trail = without_via(route.name), TrailLine.of(route.geometry)
             description = route.description
