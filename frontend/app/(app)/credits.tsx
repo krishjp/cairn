@@ -51,6 +51,11 @@ const SOURCES: { name: string; text: string; links: [string, string][] }[] = [
   },
 ];
 
+/** The article's title, from the end of its address. */
+function titleOf(url: string): string {
+  return decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/_/g, ' ');
+}
+
 function Link({ label, url }: { label: string; url: string }) {
   return (
     <TouchableOpacity style={styles.linkTouch} onPress={() => Linking.openURL(url)} accessibilityRole="link">
@@ -66,6 +71,7 @@ export default function CreditsScreen() {
   usePageTitle('Credits');
   const [articles, setArticles] = useState<Article[] | null>(null);
   const [hasError, setHasError] = useState(false);
+  const [isListOpen, setIsListOpen] = useState(false);
 
   const load = useCallback(
     () =>
@@ -106,10 +112,16 @@ export default function CreditsScreen() {
             <View style={styles.links}>
               <Link label="Licence" url="https://creativecommons.org/licenses/by-sa/4.0/" />
             </View>
-            {hasError && !articles && <LoadError message="Couldn't load the article list." onRetry={load} />}
-            {articles?.map((article) => (
-              <Link key={article.url} label={article.trails.join(', ')} url={article.url} />
-            ))}
+            <TouchableOpacity
+              style={styles.linkTouch}
+              onPress={() => setIsListOpen(!isListOpen)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isListOpen }}
+            >
+              <Text style={styles.toggle}>{isListOpen ? 'Hide articles' : 'Show articles'}</Text>
+            </TouchableOpacity>
+            {isListOpen && hasError && !articles && <LoadError message="Couldn't load the article list." onRetry={load} />}
+            {isListOpen && articles?.map((article) => <Link key={article.url} label={titleOf(article.url)} url={article.url} />)}
           </View>
         </View>
       </ScrollView>
@@ -124,5 +136,6 @@ const styles = StyleSheet.create({
   text: { fontSize: 14, lineHeight: 20, color: Colors.textSecondary },
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
   linkTouch: { minHeight: 44, justifyContent: 'center' },
+  toggle: { fontSize: 14, fontWeight: '600', color: Colors.primary },
   link: { fontSize: 14, color: Colors.primary, textDecorationLine: 'underline' },
 });
