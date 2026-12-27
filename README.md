@@ -15,7 +15,8 @@ Cairn is a social platform for hikers to log hikes (by hand, with the phone reco
 *   **Backend:** FastAPI (Python 3.11)
 *   **Database:** PostgreSQL 18 + PostGIS 3.6 (Geospatial indexing)
 *   **ORM:** SQLModel (SQLAlchemy-based) + GeoAlchemy2
-*   **Tunnels:** Dockerized ngrok for local webhook/OAuth testing
+*   **Tunnels:** [Cloudflare Tunnel](DEVELOPMENT.md#production) (`cloudflared`) in production, and Dockerized ngrok for local webhook/OAuth testing
+*   **Web Hosting:** Cloudflare Workers, or the production stack's own web container
 *   **Integration (optional):** Strava API (OAuth2 + Webhooks)
 *   **Map Data:** OpenStreetMap (OSM), from the Overpass API or a downloaded file, checked against USGS trail data
 *   **Map Display:** MapLibre with OpenFreeMap tiles
