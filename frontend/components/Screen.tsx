@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { createContext } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Edge, SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
@@ -8,6 +8,9 @@ export const MAX_CONTENT_WIDTH = 760;
 
 /** Widest it gets for pages made to be looked through: the feed, trails, hikes and profiles. */
 export const WIDE_CONTENT_WIDTH = 1200;
+
+/** How wide this page's column may get, for the scroll that reaches past it: see PageScroll. */
+export const ColumnWidth = createContext(MAX_CONTENT_WIDTH);
 
 /**
  * For screens that scroll: the content runs under the home indicator instead of being cut off above it,
@@ -20,7 +23,9 @@ export function Screen({ children, edges, wide }: { children: React.ReactNode; e
   return (
     <View style={styles.page}>
       <SafeAreaView style={styles.safeArea} edges={edges}>
-        <View style={[styles.column, wide && { maxWidth: WIDE_CONTENT_WIDTH }]}>{children}</View>
+        <ColumnWidth.Provider value={wide ? WIDE_CONTENT_WIDTH : MAX_CONTENT_WIDTH}>
+          <View style={[styles.column, wide && { maxWidth: WIDE_CONTENT_WIDTH }]}>{children}</View>
+        </ColumnWidth.Provider>
       </SafeAreaView>
     </View>
   );

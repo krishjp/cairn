@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Animated, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform, useWindowDimensions } from 'react-native';
+import { Animated, Pressable, View, Text, StyleSheet, TouchableOpacity, Platform, useWindowDimensions } from 'react-native';
+import { PageScroll } from '../../../components/PageScroll';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -171,7 +172,7 @@ function RouteDetailScreen() {
 
   return (
     <Screen wide edges={['left', 'right']}>
-      <ScrollView
+      <PageScroll
         scrollEnabled={!isOnChart}
         showsVerticalScrollIndicator={false}
         onScroll={(event) => setIsPastPhoto(event.nativeEvent.contentOffset.y > headerHeight - 64 - insets.top)}
@@ -442,7 +443,7 @@ function RouteDetailScreen() {
             </TouchableOpacity>
           )}
         </View>
-      </ScrollView>
+      </PageScroll>
       <TrailActions>
         <SaveOffline key={route.id} trail={route} />
         <MoreMenu

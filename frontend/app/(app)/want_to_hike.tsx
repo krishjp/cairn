@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { router, useFocusEffect } from 'expo-router';
 import { PeopleHeader, peopleStyles } from '../../components/People';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
@@ -36,7 +37,7 @@ export default function WantToHikeScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="want to hike" definition="trails on your list" />
-      <ScrollView contentContainerStyle={peopleStyles.scrollContent}>
+      <PageScroll contentContainerStyle={peopleStyles.scrollContent}>
         {trails?.map((trail) => (
           <TouchableOpacity key={trail.id} style={styles.row} onPress={() => router.push(`/route/${trail.id}`)} accessibilityRole="link">
             <View style={styles.about}>
@@ -51,7 +52,7 @@ export default function WantToHikeScreen() {
         ))}
         {hasFailed && !trails && <Text style={peopleStyles.emptyText}>Couldn't load your list. Please try again.</Text>}
         {trails?.length === 0 && <Text style={peopleStyles.emptyText}>Tap the bookmark on a trail to keep it here.</Text>}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

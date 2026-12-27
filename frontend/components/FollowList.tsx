@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { PageScroll } from './PageScroll';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/Colors';
@@ -62,7 +63,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word={kind} definition={copy.definition} />
       <SearchField placeholder={`search ${kind}...`} value={searchQuery} onChangeText={setSearchQuery} />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
       >
@@ -81,7 +82,7 @@ export function FollowList({ kind }: { kind: 'followers' | 'following' }) {
             ))}
           </View>
         )}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ClosureReview } from '../../components/ClosureReview';
@@ -74,7 +75,7 @@ export default function TrailNoticesScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="trail notices" definition="closures, cautions and permits" />
-      <ScrollView
+      <PageScroll
         ref={scroller}
         contentContainerStyle={[peopleStyles.scrollContent, { paddingBottom: insets.bottom + Spacing.section }]}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={DISMISS_KEYBOARD} automaticallyAdjustKeyboardInsets
@@ -106,7 +107,7 @@ export default function TrailNoticesScreen() {
             ))}
           </>
         )}
-      </ScrollView>
+      </PageScroll>
       {isAdding && <AddNotice onClose={() => setIsAdding(false)} onDone={closeAndLoad} />}
       {editing && <EditNotice notice={editing} onClose={() => setEditing(null)} onDone={closeAndLoad} />}
     </Screen>

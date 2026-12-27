@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoadError } from '../../components/LoadError';
 import { PeopleHeader } from '../../components/People';
@@ -99,7 +100,7 @@ export default function CreditsScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+      <PageScroll contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         <PeopleHeader word="credits" definition="Where it all comes from." />
         <View style={styles.body}>
           {SOURCES.map((source) => (
@@ -133,7 +134,7 @@ export default function CreditsScreen() {
             {isListOpen && articles?.map((article) => <Link key={article.url} label={titleOf(article.url)} url={article.url} />)}
           </View>
         </View>
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }

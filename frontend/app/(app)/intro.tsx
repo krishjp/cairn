@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -76,7 +77,7 @@ export default function IntroScreen() {
         </TouchableOpacity>
       </View>
       {/* Keyed, so each page starts at its top */}
-      <ScrollView key={index} contentContainerStyle={styles.content}>
+      <PageScroll key={index} contentContainerStyle={styles.content}>
         <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{page.word}</Text>
         <Text style={styles.part}>{page.part}</Text>
         <Text style={styles.definition}>{page.definition}</Text>
@@ -86,7 +87,7 @@ export default function IntroScreen() {
             <Text style={styles.pointText}>{text}</Text>
           </View>
         ))}
-      </ScrollView>
+      </PageScroll>
       <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.dots} accessibilityLabel={`Page ${index + 1} of ${PAGES.length}`} accessible>
           {PAGES.map((each, at) => (

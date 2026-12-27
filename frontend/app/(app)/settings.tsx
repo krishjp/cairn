@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, ActivityIndicator, Switch } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, Switch } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { useAuth } from '../../context/AuthContext';
 import { useDataExport } from '../../hooks/useDataExport';
 import { Colors } from '../../constants/Colors';
@@ -158,7 +159,7 @@ export default function Settings() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+      <PageScroll contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
         <PeopleHeader word="settings" definition="your account" />
         <View style={styles.content}>
         <View style={styles.section}>
@@ -297,7 +298,7 @@ export default function Settings() {
         <MapCredit />
         {user?.stravaLinked && <PoweredByStrava />}
         </View>
-      </ScrollView>
+      </PageScroll>
       {isDeleting && <DeleteAccountSheet onClose={() => setIsDeleting(false)} onDelete={deleteAccount} />}
     </Screen>
   );

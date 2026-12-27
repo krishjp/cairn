@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { PageScroll } from '../../components/PageScroll';
 import { router, useFocusEffect } from 'expo-router';
 import { ImportRoute } from '../../components/ImportRoute';
 import { PeopleHeader, peopleStyles } from '../../components/People';
@@ -18,7 +19,7 @@ export default function SavedTrailsScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <PeopleHeader word="saved trails" definition="kept on this phone" />
-      <ScrollView contentContainerStyle={peopleStyles.scrollContent}>
+      <PageScroll contentContainerStyle={peopleStyles.scrollContent}>
         <ImportRoute />
         {trails.map((saved) => (
           <TouchableOpacity key={saved.id} style={styles.row} onPress={() => router.push(`/route/${saved.id}`)} accessibilityRole="link">
@@ -27,7 +28,7 @@ export default function SavedTrailsScreen() {
           </TouchableOpacity>
         ))}
         {trails.length === 0 && <Text style={peopleStyles.emptyText}>Open a trail and choose "Save for offline", or import a route.</Text>}
-      </ScrollView>
+      </PageScroll>
     </Screen>
   );
 }
