@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { Animated, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,7 +14,7 @@ import { MapCredit } from '../../../components/MapCredit';
 import { Screen } from '../../../components/Screen';
 import { TrailNotices } from '../../../components/TrailNotices';
 import { ApiError } from '../../../lib/api';
-import { formatMile, formatMiles } from '../../../lib/format';
+import { formatDuration, formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import { hiddenScoresText } from '../../../lib/scores';
 import { byRating, pageFacts, Section, toMileText, TrailSections, TrailSummary } from '../../../lib/sections';
@@ -31,12 +31,15 @@ import { PostPhotos } from '../../../components/PostPhotos';
 import type { Photo } from '../../../components/PhotoViewer';
 import { PhotoGallery } from '../../../components/PhotoGallery';
 import { mediaUrl } from '../../../lib/media';
+import { SegmentedControl } from '../../../components/SegmentedControl';
+import { useFadeIn } from '../../../hooks/useSoftSwitch';
 import { StartHike } from '../../../components/StartHike';
 import { ShareTrail } from '../../../components/ShareTrail';
 import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../../components/TrailActions';
 import { readSaved } from '../../../lib/offline/saved';
 
 /** Free photos may only be shown with their credit. */
+const SOURCE_NAMES: Record<string, string> = { gpx: 'GPX file', manual: 'Logged by hand', strava: 'Strava' };
 const formatRating = (rating?: number | null) => (typeof rating === 'number' ? rating.toFixed(2) : '--');
 
 export default function RouteScreen() {
@@ -56,6 +59,7 @@ function RouteDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [route, setRoute] = useState<any>(null);
   const [viewMode, setViewMode] = useState<'friends' | 'global'>('friends');
+  const fade = useFadeIn(viewMode);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   // Null when the trail has none; 'error' when they couldn't be loaded
   const [sections, setSections] = useState<Section[] | 'error' | null>(null);
@@ -231,44 +235,60 @@ function RouteDetailScreen() {
             <Text style={styles.hiddenScores}>{hiddenScoresText(route.hikes_until_scores)}</Text>
           )}
 
-          {route.is_ranked && (
+          {/* Not in a copy saved by an older version */}
+          {route.my_hikes?.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle} accessibilityRole="header">Your reviews</Text>
-              {/* Not in a copy saved by an older version */}
-              {(route.my_reviews ?? []).map((review: any) => (
-                <View key={review.activity_id} style={styles.reviewCard}>
-                  <View style={styles.reviewUserRow}>
-                    <TouchableOpacity onPress={() => router.push(`/hike/${review.activity_id}`)} accessibilityRole="link">
-                      <Text style={styles.reviewUser}>
-                        {new Date(review.hiked_on ?? review.reviewed_at).toLocaleDateString()}
-                      </Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Your hikes</Text>
+              {route.my_hikes.map((hike: any) => {
+                const { review } = hike;
+                const date = hike.hiked_on ?? review?.reviewed_at;
+                const day = date ? new Date(date).toLocaleDateString() : 'No date';
+                // Tells two hikes of one day apart
+                const facts = [
+                  hike.distance_meters ? formatMiles(hike.distance_meters) : null,
+                  hike.moving_time ? formatDuration(hike.moving_time) : null,
+                  SOURCE_NAMES[hike.source],
+                ].filter(Boolean).join(' • ');
+                return (
+                  <View key={hike.activity_id} style={styles.reviewCard}>
+                    <TouchableOpacity
+                      style={styles.hikeLink}
+                      onPress={() => router.push(`/hike/${hike.activity_id}`)}
+                      accessibilityRole="link"
+                      accessibilityLabel={[`Your hike of ${day}`, facts].filter(Boolean).join(', ')}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.reviewUser}>{day}</Text>
+                        {facts ? <Text style={styles.reviewDate}>{facts}</Text> : null}
+                      </View>
+                      {typeof review?.rating === 'number' && (
+                        <View style={styles.reviewRatingBadge}>
+                          <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
+                        </View>
+                      )}
+                      <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
                     </TouchableOpacity>
-                    {typeof review.rating === 'number' && (
-                      <View style={styles.reviewRatingBadge}>
-                        <Text style={styles.reviewRatingText}>{formatRating(review.rating)}</Text>
+                    {review?.text ? <Text style={styles.reviewText}>"{review.text}"</Text> : null}
+                    {hike.photos.length > 0 && (
+                      <View style={styles.reviewPhotos}>
+                        <PostPhotos photos={hike.photos} name={route.name} height={180} />
                       </View>
                     )}
-                  </View>
-                  {review.text ? <Text style={styles.reviewText}>"{review.text}"</Text> : null}
-                  {review.photos?.length > 0 && (
-                    <View style={styles.reviewPhotos}>
-                      <PostPhotos photos={review.photos} name={route.name} height={180} />
+                    <View style={styles.myRanking}>
+                      <TouchableOpacity
+                        style={styles.changeRating}
+                        onPress={() => router.push(`/ranking?fixed_id=${route.id}&activity_id=${hike.activity_id}${review ? '&again=1' : ''}`)}
+                        accessibilityRole="button"
+                        accessibilityLabel={review ? 'Rerank or edit this review' : 'Review this hike'}
+                      >
+                        <Text style={styles.changeRatingText}>{review ? 'Rerank or edit' : 'Review this hike'}</Text>
+                      </TouchableOpacity>
+                      {review && <DeleteRankingButton trail={route} hikeId={hike.activity_id} label="Delete review" onDeleted={() => setAttempt((n) => n + 1)} />}
                     </View>
-                  )}
-                  <View style={styles.myRanking}>
-                    <TouchableOpacity
-                      style={styles.changeRating}
-                      onPress={() => router.push(`/ranking?fixed_id=${route.id}&activity_id=${review.activity_id}&again=1`)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Rerank or edit this review"
-                    >
-                      <Text style={styles.changeRatingText}>Rerank or edit</Text>
-                    </TouchableOpacity>
-                    <DeleteRankingButton trail={route} hikeId={review.activity_id} label="Delete" onDeleted={() => setAttempt((n) => n + 1)} />
                   </View>
-                </View>
-              ))}
-              <DeleteRankingButton trail={route} label="Delete whole ranking" onDeleted={() => setAttempt((n) => n + 1)} />
+                );
+              })}
+              {route.is_ranked && <DeleteRankingButton trail={route} label="Delete whole ranking" onDeleted={() => setAttempt((n) => n + 1)} />}
             </View>
           )}
 
@@ -338,23 +358,18 @@ function RouteDetailScreen() {
           <View style={styles.section}>
             <View style={styles.reviewHeader}>
               <Text style={[styles.sectionTitle, { marginBottom: 0 }]} accessibilityRole="header">Reviews</Text>
-              <View style={styles.toggleContainer} accessibilityRole="tablist">
-                {(['friends', 'global'] as const).map((mode) => (
-                  <TouchableOpacity
-                    key={mode}
-                    onPress={() => setViewMode(mode)}
-                    style={[styles.toggleBtn, viewMode === mode && styles.toggleBtnActive]}
-                    accessibilityRole="tab"
-                    aria-selected={viewMode === mode}
-                  >
-                    <Text style={[styles.toggleText, viewMode === mode && styles.toggleTextActive]}>
-                      {mode === 'friends' ? 'Circle' : 'Global'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <SegmentedControl
+                style={styles.reviewToggle}
+                options={[
+                  { value: 'friends', label: 'Circle' },
+                  { value: 'global', label: 'Global' },
+                ]}
+                value={viewMode}
+                onChange={setViewMode}
+              />
             </View>
 
+            <Animated.View style={{ opacity: fade }}>
             {reviews.length > 0 ? (
               reviews.map((review: any, index: number) => (
                 // A tap anywhere opens the hike. The name and the text are the links, so neither is inside the other
@@ -409,6 +424,7 @@ function RouteDetailScreen() {
                 {viewMode === 'friends' ? 'No reviews from your circle yet.' : 'No reviews yet.'}
               </Text>
             )}
+            </Animated.View>
           </View>
           <MapCredit />
           {image && (
@@ -426,7 +442,7 @@ function RouteDetailScreen() {
           <TrailAction icon="add" label="Log hike" isMain onPress={() => setLogging(route)} />
         ) : (
           <>
-            <TrailAction icon="add" label="Log hike" onPress={() => setLogging(route)} />
+            <TrailAction icon="add" label="Log hike" caption="Log" onPress={() => setLogging(route)} />
             <StartHike key={`start-${route.id}`} trail={route} drawn={drawn?.id === id ? drawn : null} />
           </>
         )}
@@ -546,12 +562,8 @@ const styles = StyleSheet.create({
     marginTop: -16,
     marginBottom: Spacing.section,
   },
-  toggleBtn: {
-    minHeight: 44,
-    borderRadius: Radius.control,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
+  hikeLink: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  reviewToggle: { width: 180, marginBottom: 0 },
   errorText: {
     color: Colors.text,
     fontSize: 16,
@@ -633,21 +645,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 20,
-  },
-  toggleContainer: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.card,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  toggleBtnActive: {
-    backgroundColor: Colors.border,
-  },
-  toggleText: { ...BUTTON_TEXT, color: Colors.textSecondary },
-  toggleTextActive: {
-    color: Colors.text,
   },
   reviewCard: {
     padding: Spacing.card,

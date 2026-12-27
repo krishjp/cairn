@@ -63,6 +63,7 @@ export function SaveOffline({ trail, onRemoved }: { trail: any; onRemoved?: () =
         icon={isComplete ? 'arrow-down-circle' : 'arrow-down-circle-outline'}
         isOn={isComplete}
         label={label}
+        caption={isComplete ? 'Saved' : 'Offline'}
         // Once there is something on the phone, its details come first
         onPress={() => (isComplete || isSaving ? setIsOpen(true) : save())}
       >

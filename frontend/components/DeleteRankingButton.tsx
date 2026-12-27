@@ -60,7 +60,7 @@ export function DeleteRankingButton({ trail, onDeleted, label, hikeId }: Props) 
       onPress={remove}
       disabled={isDeleting}
       accessibilityRole="button"
-      accessibilityLabel={fullLabel}
+      accessibilityLabel={label ?? fullLabel}
     >
       <Text style={styles.text}>{label ?? fullLabel}</Text>
     </TouchableOpacity>

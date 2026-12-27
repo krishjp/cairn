@@ -16,6 +16,7 @@ from typing import Optional
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, select
 
@@ -173,6 +174,33 @@ def photos_by_hike(
             {**shown, "credit": hikers[hike], "hike": str(hike)}
         )
     return result
+
+
+def photos_by_trail(
+    hikers: dict[tuple[uuid.UUID, int], str], session: Session
+) -> dict[tuple[uuid.UUID, int], list[dict]]:
+    """
+    The photos from all of each hiker's hikes of a trail, the latest hike's first, for a
+    list with one entry for the trail. Given (hiker, trail) pairs with the hikers' names.
+    Only give it trails whose reviews the person may see.
+    """
+    if not hikers:
+        return {}
+    hikes = session.exec(
+        select(Activity.id, Activity.user_id, Activity.canonical_route_id)
+        .where(
+            tuple_(Activity.user_id, Activity.canonical_route_id).in_(list(hikers)),
+            Activity.is_ignored.is_(False),
+        )
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
+    ).all()
+    photos = photos_by_hike(
+        {hike: hikers[(hiker, route)] for hike, hiker, route in hikes}, session
+    )
+    result: dict[tuple[uuid.UUID, int], list[dict]] = {}
+    for hike, hiker, route in hikes:
+        result.setdefault((hiker, route), []).extend(photos.get(hike, []))
+    return {trail: shown[:MAX_PER_REVIEW] for trail, shown in result.items()}
 
 
 def _public(route_id: int):

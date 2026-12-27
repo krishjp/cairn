@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
+import { Keyboard, StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,7 +13,7 @@ import { goBack } from '../../lib/navigation';
 import { hiddenScoresText } from '../../lib/scores';
 import { trailDistance } from '../../lib/sections';
 import { storage } from '../../lib/storage';
-import { BUTTON_TEXT, Radius, Spacing } from '../../constants/Layout';
+import { DISMISS_KEYBOARD, BUTTON_TEXT, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
@@ -64,6 +64,7 @@ export default function Ranking() {
   // The comment as last saved, so only unsaved typing is kept as a draft
   const savedComment = useRef('');
   const commentFocus = useFocusBorder();
+  const [isTyping, setIsTyping] = useState(false);
   const [step, setStep] = useState<Step>('loading');
   const [hike, setHike] = useState<any>(null);
   const [opponent, setOpponent] = useState<any>(null);
@@ -312,6 +313,7 @@ export default function Ranking() {
         <ScrollView
           contentContainerStyle={[styles.scrollContent, bottomPadding]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={DISMISS_KEYBOARD}
           automaticallyAdjustKeyboardInsets
         >
           <View style={styles.header}>
@@ -333,6 +335,12 @@ export default function Ranking() {
           <View style={styles.commentContainer}>
             <View style={styles.commentHeaderRow}>
               <Text style={styles.commentLabel}>Review</Text>
+              {/* The keyboard of a many-lined field has no Done key of its own */}
+              {isTyping && (
+                <TouchableOpacity style={styles.doneTyping} onPress={Keyboard.dismiss} accessibilityRole="button" accessibilityLabel="Close keyboard">
+                  <Text style={styles.copyButtonText}>Done</Text>
+                </TouchableOpacity>
+              )}
               {hike.strava_notes ? (
                 <TouchableOpacity
                   style={styles.copyButton}
@@ -346,7 +354,14 @@ export default function Ranking() {
             </View>
             <TextInput
               style={[styles.commentInput, { outlineStyle: 'none' } as any, commentFocus.focusStyle]}
-              {...commentFocus.focusProps}
+              onFocus={() => {
+                commentFocus.focusProps.onFocus();
+                setIsTyping(true);
+              }}
+              onBlur={() => {
+                commentFocus.focusProps.onBlur();
+                setIsTyping(false);
+              }}
               maxLength={COMMENT_LIMIT}
               placeholder="Share your thoughts on this trail..."
               placeholderTextColor={Colors.textSecondary}
@@ -582,6 +597,7 @@ const styles = StyleSheet.create({
   bucketSub: { fontSize: 13, color: Colors.textSecondary, marginTop: 4, fontWeight: '300' },
   commentContainer: { paddingHorizontal: Spacing.screen, marginBottom: 24 },
   commentHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  doneTyping: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center', marginVertical: -12 },
   commentLabel: { fontSize: 12, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5 },
   commentInput: {
     backgroundColor: Colors.surface,

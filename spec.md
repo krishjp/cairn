@@ -67,16 +67,18 @@ Unlike restaurants, hikes are lines, not points.
 
 ### D. The Hike Recorder
 - **On the phone**: Records in the background and offline, and needs no account. The web app has no recorder.
+- **While hiking**: A full-screen map shows where you are and the way walked, with the time, miles and pace. Started from a trail's page, it also draws the trail, gives the miles to go and the elevation chart, and warns after 45 seconds more than 50 m off it. Starting a trail that isn't saved for offline offers to save it first.
 - **Hard to lose**: Points are saved as they arrive. An unfinished recording carries on when the app is opened again, and says where nothing was saved.
 - **Pause**: Location is off while paused, and the time doesn't count as moving.
 - **Trim**: A finished recording can be shortened at both ends. A drive at the start or end is noticed and offered as a trim. The full track stays on the phone.
 - **Sent again**: Each recording has a random id, sent with it. If the answer to an upload gets lost and the hiker trims the recording before trying again, the hike they already have gets the new track, distance and time, and its trail is matched again. It stays on its trail, whatever the new track covers, if the hiker picked that trail or those trails, or if their rating of it would stop showing without this hike. If the new track doesn't cover all of a trail they ranked any more, the recorder and the hike's page say so and ask: keep it there, pick another trail, or delete the ranking and let the trail be looked for again (`is_off_trail`). A hike whose route they named is only offered a trail, and a name that is still waiting is sent back with a note if the track can't be a route any more. An id only counts for the hiker who sent it. Files without one are recognised by their start time and place, or by their exact line.
 - **Deleting**: A deleted or discarded recording can be brought back for 30 days, unless the hiker deletes it for good. No copies of a track are kept outside the recorder.
-- **Battery**: Three presets trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
+- **Battery**: Three presets, a point every 1, 3 or 5 m, trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
 
 ### E. Immersive Trail Discovery
-- **Route Detail Page**: Rich dictionary-inspired view for every trail.
-- **Trail Photos**: The trail page's header shows free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without one has no photo space.
+- **Route Detail Page**: Rich dictionary-inspired view for every trail. "Your hikes" lists each of the hiker's own, reviewed or not.
+- **Hikers' Photos**: Up to 10 on a review (15 MB each as uploaded, 500 per hiker), made anew from their pixels at 1600 px at most, so nothing a camera writes into a file is kept. Lists show a smaller copy first. Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
+- **Trail Photos**: The trail page's header shows a cover chosen from publicly shared hikers' photos, then free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without either has no photo space.
 - **Consensus Rankings**: Displays Personal, Mountain Circle Average, and Global Consensus scores.
 - **Social Proof**: Toggleable reviews between friends and the global community.
 - **Automated Content**: Automatic Wikipedia summary fetching and Wikimedia Commons photo population during seeding.
@@ -109,6 +111,10 @@ Unlike restaurants, hikes are lines, not points.
 | `closure_suggestions` | What a park's data says is closed on a trail, one per trail and source: `pending` for an admin, `published` as `notice_id`, or `dismissed`. `is_gone` once the park no longer has it. `parts` holds the closed parts in metres, to tell when it changes, and `version` goes up when it does |
 | `trail_elevations` | Metres up and down along a trail's line, its lowest and highest point, and smoothed heights every 30 m. `line_key` tells whether they are for the line as it is now. Sections have none of their own |
 | `route_proposals` | Names hikers gave their routes: `pending`, `approved` or `declined` |
+| `hike_reviews` | What a hiker thought of one hike. A trail's score starts as the average of these |
+| `review_photos`, `user_avatars` | Photos on reviews and profile pictures, as cleaned JPEGs in the database, so they are backed up and deleted with the rest |
+| `trail_covers` | The hiker's photo at the top of a trail's page |
+| `data_exports` | A hiker's requests for a copy of their data |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |
 | `bookmarks` | Saved trails |

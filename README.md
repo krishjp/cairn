@@ -63,7 +63,8 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 *   **Matching Logic:** Implemented using `Shapely`. A hike matches a trail when at least 80% of it is within 20 meters of the trail and it covers the trail from end to end. A hike on part of a longer trail gets a suggested section, which can be ranked like a trail. One that went along several trails can be ranked on each.
 *   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and credited photos of landmarks they pass from Wikimedia Commons.
 *   **Named Routes:** A hiker can name a recorded or uploaded hike that is on no known trail. It becomes a trail once an admin approves it.
-*   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home.
+*   **Hike Recorder:** The phone app records in the background, without an account or a signal. It can be paused, carries on after the app is closed, and suggests trimming off a drive home. While recording it draws the walk on a map, and a hike started from a trail's page also shows the trail, how far is left and a warning when you stray.
+*   **Photos:** Up to 10 on each review, and a profile picture. They are stored without location or camera data.
 *   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
 
 ### Adding a region
@@ -88,7 +89,7 @@ Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 c
 ### 3. Social Feed & Engagement
 The **Mountain Circle** feed aggregates hiking activities from the user and their followed friends, ordered by **recency of ranking/calibration**.
 
-*   **Hike Detail Page**: A minimalist, dictionary-style overview for every trail.
+*   **Hike Detail Page**: A minimalist, dictionary-style overview for every trail, listing each of your own hikes of it.
 *   **Privacy Isolation**: Strava notes and unranked activities are private by default; each ranking and review is shared with everyone or with friends only.
 
 ## UI & Design Philosophy

@@ -17,7 +17,7 @@ export default function SavedTrailsScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="saved trails" compact />
+      <PeopleHeader word="saved trails" definition="kept on this phone" />
       <ScrollView contentContainerStyle={peopleStyles.scrollContent}>
         <ImportRoute />
         {trails.map((saved) => (

@@ -90,6 +90,9 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | C13 | Rank a hike | Asks who can see it. Starts on Everyone, or Friends only for a private account |
 | C14 | Rerank it, or keep the rating and change who can see it | Starts on the last choice; the score stays when kept |
 | C15 | Delete a ranking from the hike's page or the trail page | Asks first. Score and review go, the hike stays and needs ranking; other scores don't change |
+| C16 | Hike a trail twice, then open its page | "Your hikes" lists both, each opening its own page, with its review or "Review this hike" |
+| C17 | Add photos to a review, then log the trail again without any | The feed post and My Rankings keep showing the photos |
+| C18 | Change the date of a hike that has photos | They stay on the trail page and on the feed post |
 
 ## D. Two hikers and the same trail
 
@@ -145,6 +148,10 @@ The global average also drives the leaderboard, the trending list on the welcome
 | F9 | Add a hike, lose the connection before the answer, trim it, then add it again | One hike, with the trimmed track, distance and time |
 | F10 | Like F9, but rank the hike on the web before trimming off part of its trail and adding it again | Says that the track doesn't cover the whole trail any more, on the recorder and on the hike's page, until answered |
 | F11 | Answer it: keep it, pick another trail, or delete the ranking | Kept as it was; moved, and the old ranking is hidden; or the ranking is gone, and the hike is on the trail it follows or waits in My Rankings |
+| F12 | Tap "Start" on a trail that isn't saved | Offers to download it first, or to start without |
+| F13 | Start from a trail and walk it | The trail, your position and the way walked on one map; miles to go counts down |
+| F14 | Walk well off the trail for a minute, then back | A warning with how far off, which goes once back |
+| F15 | Start "Record" without a trail | The same map and time, with miles and pace |
 
 ## Saved trails (phone)
 

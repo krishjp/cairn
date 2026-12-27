@@ -1,4 +1,3 @@
-from collections import defaultdict
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import case
@@ -27,7 +26,12 @@ import math
 import uuid
 from datetime import datetime
 from app.api.deps import get_current_user
-from app.services.review_photos import MAX_PER_REVIEW, offer_cover, photos_by_hike, public_photos
+from app.services.review_photos import (
+    offer_cover,
+    photos_by_hike,
+    photos_by_trail,
+    public_photos,
+)
 from app.services.elevation import elevation_of, elevation_profile
 from app.services.hike_page import maps_of, reviewed_hikes
 from app.services.reviews import (
@@ -291,24 +295,16 @@ def get_personal_leaderboard(
             }
         )
 
-    # Each trail shows the photos from all their hikes of it, the latest hike's first
-    hikes = session.exec(
-        select(Activity.id, Activity.canonical_route_id)
-        .where(
-            Activity.user_id == current_user.id,
-            Activity.canonical_route_id.in_(matched_route_ids),
-            Activity.is_ignored.is_(False),
-        )
-        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
-    ).all()
-    photos = photos_by_hike(
-        {hike: current_user.display_name for hike, _ in hikes}, session
+    # Each trail shows the photos from all their hikes of it
+    photos = photos_by_trail(
+        {
+            (current_user.id, route_id): current_user.display_name
+            for route_id in matched_route_ids
+        },
+        session,
     )
-    on_trail = defaultdict(list)
-    for hike, route_id in hikes:
-        on_trail[route_id] += photos.get(hike, [])
     for processed in processed_routes:
-        processed["photos"] = on_trail[processed["id"]][:MAX_PER_REVIEW]
+        processed["photos"] = photos.get((current_user.id, processed["id"]), [])
 
     # `limit` applies to ranked hikes only; unranked hikes are always returned
     # so they can still be ranked (ranked first, then unranked).
@@ -913,13 +909,17 @@ def get_route_detail(
         session,
     )
 
-    # Only a review of a hike of its own has photos
+    # Every hike of the viewer's own, reviewed or not, so that each can be found
+    my_activities = session.exec(
+        select(Activity)
+        .where(*hiked)
+        .order_by(Activity.start_date.desc().nulls_last(), Activity.id)
+    ).all()
+
+    # Only a review of a hike of its own has photos, but a hike can have them without
     photos = photos_by_hike(
         {row[2]: row[1] for row in friend_rows + global_rows if row[2]}
-        | {
-            activity.id: current_user.display_name
-            for _, activity in written[current_user.id]
-        },
+        | {activity.id: current_user.display_name for activity in my_activities},
         session,
     )
 
@@ -960,6 +960,22 @@ def get_route_detail(
         for review, activity in (written[current_user.id] if personal else [])
     ]
 
+    reviewed = {entry["activity_id"]: entry for entry in my_reviews}
+    my_hikes = []
+    for activity in my_activities:
+        walked = hiked_on_trail(activity)
+        my_hikes.append(
+            {
+                "activity_id": activity.id,
+                "hiked_on": start_of(activity),
+                "distance_meters": walked["distance"],
+                "moving_time": walked["moving_time"],
+                "source": activity.source,
+                "photos": photos.get(activity.id, []),
+                "review": reviewed.get(activity.id),
+            }
+        )
+
     global_avg, _ = public_ratings([route_id], session).get(route_id, (None, 0))
 
     parent = session.get(CanonicalRoute, route.parent_id) if route.parent_id else None
@@ -993,6 +1009,7 @@ def get_route_detail(
         "global_rating": round(global_avg, 2) if global_avg is not None else None,
         "reviews": {"friends": friends_list, "global": global_list},
         "my_reviews": my_reviews,
+        "my_hikes": my_hikes,
         "hiker_photos": public_photos(route_id, session),
         "show_scores": show_scores,
         "hikes_until_scores": remaining,

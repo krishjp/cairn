@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl } from 'react-native';
+import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
@@ -10,6 +10,7 @@ import { LoadError } from '../../components/LoadError';
 import { LogHikeSheet } from '../../components/LogHikeSheet';
 import { MatchSheet } from '../../components/MatchSheet';
 import { RecordingBanner } from '../../components/RecordingBanner';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../../components/Screen';
 import { StravaLogo } from '../../components/StravaLogo';
 import { TrailFacts } from '../../components/TrailFacts';
@@ -17,6 +18,7 @@ import { useGpxUpload } from '../../hooks/useGpxUpload';
 import { useIsOffline } from '../../hooks/useIsOffline';
 import { useMatchActivity } from '../../hooks/useMatchActivity';
 import { useOneAtATime } from '../../hooks/useOneAtATime';
+import { useFadeIn } from '../../hooks/useSoftSwitch';
 import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useTrailSearch } from '../../hooks/useTrailSearch';
 import { notify } from '../../lib/dialogs';
@@ -47,6 +49,7 @@ export default function Dashboard() {
   const [showProfile, setShowProfile] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
+  const fade = useFadeIn(viewMode);
   usePageTitle(viewMode === 'feed' ? 'Feed' : 'My rankings');
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -273,37 +276,27 @@ export default function Dashboard() {
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
         >
           {/* Dashboard Title - Dictionary Style */}
-          <View style={styles.dictionaryHeader}>
+          <Animated.View style={[styles.dictionaryHeader, { opacity: fade }]}>
             <View style={styles.wordRow}>
               <Text style={styles.headerWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{viewMode === 'feed' ? 'feed' : 'rankings'}</Text>
             </View>
             <Text style={styles.headerPart}>noun • <Text style={styles.subheading}>{viewMode === 'feed' ? 'Trail feed' : 'My personal list'}</Text></Text>
-            {viewMode === 'feed' && (
-              <Text style={styles.headerDefinition}>
-                a real-time stream of trail activities and rankings from your mountain circle.
-              </Text>
-            )}
-          </View>
+            {/* Both views have one, so that nothing below moves when switching */}
+            <Text style={styles.headerDefinition}>
+              {viewMode === 'feed'
+                ? 'a real-time stream of trail activities and rankings from your mountain circle.'
+                : 'every trail you have hiked, in the order you liked them, the best first.'}
+            </Text>
+          </Animated.View>
 
-          {/* View Switcher */}
-          <View style={styles.viewSwitcher} accessibilityRole="tablist">
-            <TouchableOpacity
-              style={[styles.switchTab, viewMode === 'feed' && styles.switchTabActive]}
-              onPress={() => setViewMode('feed')}
-              accessibilityRole="tab"
-              aria-selected={viewMode === 'feed'}
-            >
-              <Text style={[styles.switchText, viewMode === 'feed' && styles.switchTextActive]}>Mountain Circle</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.switchTab, viewMode === 'mylist' && styles.switchTabActive]}
-              onPress={() => setViewMode('mylist')}
-              accessibilityRole="tab"
-              aria-selected={viewMode === 'mylist'}
-            >
-              <Text style={[styles.switchText, viewMode === 'mylist' && styles.switchTextActive]}>My Rankings</Text>
-            </TouchableOpacity>
-          </View>
+          <SegmentedControl
+            options={[
+              { value: 'feed', label: 'Mountain Circle' },
+              { value: 'mylist', label: 'My Rankings' },
+            ]}
+            value={viewMode}
+            onChange={setViewMode}
+          />
 
           {/* Search */}
           <View style={[styles.searchInputWrapper, searchFocus.focusStyle]}>
@@ -387,7 +380,7 @@ export default function Dashboard() {
 
           <View style={styles.divider} />
 
-          {/* Content View */}
+          <Animated.View style={{ opacity: fade }}>
           {!loadedViews[viewMode] ? (
             <LoadingBar style={{ marginTop: 40 }} />
           ) : isErrorShown ? (
@@ -463,6 +456,7 @@ export default function Dashboard() {
               </>
             )
           )}
+          </Animated.View>
         </ScrollView>
         {hiddenId && (
           <View style={[styles.undoBar, { marginBottom: insets.bottom + Spacing.gap }]} aria-live="polite">
@@ -690,11 +684,6 @@ const styles = StyleSheet.create({
   headerPart: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   subheading: { color: Colors.textSecondary, fontWeight: '600' },
   headerDefinition: { fontSize: 16, color: Colors.textSecondary, marginTop: 12, lineHeight: 24, fontWeight: '300' },
-  viewSwitcher: { flexDirection: 'row', marginBottom: 24, backgroundColor: Colors.surfaceSecondary, padding: 3, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card },
-  switchTab: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: Radius.control },
-  switchTabActive: { backgroundColor: Colors.background, elevation: 2 },
-  switchText: { fontSize: 14, color: Colors.textSecondary, fontWeight: '500' },
-  switchTextActive: { color: Colors.text, fontWeight: '700' },
   searchInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control, gap: 8, marginBottom: 12 },
   searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
   clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -12 },

@@ -51,10 +51,10 @@ export function HikeActions({ activityId, hike, onEditHike, onChanged }: Props) 
   return (
     <TrailActions>
       {/* Furthest from the button most people want */}
-      {hike.is_reviewed && <TrailAction icon="trash-outline" label="Delete this review" isDestructive disabled={isDeleting} onPress={remove} />}
-      <TrailAction icon="calendar-outline" label="Edit date and time" onPress={onEditHike} />
-      <TrailAction icon="map-outline" label="See the trail" onPress={openTrail} />
-      {hike.is_reviewed && room > 0 && <TrailAction icon="camera-outline" label="Add photos" onPress={addPhotos} />}
+      {hike.is_reviewed && <TrailAction icon="trash-outline" label="Delete this review" caption="Delete" isDestructive disabled={isDeleting} onPress={remove} />}
+      <TrailAction icon="calendar-outline" label="Edit date and time" caption="Date" onPress={onEditHike} />
+      <TrailAction icon="map-outline" label="See the trail" caption="Trail" onPress={openTrail} />
+      {hike.is_reviewed && room > 0 && <TrailAction icon="camera-outline" label="Add photos" caption="Photos" onPress={addPhotos} />}
       <TrailAction
         icon={hike.is_reviewed ? 'create-outline' : 'star-outline'}
         label={hike.is_reviewed ? 'Edit review' : hike.is_ranked ? 'Review hike' : 'Rank hike'}

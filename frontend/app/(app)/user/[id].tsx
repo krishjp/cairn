@@ -1,8 +1,10 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Animated, Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SegmentedControl } from '../../../components/SegmentedControl';
+import { useFadeIn } from '../../../hooks/useSoftSwitch';
 import { Avatar } from '../../../components/Avatar';
 import { LoadError } from '../../../components/LoadError';
 import { LoadingBar } from '../../../components/LoadingBar';
@@ -53,6 +55,7 @@ export default function UserScreen() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]>('trails');
+  const fade = useFadeIn(tab);
   const [viewing, setViewing] = useState<number | null>(null);
   const { isBusy, run } = useOneAtATime();
   const name = profile?.display_name || profile?.username || 'Hiker';
@@ -166,22 +169,14 @@ export default function UserScreen() {
             </View>
           ) : (
             <>
-              <View style={styles.tabs} accessibilityRole="tablist">
-                {TABS.map((each) => (
-                  <TouchableOpacity
-                    key={each}
-                    style={[styles.tab, tab === each && styles.tabActive]}
-                    onPress={() => setTab(each)}
-                    accessibilityRole="tab"
-                    aria-selected={tab === each}
-                  >
-                    <Text style={[styles.tabText, tab === each && styles.tabTextActive]}>
-                      {each} {profile[each].length}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <SegmentedControl
+                style={styles.tabs}
+                options={TABS.map((each) => ({ value: each, label: `${each[0].toUpperCase()}${each.slice(1)} ${profile[each].length}` }))}
+                value={tab}
+                onChange={setTab}
+              />
 
+              <Animated.View style={{ opacity: fade }}>
               {profile[tab].length === 0 ? (
                 <Text style={styles.empty}>No {tab} to show yet.</Text>
               ) : tab === 'trails' ? (
@@ -218,6 +213,7 @@ export default function UserScreen() {
                   ))}
                 </View>
               )}
+              </Animated.View>
             </>
           )}
         </ScrollView>
@@ -250,11 +246,7 @@ const styles = StyleSheet.create({
   followText: { color: Colors.text, fontSize: 15, fontWeight: '600' },
   known: { fontSize: 13, color: Colors.textSecondary, marginTop: 12 },
   locked: { alignItems: 'center', gap: 8, paddingHorizontal: Spacing.screen, marginTop: Spacing.section },
-  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: Colors.border, marginBottom: 12 },
-  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabActive: { borderBottomColor: Colors.primary },
-  tabText: { color: Colors.textSecondary, fontSize: 14, fontWeight: '600', textTransform: 'capitalize' },
-  tabTextActive: { color: Colors.text },
+  tabs: { marginBottom: 12, marginHorizontal: Spacing.screen },
   empty: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', paddingHorizontal: Spacing.screen, marginTop: 12 },
   card: { marginHorizontal: Spacing.screen, marginBottom: 10, padding: Spacing.card, borderRadius: Radius.card, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
