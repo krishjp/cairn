@@ -23,6 +23,8 @@ interface Props {
   /** Where photos were taken, and what tapping one of those dots does. */
   pins?: LngLat[];
   onPin?: (index: number) => void;
+  /** Metres along the line of a stretch to pick out. The map opens on it. */
+  part?: [number, number] | null;
 }
 
 const NO_PLACES: TrailPoint[] = [];
@@ -30,7 +32,7 @@ const NO_PLACES: TrailPoint[] = [];
 const COVERED_AFTER_MS = 800;
 
 /** A whole route on a map, only to look at. */
-export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot, pins, onPin }: Props) {
+export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES, tiles, spot, pins, onPin, part }: Props) {
   // Loaded when first shown, as PartMap does: it is missing from Expo Go
   const [TrailMap, setTrailMap] = useState<React.ComponentType<TrailMapProps> | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -67,8 +69,8 @@ export function LineMap({ line, height = 260, routes, smooth, places = NO_PLACES
           smooth={smooth}
           places={places}
           tiles={tiles}
-          start={0}
-          end={line[line.length - 1][2]}
+          start={part ? part[0] : 0}
+          end={part ? part[1] : line[line.length - 1][2]}
           spot={spot}
           pins={pins}
           onTap={(tap, zoom) => {

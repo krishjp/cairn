@@ -45,7 +45,13 @@ from app.services.matching import (
     trails_on_hike,
     without_repeats,
 )
-from app.services.proposals import ProposalError, propose, recheck, withdraw
+from app.services.proposals import (
+    ProposalError,
+    preview,
+    propose,
+    recheck,
+    withdraw,
+)
 from app.services.ranking_service import lock_user
 from app.services.recordings import (
     has_same_line,
@@ -118,6 +124,8 @@ class RouteName(BaseModel):
             strip_whitespace=True, min_length=3, max_length=MAX_NAME_LENGTH
         ),
     ]
+    # Agreement to the estimate the preview showed, if the recording has a gap
+    estimate_id: Optional[Annotated[str, StringConstraints(max_length=32)]] = None
 
 
 def _result(activity: Activity, already_logged: bool) -> dict:
@@ -713,6 +721,19 @@ def answer_off_trail(
     return {"route_id": activity.canonical_route_id}
 
 
+@router.get("/{activity_id}/proposal/preview")
+def preview_route(
+    activity_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """The route with any gap estimated from mapped paths, to check before sending."""
+    try:
+        return preview(activity_id, current_user, session)
+    except ProposalError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
 @router.put("/{activity_id}/proposal")
 def propose_route(
     activity_id: uuid.UUID,
@@ -722,7 +743,9 @@ def propose_route(
 ):
     """Name the route of a recorded hike, for an admin to approve."""
     try:
-        return propose(activity_id, route.name, current_user, session)
+        return propose(
+            activity_id, route.name, current_user, session, route.estimate_id
+        )
     except ProposalError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
