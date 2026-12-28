@@ -31,6 +31,8 @@ interface NewRoute {
   length_m: number;
   line: LinePoint[];
   trails: { name: string; share: number; covered: number }[];
+  /** The stretch guessed from mapped paths, where the recording stopped. */
+  estimate: { start_m: number; end_m: number } | null;
 }
 
 /** Where admins approve the routes that hikers named, and answer for imported trails. */
@@ -172,7 +174,12 @@ function Review({ route, onDone }: { route: NewRoute; onDone: () => Promise<void
 
   return (
     <View style={styles.card}>
-      <LineMap line={route.line} />
+      <LineMap line={route.line} part={route.estimate && [route.estimate.start_m, route.estimate.end_m]} />
+      {route.estimate && (
+        <Text style={styles.trail}>
+          The highlighted {formatMiles(route.estimate.end_m - route.estimate.start_m)} is estimated from mapped paths, not recorded.
+        </Text>
+      )}
       <Text style={styles.facts}>
         {formatMiles(route.length_m)}, named by @{route.username}
       </Text>

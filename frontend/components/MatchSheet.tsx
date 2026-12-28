@@ -141,9 +141,10 @@ function Match({ activity, onClose, onMatched }: Props & { activity: NonNullable
       <Sheet visible title="name your route" onClose={onClose} onBack={() => goTo(first === 'unmatched' ? first : 'search')}>
         {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
         <NameRoute
+          activityId={activity.id}
           proposal={activity.proposal ?? null}
           disabled={isBusy}
-          onSend={(name) => submit(() => proposeRoute(activity.id, name))}
+          onSend={(name, estimateId) => submit(() => proposeRoute(activity.id, name, estimateId))}
           onWithdraw={() => submit(() => withdrawRoute(activity.id))}
         />
       </Sheet>

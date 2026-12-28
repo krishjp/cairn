@@ -277,3 +277,104 @@ def test_times_added_later_can_show_a_drive(client, session, me, record, send):
     assert hike.track_times
     assert waiting(client)["total"] == 0  # Went back to its hiker, with the reason
     assert "too short" in session.get(RouteProposal, hike.id).note
+
+
+# North along one path, with 550 m not recorded
+GAPPY = [(6, 50), (6, 50.01), (6, 50.015), (6, 50.02), (6, 50.03)]
+
+
+@pytest.fixture
+def gappy(record):
+    proposals._estimates.clear()
+    return record(points=GAPPY, track_breaks=[3])
+
+
+def way(*points, kind="path", first=1):
+    return {
+        "nodes": list(range(first, first + len(points))),
+        "geometry": [{"lon": lon, "lat": lat} for lon, lat in points],
+        "tags": {"highway": kind},
+    }
+
+
+# The mapped path across the gap bends a little to the east
+BEND = way((6, 50.015), (6.001, 50.0175), (6, 50.02))
+
+
+def mapped(monkeypatch, *ways):
+    asked = []
+
+    def fetch(a, b):
+        asked.append((a, b))
+        return list(ways)
+
+    monkeypatch.setattr(proposals.gap_fill, "fetch_ways", fetch)
+    return asked
+
+
+def preview(client, hike):
+    return client.get(f"{API}/activities/{hike.id}/proposal/preview")
+
+
+def test_a_gap_is_estimated_for_the_hiker_to_agree_to(
+    client, session, gappy, send, monkeypatch
+):
+    asked = mapped(monkeypatch, BEND)
+    assert send(gappy).status_code == 400  # Never filled in without being asked
+    shown = preview(client, gappy).json()
+    start, end = shown["estimate"]["start_m"], shown["estimate"]["end_m"]
+    assert 500 < end - start < 700
+    assert any(lon > 6.0009 for lon, _, _ in shown["line"])
+
+    url = f"{API}/activities/{gappy.id}/proposal"
+    body = {"name": "North path", "estimate_id": shown["estimate"]["id"]}
+    assert client.put(url, json=body).status_code == 200
+    assert len(asked) == 1  # What was shown is what is sent
+    # A new name keeps the estimate
+    assert send(gappy, "The north path").status_code == 200
+    assert waiting(client)["items"][0]["estimate"]["end_m"] == pytest.approx(end)
+
+    admin = session.get(User, gappy.user_id)
+    app.dependency_overrides[get_current_admin_user] = lambda: admin
+    assert answer(client, gappy, "approve", name="North path").status_code == 200
+    route = session.exec(select(CanonicalRoute)).one()
+    assert any(lon > 6.0009 for lon, _ in to_shape(route.geometry).coords)
+    session.refresh(gappy)
+    assert len(to_shape(gappy.raw_polyline).coords) == len(GAPPY)  # As recorded
+
+
+def test_another_estimate_than_the_one_shown_is_refused(client, gappy, monkeypatch):
+    mapped(monkeypatch, BEND)
+    url = f"{API}/activities/{gappy.id}/proposal"
+    body = {"name": "North path", "estimate_id": "0000000000000000"}
+    assert client.put(url, json=body).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "ways",
+    [
+        [],
+        # A path that goes a very long way round
+        [way((6, 50.015), (6.02, 50.0175), (6, 50.02))],
+        # Paths at both ends that don't meet
+        [way((6, 50.015), (6, 50.016)), way((6, 50.019), (6, 50.02), first=10)],
+    ],
+)
+def test_no_believable_path_no_estimate(client, gappy, monkeypatch, ways):
+    mapped(monkeypatch, *ways)
+    res = preview(client, gappy)
+    assert res.status_code == 400 and "no mapped path" in res.json()["detail"]
+
+
+def test_a_footpath_is_taken_over_a_road_of_about_the_same_length():
+    road = way((6, 50.015), (6.0009, 50.0175), (6, 50.02), kind="service")
+    path = way((6, 50.015), (6.001, 50.0175), (6, 50.02), first=10)
+    path["nodes"] = [1, 10, 3]  # Leaves and rejoins where the road does
+    found = proposals.gap_fill.find_path((6, 50.015), (6, 50.02), [road, path])
+    assert max(lon for lon, _ in found) == 6.001
+
+
+def test_a_hike_without_a_gap_asks_no_map(client, record, monkeypatch):
+    asked = mapped(monkeypatch)
+    assert preview(client, record()).json() == {"estimate": None}
+    assert asked == []

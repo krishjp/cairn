@@ -550,6 +550,10 @@ class RouteProposal(SQLModel, table=True):
     )
     # Why it was declined, for the hiker
     note: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    # An estimated way across a gap in the recording, as the hiker agreed to it
+    fill: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
     created_at: datetime = Field(
         default_factory=datetime.utcnow, sa_column=Column(DateTime, nullable=False)
     )
