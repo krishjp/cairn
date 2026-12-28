@@ -21,6 +21,7 @@ from sqlmodel import Session, func, select
 from app.core.config import settings
 from app.core.security import create_purpose_token, read_purpose_token
 from app.models.models import EmailLogin
+from app.services.accounts import find_user_by_email
 
 logger = logging.getLogger(__name__)
 
@@ -161,12 +162,23 @@ def _send(email: str, link: str, code: str) -> None:
         smtp.send_message(message)
 
 
+def _review_code(email: str, session: Session) -> Optional[str]:
+    """The fixed code, if this is the store reviewer's address."""
+    address = (settings.REVIEW_EMAIL or "").strip().lower()
+    if not settings.REVIEW_CODE or email != address:
+        return None
+    user = find_user_by_email(email, session)
+    # A code that doesn't change must never open an admin's account
+    return None if user and user.is_admin else settings.REVIEW_CODE
+
+
 def start(email: str, redirect_uri: str, ip: str, session: Session) -> str:
     """
-    Email a link and code. Returns a token that ties the code to whoever asked for it.
+    Email a link and code, except to the store reviewer. Returns a token that ties the code to whoever asked for it.
     Raises TooSoon, TooManyEmails, EmailUnavailable, or OSError if sending fails.
     """
-    if not settings.SMTP_HOST and not settings.is_development:
+    review_code = _review_code(email, session)
+    if not review_code and not settings.SMTP_HOST and not settings.is_development:
         raise EmailUnavailable
 
     now = datetime.utcnow()
@@ -207,7 +219,7 @@ def start(email: str, redirect_uri: str, ip: str, session: Session) -> str:
         raise TooManyEmails
 
     token = secrets.token_urlsafe(32)
-    code = f"{secrets.randbelow(1_000_000):06d}"
+    code = review_code or f"{secrets.randbelow(1_000_000):06d}"
     login = EmailLogin(
         email=email,
         token_hash=_hash_token(token),
@@ -219,7 +231,8 @@ def start(email: str, redirect_uri: str, ip: str, session: Session) -> str:
     session.add(login)
     session.commit()
     request = create_purpose_token(REQUEST_PURPOSE, {"id": str(login.id)}, LINK_MINUTES)
-    _send(email, _link(token, redirect_uri), code)
+    if not review_code:
+        _send(email, _link(token, redirect_uri), code)
     return request
 
 

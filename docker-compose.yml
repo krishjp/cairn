@@ -57,6 +57,8 @@ services:
       SMTP_USERNAME:
       SMTP_PASSWORD:
       EMAIL_FROM:
+      REVIEW_EMAIL:
+      REVIEW_CODE:
     depends_on:
       db:
         condition: service_healthy
