@@ -16,7 +16,7 @@ const IS_APP = Platform.OS !== 'web';
 
 const PAGES: { word: string; part: string; definition: string; points: [Icon, string][] }[] = [
   {
-    word: 'cairn',
+    word: 'ometto',
     part: 'noun',
     definition: 'A stack of stones that marks the way. Here, the trails you have hiked, in the order you liked them.',
     points: [
@@ -38,7 +38,7 @@ const PAGES: { word: string; part: string; definition: string; points: [Icon, st
   {
     word: 'rank',
     part: 'verb',
-    definition: 'Say how much you liked a hike, then compare it with your others. Cairn works out the score.',
+    definition: 'Say how much you liked a hike, then compare it with your others. Ometto works out the score.',
     points: [
       ['swap-vertical', 'Rank a trail again whenever you change your mind.'],
       ['eye-outline', 'Your own scores show once you have ranked 5 trails.'],
@@ -56,10 +56,10 @@ const PAGES: { word: string; part: string; definition: string; points: [Icon, st
   },
 ];
 
-/** A few pages on how Cairn works: shown to a new account, and from settings. */
+/** A few pages on how Ometto works: shown to a new account, and from settings. */
 export default function IntroScreen() {
   const insets = useSafeAreaInsets();
-  usePageTitle('How Cairn works');
+  usePageTitle('How Ometto works');
   // Set when it follows sign-up, where there is no page to go back to
   const { isNew } = useLocalSearchParams<{ isNew?: string }>();
   const [index, setIndex] = useState(0);

@@ -15,7 +15,7 @@ from app.core.db import engine
 from app.models.models import CanonicalRoute
 
 URL = "https://nominatim.openstreetmap.org/reverse"
-HEADERS = {"User-Agent": "Cairn-Project/1.0"}
+HEADERS = {"User-Agent": "Ometto-Project/1.0"}
 # The service's rule: no more than one request a second
 PAUSE_S = 1.1
 MAX_FAILURES = 3

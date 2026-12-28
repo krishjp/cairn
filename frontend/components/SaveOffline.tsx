@@ -75,7 +75,7 @@ export function SaveOffline({ trail, onRemoved }: { trail: any; onRemoved?: () =
         {saved && !isSaving && !trail.planned && <Text style={sheetStyles.sub}>Details saved {new Date(saved.savedAt).toLocaleDateString()}. Alerts may change after that.</Text>}
         {error && <Text style={sheetStyles.error} accessibilityRole="alert">{error}</Text>}
         {!isSaving && !isComplete && <SheetButton label={total ? 'Finish saving' : 'Save for offline'} onPress={save} />}
-        {saved && trail.planned && <Text style={sheetStyles.sub}>This route was imported, so removing it deletes Cairn's only copy.</Text>}
+        {saved && trail.planned && <Text style={sheetStyles.sub}>This route was imported, so removing it deletes Ometto's only copy.</Text>}
         {saved && <SheetButton label="Remove from this phone" quiet onPress={remove} />}
       </Sheet>
     </>

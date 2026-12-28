@@ -52,7 +52,7 @@ const SOURCES: { name: string; text: string; links: [string, string][] }[] = [
   },
   {
     name: 'Photo scoring',
-    text: "Cover photos are chosen on Cairn's own server by Places365 (MIT, © Bolei Zhou and MIT CSAIL), idealo's image quality model (Apache 2.0) and OpenCV's YuNet (MIT, © Shiqi Yu).",
+    text: "Cover photos are chosen on Ometto's own server by Places365 (MIT, © Bolei Zhou and MIT CSAIL), idealo's image quality model (Apache 2.0) and OpenCV's YuNet (MIT, © Shiqi Yu).",
     links: [
       ['Places365', 'https://github.com/CSAILVision/places365'],
       ['idealo', 'https://github.com/idealo/image-quality-assessment'],
@@ -74,7 +74,7 @@ function Link({ label, url }: { label: string; url: string }) {
   );
 }
 
-/** The one place that credits where Cairn's maps, trails, photos and words come from. */
+/** The one place that credits where Ometto's maps, trails, photos and words come from. */
 export default function CreditsScreen() {
   const { api } = useAuth();
   const insets = useSafeAreaInsets();

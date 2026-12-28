@@ -24,7 +24,7 @@ interface Props {
   userName?: string;
   onIgnore?: () => void;
   onPromote?: () => void;
-  /** Rank the section Cairn suggests for an unmatched activity. */
+  /** Rank the section Ometto suggests for an unmatched activity. */
   onAcceptSuggestion?: () => void;
   isBusy?: boolean;
 }

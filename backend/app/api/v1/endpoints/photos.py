@@ -68,7 +68,7 @@ def _clean(upload: bytes, square: bool = False) -> bytes:
     if not _opening.acquire(timeout=WAIT_S):
         raise HTTPException(
             status_code=503,
-            detail="Cairn is busy with other photos. Please try again shortly.",
+            detail="Ometto is busy with other photos. Please try again shortly.",
             headers={"Retry-After": "30"},
         )
     try:

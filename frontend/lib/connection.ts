@@ -1,4 +1,4 @@
-/** Whether Cairn can be reached, going by how the app's own requests end. */
+/** Whether Ometto can be reached, going by how the app's own requests end. */
 
 let isOffline = false;
 let lastAnswerAt = 0;

@@ -11,7 +11,7 @@ export default function Record() {
     <Screen>
       <PeopleHeader word="record" definition="a hike" />
       <Text style={styles.text}>
-        Recording a hike needs the Cairn app on a phone. A GPX file from any other recorder can be added under My Rankings.
+        Recording a hike needs the Ometto app on a phone. A GPX file from any other recorder can be added under My Rankings.
       </Text>
     </Screen>
   );

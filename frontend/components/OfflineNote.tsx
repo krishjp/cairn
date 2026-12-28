@@ -11,7 +11,7 @@ import { ACTIONS_HEIGHT } from './TrailActions';
 
 const CHECK_EVERY_MS = 15_000;
 
-/** A small note on every page while Cairn can't be reached. */
+/** A small note on every page while Ometto can't be reached. */
 export function OfflineNote() {
   const isOffline = useIsOffline();
   const insets = useSafeAreaInsets();

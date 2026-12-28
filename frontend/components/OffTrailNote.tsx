@@ -25,7 +25,7 @@ export function OffTrailNote({ hike, onSettled }: Props) {
   const answer = (choice: 'keep' | 'unrank') =>
     run(async () => {
       if (choice === 'unrank') {
-        const after = isOneOfSeveral ? 'The hike stays on this trail, not ranked.' : 'The hike stays, and Cairn looks for its trail again.';
+        const after = isOneOfSeveral ? 'The hike stays on this trail, not ranked.' : 'The hike stays, and Ometto looks for its trail again.';
         const message = `Your score and review of ${trail.name} will be deleted. This can't be undone. ${after}`;
         if (!(await confirm('Delete your ranking?', message, 'Delete'))) return;
       }

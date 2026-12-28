@@ -22,7 +22,7 @@ import {
 /** Longest to wait, when pausing or finishing, for fixes the OS side is still holding. */
 const DRAIN_MS = 5000;
 
-const NO_LOCATION = 'Cairn no longer has location access, so it is not recording. Your hike is saved. Allow precise location in the phone settings, then continue.';
+const NO_LOCATION = 'Ometto no longer has location access, so it is not recording. Your hike is saved. Allow precise location in the phone settings, then continue.';
 const TOO_OLD = 'This hike was interrupted more than 12 hours ago. Continue it, or finish it at the last saved point.';
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -39,9 +39,9 @@ export const stalledReason = () => notice;
 
 async function askForLocation() {
   const foreground = await Location.requestForegroundPermissionsAsync();
-  if (!foreground.granted) throw new Error('Cairn needs location access to record. You can allow it in the phone settings.');
+  if (!foreground.granted) throw new Error('Ometto needs location access to record. You can allow it in the phone settings.');
   if (foreground.android?.accuracy === 'coarse') {
-    throw new Error('Cairn only has approximate location. Allow precise location in the phone settings.');
+    throw new Error('Ometto only has approximate location. Allow precise location in the phone settings.');
   }
   // On iOS, "Always" lets the system restart the app mid-hike. Recording with the screen locked
   // works without it. Android records through the foreground service and doesn't need it.
@@ -171,7 +171,7 @@ export const resumeOnOpen = (launchedAt: number) =>
       notice = null;
     } catch (e: any) {
       endLive();
-      notice = `Cairn couldn't carry on recording: ${e.message} Your hike is saved.`;
+      notice = `Ometto couldn't carry on recording: ${e.message} Your hike is saved.`;
       return { kind: 'blocked', message: notice };
     }
     const { gapFrom, gapTo } = store.get(session.id)!;

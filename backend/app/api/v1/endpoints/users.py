@@ -161,7 +161,7 @@ def ask_for_my_data(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """Start preparing everything this person gave Cairn, to collect when ready."""
+    """Start preparing everything this person gave Ometto, to collect when ready."""
     asked = queue_export(current_user.id, session)
     if asked:
         background.add_task(build_export, current_user.id, asked, session.get_bind())
@@ -188,7 +188,7 @@ def export_my_data(
     return Response(
         data,
         media_type="application/json",
-        headers={"Content-Disposition": 'attachment; filename="cairn-export.json"'},
+        headers={"Content-Disposition": 'attachment; filename="ometto-export.json"'},
     )
 
 

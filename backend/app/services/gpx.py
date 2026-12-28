@@ -40,7 +40,7 @@ MIN_SPIKE_M = 30.0
 SPIKE_SPEED_MPS = 8.0
 # Smaller moves are mostly GPS wandering, which adds up. The phone recorder skips them too
 MIN_STEP_M = 5.0
-# The line of a Cairn recording keeps finer detail than that. Its phone's GPS is steady
+# The line of an Ometto recording keeps finer detail than that. Its phone's GPS is steady
 # enough to draw, while distance and time are still measured in the longer steps.
 RECORDED_STEP_M = 2.0
 
@@ -289,7 +289,7 @@ def write_gpx(name: str, line: list, places: list = (), source: str = "") -> str
     """A route as GPX 1.1, from (longitude, latitude) points and named places."""
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">',
+        '<gpx version="1.1" creator="Ometto" xmlns="http://www.topografix.com/GPX/1/1">',
         "  <metadata>",
         f"    <name>{_text(name)}</name>",
     ]

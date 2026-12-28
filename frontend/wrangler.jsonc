@@ -3,5 +3,9 @@
   "name": "cairn",
   "compatibility_date": "2026-12-25",
   "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
-  "routes": [{ "pattern": "cairn.krishjp.com", "custom_domain": true }]
+  // The old address stays, since builds already installed link to it
+  "routes": [
+    { "pattern": "ometto.krishjp.com", "custom_domain": true },
+    { "pattern": "cairn.krishjp.com", "custom_domain": true }
+  ]
 }

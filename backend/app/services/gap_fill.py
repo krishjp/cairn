@@ -58,7 +58,7 @@ def fetch_ways(a, b) -> list[dict]:
         response = requests.post(
             OVERPASS_URL,
             data={"data": query},
-            headers={"User-Agent": "Cairn-Project/1.0"},
+            headers={"User-Agent": "Ometto-Project/1.0"},
             timeout=30,
         )
         response.raise_for_status()

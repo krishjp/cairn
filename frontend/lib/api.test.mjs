@@ -31,7 +31,7 @@ const milliseconds = async (run) => {
   await run();
   return Date.now() - start;
 };
-const fails = () => assert.rejects(apiRequest('/strava/feed'), { status: 0, message: /Can't reach Cairn/ });
+const fails = () => assert.rejects(apiRequest('/strava/feed'), { status: 0, message: /Can't reach Ometto/ });
 /** Connected, with no check left over from the test before. */
 const reset = async () => {
   await wait(timing.giveUpMs + 50);
@@ -140,12 +140,12 @@ test('an error from in front of the server counts as gone, and a hike is still s
   assert.equal(getIsOffline(), false);
 });
 
-test('a gateway error on a page asks whether Cairn is there', async () => {
+test('a gateway error on a page asks whether Ometto is there', async () => {
   await reset();
   pageStatus = 502;
   await assert.rejects(apiRequest('/strava/feed'), { status: 502 });
   await wait(10);
-  assert.equal(getIsOffline(), false); // Cairn's own 502: it answers its health check
+  assert.equal(getIsOffline(), false); // Ometto's own 502: it answers its health check
   server = 'gateway';
   await assert.rejects(apiRequest('/strava/feed'), { status: 502 });
   await wait(10);

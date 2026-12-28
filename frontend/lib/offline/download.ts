@@ -9,7 +9,7 @@ async function maps() {
   const { OfflineManager, TransformRequestManager } = await import('@maplibre/maplibre-react-native');
   if (!isNamed) {
     // OpenFreeMap asks apps that save its maps to say who they are
-    TransformRequestManager.addHeader({ name: 'User-Agent', value: 'Cairn' });
+    TransformRequestManager.addHeader({ name: 'User-Agent', value: 'Ometto' });
     isNamed = true;
   }
   return OfflineManager;

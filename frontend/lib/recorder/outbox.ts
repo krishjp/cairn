@@ -1,4 +1,4 @@
-/** Hikes waiting to be added until Cairn can be reached. */
+/** Hikes waiting to be added until Ometto can be reached. */
 
 export interface OutboxDeps<Result> {
   /** Ids of the recordings this person is waiting to add, oldest first. */

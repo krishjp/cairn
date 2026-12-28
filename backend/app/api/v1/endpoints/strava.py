@@ -135,7 +135,7 @@ def finish_link(
     if account and account.user_id != current_user.id:
         raise HTTPException(
             status_code=409,
-            detail="That Strava account already belongs to another Cairn account.",
+            detail="That Strava account already belongs to another Ometto account.",
         )
     if not account:
         other = session.exec(

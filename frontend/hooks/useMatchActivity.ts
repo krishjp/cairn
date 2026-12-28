@@ -7,7 +7,7 @@ import { pickedName, Range } from '../lib/sections';
 export function useMatchActivity() {
   const { api } = useAuth();
 
-  /** The section Cairn suggested for this activity, or another stretch of the same trail. */
+  /** The section Ometto suggested for this activity, or another stretch of the same trail. */
   const acceptSection = useCallback(
     async (activityId: string, range?: Range) => {
       const { route_id } = await api<{ route_id: number }>(`/activities/${activityId}/section`, {

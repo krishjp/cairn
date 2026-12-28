@@ -28,7 +28,7 @@ const SLOW_MS = 120_000;
 /** A server from before this feature answers 404 or 405. */
 const failureText = (e: any) =>
   e instanceof ApiError && (e.status === 404 || e.status === 405)
-    ? "This Cairn server is older and can't do that yet. Nothing was changed."
+    ? "This Ometto server is older and can't do that yet. Nothing was changed."
     : e.message;
 
 export default function Settings() {
@@ -266,7 +266,7 @@ export default function Settings() {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Help</Text>
-          <Row label="How Cairn works" onPress={() => router.push('/intro')} />
+          <Row label="How Ometto works" onPress={() => router.push('/intro')} />
         </View>
 
         <View style={styles.section}>

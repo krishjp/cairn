@@ -117,12 +117,12 @@ def _html(link: str, code: str) -> str:
     )
     return (
         f'<!doctype html><html><body style="{text}">'
-        "<p>Your Cairn sign-in code is</p>"
+        "<p>Your Ometto sign-in code is</p>"
         f'<p style="font-size:30px;font-weight:700;letter-spacing:4px">{code}</p>'
-        f'<p><a href="{escape(link)}" style="{button}">Sign in to Cairn</a></p>'
+        f'<p><a href="{escape(link)}" style="{button}">Sign in to Ometto</a></p>'
         f"<p>The code lasts {CODE_MINUTES} minutes and the button {LINK_MINUTES}. "
         "Only one of them can be used, once.</p>"
-        "<p>Never give this code or email to anyone. Cairn will never ask for it. "
+        "<p>Never give this code or email to anyone. Ometto will never ask for it. "
         "If you didn't ask to sign in, you can ignore this email.</p>"
         "</body></html>"
     )
@@ -130,11 +130,11 @@ def _html(link: str, code: str) -> str:
 
 def _send(email: str, link: str, code: str) -> None:
     body = (
-        f"Your Cairn sign-in code is {code}\n\n"
+        f"Your Ometto sign-in code is {code}\n\n"
         f"Or open this link:\n{link}\n\n"
         f"The code lasts {CODE_MINUTES} minutes and the link {LINK_MINUTES}. "
         "Only one of them can be used, once.\n\n"
-        "Never give this code or link to anyone. Cairn will never ask for it. "
+        "Never give this code or link to anyone. Ometto will never ask for it. "
         "If you didn't ask to sign in, you can ignore this email.\n"
     )
     if not settings.SMTP_HOST:
@@ -142,7 +142,7 @@ def _send(email: str, link: str, code: str) -> None:
         return
 
     message = EmailMessage()
-    message["Subject"] = f"{code} is your Cairn sign-in code"
+    message["Subject"] = f"{code} is your Ometto sign-in code"
     message["From"] = settings.EMAIL_FROM
     message["To"] = email
     message.set_content(body)  # For mail apps that show only text

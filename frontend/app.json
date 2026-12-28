@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Cairn",
+    "name": "Ometto",
     "slug": "cairn",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,7 +13,7 @@
       "icon": "./assets/Cairn.icon",
       "bundleIdentifier": "com.krishjp.cairn",
       "appleTeamId": "75BH58368Y",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "config": { "usesNonExemptEncryption": false }
     },
     "android": {
@@ -43,15 +43,15 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-sqlite",
-      ["expo-image-picker", { "photosPermission": "Cairn opens your photos so you can add them to a review or your profile.", "cameraPermission": false, "microphonePermission": false }],
+      ["expo-image-picker", { "photosPermission": "Ometto opens your photos so you can add them to a review or your profile.", "cameraPermission": false, "microphonePermission": false }],
       "./plugins/withPodDeploymentTarget",
       "./plugins/withSceneLifecycle",
       "@maplibre/maplibre-react-native",
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Cairn records your hike while the screen is locked. The track stays on this phone until you export it.",
-          "locationWhenInUsePermission": "Cairn uses your location to record your hike.",
+          "locationAlwaysAndWhenInUsePermission": "Ometto records your hike while the screen is locked. The track stays on this phone until you export it.",
+          "locationWhenInUsePermission": "Ometto uses your location to record your hike.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": true

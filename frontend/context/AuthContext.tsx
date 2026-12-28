@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     session.restore().finally(() => setIsLoading(false));
   }, [session]);
 
-  // Reads are kept on the phone, and the last one stands in while Cairn can't be reached
+  // Reads are kept on the phone, and the last one stands in while Ometto can't be reached
   const api = useCallback(
     async <T,>(path: string, options?: Omit<ApiOptions, 'token'>): Promise<T> => {
       const name = keptName(path, options);

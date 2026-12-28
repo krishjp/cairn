@@ -9,7 +9,7 @@ import { getStore } from '../lib/recorder/task';
 /** How often to try again while a hike is waiting and the app is on screen. */
 const RETRY_MS = 15_000;
 
-/** Sends the hikes and reviews saved without a connection, once Cairn can be reached. */
+/** Sends the hikes and reviews saved without a connection, once Ometto can be reached. */
 export function SendQueued() {
   const { user, api } = useAuth();
   const isOffline = useIsOffline();
