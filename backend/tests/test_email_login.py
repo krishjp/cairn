@@ -446,3 +446,80 @@ def test_an_inbox_cannot_be_flooded(anon, monkeypatch):
     late = [ask(anon, "me@example.com", f"10.1.{n}.1") for n in range(20)]
 
     assert [r.status_code for r in late].count(200) == 30 - 15
+
+
+REVIEW = "reviewer@example.com"
+REVIEW_CODE = "482913"
+
+
+@pytest.fixture
+def review(monkeypatch):
+    monkeypatch.setattr(settings, "REVIEW_EMAIL", REVIEW)
+    monkeypatch.setattr(settings, "REVIEW_CODE", REVIEW_CODE)
+
+
+def test_reviewer_signs_in_with_the_fixed_code_and_no_email(anon, review, monkeypatch):
+    # Nothing is sent, so it works even where no email could be
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    sent, _, code = start(anon, REVIEW)
+    assert sent.status_code == 200 and code is None
+    new = verify(anon, request=sent.json()["request"], code=REVIEW_CODE).json()
+    assert new["status"] == "new"
+
+
+def test_the_fixed_code_is_only_for_the_review_address(anon, review):
+    sent, _, code = start(anon)
+    assert code is not None
+    if code != REVIEW_CODE:
+        res = verify(anon, request=sent.json()["request"], code=REVIEW_CODE)
+        assert res.status_code == 400
+
+
+def test_the_fixed_code_never_opens_an_admin(anon, review, session: Session):
+    sent = start(anon, REVIEW)[0]
+    new = verify(anon, request=sent.json()["request"], code=REVIEW_CODE).json()
+    anon.post(
+        "/api/v1/auth/email/signup",
+        json={"signup_token": new["signup_token"], "display_name": "Ada Hiker"},
+    )
+    user = session.exec(select(User).where(User.display_name == "Ada Hiker")).one()
+    user.is_admin = True
+    session.add(user)
+    session.commit()
+    assert start(anon, REVIEW)[2] is not None  # Sent by email like anyone's
+
+
+def test_guessing_the_fixed_code_is_limited(anon, review, monkeypatch):
+    for limit in ("MAX_EMAILS_PER_REQUESTER_HOUR", "MAX_EMAILS_PER_HOUR"):
+        monkeypatch.setattr(email_login, limit, 100)
+
+    def guess() -> int:
+        request = start(anon, REVIEW)[0].json()["request"]
+        return verify(anon, request=request, code="000001").status_code
+
+    for _ in range(email_login.MAX_WRONG_CODES_PER_DAY):
+        assert guess() == 400
+    assert guess() == 429
+
+
+@pytest.mark.parametrize(
+    "email, code",
+    [
+        (REVIEW, None),
+        (None, REVIEW_CODE),
+        (REVIEW, "12345"),
+        (REVIEW, "000000"),
+        (REVIEW, "123456"),
+        (REVIEW, "654321"),
+        (REVIEW, "abcdef"),
+    ],
+)
+def test_a_weak_or_half_set_review_sign_in_is_unsafe(email, code):
+    settings = Settings(
+        SECRET_KEY="x" * 32,
+        STRAVA_MOCK=False,
+        ALLOWED_REDIRECT_ORIGINS="cairn-app://",
+        REVIEW_EMAIL=email,
+        REVIEW_CODE=code,
+    )
+    assert len(settings.unsafe_settings()) == 1

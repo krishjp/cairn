@@ -32,6 +32,9 @@ x-backend: &backend
     SMTP_USERNAME:
     SMTP_PASSWORD:
     EMAIL_FROM:
+    # A sign-in for app store reviewers. Off unless both are set
+    REVIEW_EMAIL:
+    REVIEW_CODE:
 
 services:
   db:

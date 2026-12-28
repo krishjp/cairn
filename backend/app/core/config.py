@@ -8,6 +8,17 @@ PLACEHOLDER_SECRETS = {
 }
 
 
+def _is_review_code(code: str) -> bool:
+    return (
+        len(code) == 6
+        and code.isascii()
+        and code.isdigit()
+        and len(set(code)) > 1
+        and code not in "01234567890"
+        and code not in "09876543210"
+    )
+
+
 class Settings(BaseSettings):
     # "development" allows the shortcuts listed in unsafe_settings. Anything else is
     # treated as production, so forgetting to set it is safe.
@@ -54,6 +65,11 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: Optional[str] = None
     EMAIL_FROM: str = "Cairn <no-reply@localhost>"
 
+    # One address that signs in with a fixed code and is sent no email, for app store
+    # reviewers, who can't read ours. Off unless both are set.
+    REVIEW_EMAIL: Optional[str] = None
+    REVIEW_CODE: Optional[str] = None
+
     # Header in which a trusted proxy puts the visitor's address, such as
     # CF-Connecting-IP behind Cloudflare. Leave unset without a proxy: visitors could
     # fake the header to get around the sign-in limits.
@@ -97,6 +113,13 @@ class Settings(BaseSettings):
         entries = [e.strip() for e in self.ALLOWED_REDIRECT_ORIGINS.split(",")]
         if any(e.startswith("exp:") for e in entries):
             problems.append("ALLOWED_REDIRECT_ORIGINS must not include exp://")
+        if (self.REVIEW_EMAIL or self.REVIEW_CODE) and not (
+            self.REVIEW_EMAIL and _is_review_code(self.REVIEW_CODE or "")
+        ):
+            problems.append(
+                "REVIEW_EMAIL and REVIEW_CODE go together, and the code is six "
+                "digits that aren't all alike or in a row"
+            )
         return problems
 
 

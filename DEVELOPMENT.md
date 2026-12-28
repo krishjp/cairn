@@ -254,6 +254,8 @@ docker compose logs backend | grep -A3 "sign-in code"
 ```
 To open links on a phone, set `PUBLIC_API_URL` to your ngrok URL.
 
+App store reviewers can't read our email. Set `REVIEW_EMAIL` and `REVIEW_CODE` (six digits) and that one address is sent nothing and signs in with that code. The address need not exist. Make it hard to guess, since 10 wrong codes lock the code for a day, and never an admin's. Unset both to turn it off.
+
 A code lasts 5 minutes and works only in the browser or app that asked for it. A link lasts 15. After 10 wrong codes in a day, an address can sign in only with the link. The limits are at the top of `services/email_login.py`.
 
 [Production](#production) differs in a few ways:
