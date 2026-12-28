@@ -7,6 +7,7 @@ from typing import Annotated, List, Optional
 from app.core.client_ip import client_ip
 from app.core.db import get_session
 from app.models.models import (
+    ReviewPhoto,
     CanonicalRoute,
     Activity,
     User,
@@ -909,7 +910,13 @@ def get_route_detail(
             .where(
                 UserRouteRating.canonical_route_id == route_id,
                 is_live(),
-                func.btrim(text_of, " \t\r\n") != "",
+                # Something to show: words, or photos on a review without any
+                or_(
+                    func.btrim(text_of, " \t\r\n") != "",
+                    select(ReviewPhoto.id)
+                    .where(ReviewPhoto.activity_id == shown_reviews.c.activity_id)
+                    .exists(),
+                ),
                 *who,
             )
             .order_by(written_at.desc(), shown_reviews.c.activity_id)
@@ -961,7 +968,7 @@ def get_route_detail(
         return {
             "user": name,
             "user_id": rating.user_id,
-            "text": comment,
+            "text": (comment or "").strip(),
             "date": as_utc(date),
             "is_private": rating.is_private,
             "rating": round(score, 2)

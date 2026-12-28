@@ -283,3 +283,31 @@ def test_the_trail_page_lists_every_hike_of_your_own(client, session):
     assert [h["activity_id"] for h in mine] == [later["id"], hike["id"]]
     assert mine[0]["review"] is None
     assert mine[1]["review"]["activity_id"] == hike["id"]
+
+
+def test_a_review_of_only_photos_shows_on_the_trail(client, session):
+    hiker, route, hike = reviewed_hike(client, session)
+    hiker.is_private = True  # Its public reviews stay public
+    session.commit()
+    stranger = person(session, "stranger")
+
+    as_user(stranger)
+    page = client.get(f"{API}/ranking/route/{route.id}").json()
+    assert page["reviews"]["global"] == []  # Nothing written and no photo
+
+    as_user(hiker)
+    upload(client, hike["id"]).raise_for_status()
+    as_user(stranger)
+    [review] = client.get(f"{API}/ranking/route/{route.id}").json()["reviews"]["global"]
+
+    assert review["text"] == "" and len(review["photos"]) == 1
+
+
+def test_a_private_review_of_only_photos_stays_off(client, session):
+    _, route, hike = reviewed_hike(client, session, private=True)
+    upload(client, hike["id"]).raise_for_status()
+
+    as_user(person(session, "stranger"))
+    page = client.get(f"{API}/ranking/route/{route.id}").json()
+
+    assert page["reviews"]["global"] == []

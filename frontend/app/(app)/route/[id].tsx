@@ -423,7 +423,7 @@ function RouteDetailScreen() {
                       review.text,
                     ].filter(Boolean).join(', ')}
                   >
-                    <Text style={styles.reviewText}>"{review.text}"</Text>
+                    <Text style={styles.reviewText}>{review.text ? `"${review.text}"` : 'View hike'}</Text>
                   </TouchableOpacity>
                   {review.photos?.length > 0 && (
                     <View style={styles.reviewPhotos}>
