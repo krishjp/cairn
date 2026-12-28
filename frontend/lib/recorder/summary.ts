@@ -65,7 +65,7 @@ export function statusText(session: SessionSummary, state: RecordingState | 'fin
   if (state === 'finished') return gap;
   const quiet = now - Math.max(session.lastPointAt ?? session.startedAt, since);
   if (quiet >= QUIET_MS) {
-    return `No new points for ${formatElapsed(quiet)}. That is normal if you have stopped. If you are moving, check that Cairn can still use your location.`;
+    return `No new points for ${formatElapsed(quiet)}. That is normal if you have stopped. If you are moving, check that Ometto can still use your location.`;
   }
   return gap;
 }
@@ -73,7 +73,7 @@ export function statusText(session: SessionSummary, state: RecordingState | 'fin
 export function saveProblemText(problem: { error: string | null; unsaved: number; dropped: number }): string {
   const lost = problem.dropped > 0 ? ` ${pointCount(problem.dropped)} from earlier could not be kept.` : '';
   if (problem.error === null) return `Saving works again.${lost}`;
-  return `Can't save to this phone, which may be full. ${pointCount(problem.unsaved)} waiting in memory will be saved once there is space. Keep Cairn open until then.${lost}`;
+  return `Can't save to this phone, which may be full. ${pointCount(problem.unsaved)} waiting in memory will be saved once there is space. Keep Ometto open until then.${lost}`;
 }
 
 /** Whether the phone's latest word, after the last saved point, was that it can't find itself. */

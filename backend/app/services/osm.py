@@ -153,7 +153,7 @@ class MapData:
 def _overpass(query: str) -> Optional[List[Dict[str, Any]]]:
     """The query's elements, or None if it failed."""
     headers = {
-        "User-Agent": "Cairn-Project/1.0",
+        "User-Agent": "Ometto-Project/1.0",
         "Content-Type": "application/x-www-form-urlencoded",
     }
     data = None

@@ -15,7 +15,7 @@ export function toGpx(name: string, points: StoredPoint[]): string {
   const body = [...segments.values()].map((lines) => `    <trkseg>\n${lines.join('\n')}\n    </trkseg>\n`).join('');
   const safeName = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Cairn" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Ometto" xmlns="http://www.topografix.com/GPX/1/1">
   <trk>
     <name>${safeName}</name>
 ${body}  </trk>
@@ -147,7 +147,7 @@ export function exportFiles(session: SessionSummary, points: StoredPoint[], batt
   const { setup, points: pointCount, addedBy, recordingId, ...rest } = session;
   const kept = keptPoints(points, session);
   return {
-    'track.gpx': toGpx(`Cairn ${iso(session.startedAt)} (${session.preset})`, kept),
+    'track.gpx': toGpx(`Ometto ${iso(session.startedAt)} (${session.preset})`, kept),
     'battery.csv': toBatteryCsv(session, battery),
     'points.csv': toPointsCsv(points),
     'session.json': JSON.stringify(

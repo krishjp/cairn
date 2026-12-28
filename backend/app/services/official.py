@@ -95,7 +95,7 @@ def fetch_official_trails(bbox: str) -> Optional[List[Dict[str, Any]]]:
             response = requests.get(
                 TRAILS_URL,
                 params={**query, "resultOffset": len(found)},
-                headers={"User-Agent": "Cairn-Project/1.0"},
+                headers={"User-Agent": "Ometto-Project/1.0"},
                 timeout=60,
             )
             response.raise_for_status()

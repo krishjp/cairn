@@ -6,21 +6,21 @@ const SECTIONS: LegalSection[] = [
   {
     title: 'Agreement',
     paragraphs: [
-      'Cairn is run by Krish Patel. By creating an account or using Cairn you agree to these terms and to the privacy policy. If you don’t agree, don’t use it.',
+      'Ometto is run by Krish Patel. By creating an account or using Ometto you agree to these terms and to the privacy policy. If you don’t agree, don’t use it.',
       'You must be at least 13. If you are under the age of majority where you live, a parent or guardian must agree for you.',
     ],
   },
   {
     title: 'Hiking is at your own risk',
     paragraphs: [
-      'Trail lines, lengths, climbs, maps, closures, notices, and reviews can be wrong or out of date. Cairn is not a navigation or safety service and does not contact emergency services.',
+      'Trail lines, lengths, climbs, maps, closures, notices, and reviews can be wrong or out of date. Ometto is not a navigation or safety service and does not contact emergency services.',
       'Check conditions and closures with whoever manages the land, obey signs and laws, carry a map and supplies, and turn back when in doubt. You are responsible for your own safety and choices.',
     ],
   },
   {
     title: 'What you post',
     paragraphs: [
-      'Your reviews, photos, names, and tracks stay yours. You give us a free, worldwide permission to store, copy, resize, and show them so that Cairn can work, to the people your settings allow. It ends when you delete them, except for copies in backups.',
+      'Your reviews, photos, names, and tracks stay yours. You give us a free, worldwide permission to store, copy, resize, and show them so that Ometto can work, to the people your settings allow. It ends when you delete them, except for copies in backups.',
       'Only post what you have the right to post.',
     ],
   },
@@ -49,12 +49,12 @@ const SECTIONS: LegalSection[] = [
   {
     title: 'No warranty',
     paragraphs: [
-      'Cairn is provided as is, without warranties of any kind, and may change, break, or stop. As far as the law allows, we are not liable for indirect losses, or for injury, loss, or damage arising from a hike or from relying on anything shown in Cairn. Nothing here limits a right you have that can’t be limited by agreement.',
+      'Ometto is provided as is, without warranties of any kind, and may change, break, or stop. As far as the law allows, we are not liable for indirect losses, or for injury, loss, or damage arising from a hike or from relying on anything shown in Ometto. Nothing here limits a right you have that can’t be limited by agreement.',
     ],
   },
   {
     title: 'Changes',
-    paragraphs: ['If these terms change, we will update this page and the date on it. Using Cairn afterwards means you agree.'],
+    paragraphs: ['If these terms change, we will update this page and the date on it. Using Ometto afterwards means you agree.'],
   },
   {
     title: 'Contact',
@@ -63,5 +63,5 @@ const SECTIONS: LegalSection[] = [
 ];
 
 export default function TermsScreen() {
-  return <LegalPage word="terms" definition="The rules for using Cairn." title="Terms of Use" sections={SECTIONS} />;
+  return <LegalPage word="terms" definition="The rules for using Ometto." title="Terms of Use" sections={SECTIONS} />;
 }

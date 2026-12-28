@@ -125,7 +125,7 @@ export default function StravaAuth() {
     <View style={styles.container}>
       <LoadingBar />
       <Text style={styles.text}>Connecting to Strava...</Text>
-      <Text style={styles.subtext}>You will be redirected to Strava to authorize Cairn.</Text>
+      <Text style={styles.subtext}>You will be redirected to Strava to authorize Ometto.</Text>
     </View>
   );
 }

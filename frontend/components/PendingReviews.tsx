@@ -27,7 +27,7 @@ function Card({ review }: { review: PendingReview }) {
   const { sentRouteId, theirs, error } = review;
 
   let title = `Review of ${trail} waiting to send`;
-  let detail = !isOffline && review.activityId ? "If this hike has no trail yet, choose it in My Rankings." : "It's sent once Cairn can be reached.";
+  let detail = !isOffline && review.activityId ? "If this hike has no trail yet, choose it in My Rankings." : "It's sent once Ometto can be reached.";
   let actions: [string, () => void][] = [['Discard', () => removeReview(review.id)]];
   if (sentRouteId) {
     title = `Review of ${trail} sent`;

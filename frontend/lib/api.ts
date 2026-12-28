@@ -20,8 +20,8 @@ export const timing = {
 /** What stands in front of a server that is down answers with these. */
 const GATEWAY_STATUSES = [502, 503, 504, 520, 521, 522, 523, 524, 530];
 
-const UNREACHABLE = "Can't reach Cairn. Check your connection.";
-const TIMED_OUT = 'Cairn is taking too long to answer. Check your connection and try again.';
+const UNREACHABLE = "Can't reach Ometto. Check your connection.";
+const TIMED_OUT = 'Ometto is taking too long to answer. Check your connection and try again.';
 
 export class ApiError extends Error {
   status: number;
@@ -64,7 +64,7 @@ interface Check {
 let check: Check | null = null;
 let checkFailedAt = 0;
 
-/** Asks Cairn for a sign of life, so nobody waits long for a page that can't come. */
+/** Asks Ometto for a sign of life, so nobody waits long for a page that can't come. */
 function checkCairn(): Check {
   if (check) return check;
   if (getIsOffline() && Date.now() - checkFailedAt < timing.failedCheckLastsMs) {
@@ -99,7 +99,7 @@ function checkCairn(): Check {
   return check;
 }
 
-/** Whether Cairn says it is there within `checkMs`. */
+/** Whether Ometto says it is there within `checkMs`. */
 export const canReachCairn = (): Promise<boolean> => checkCairn().soon.then((answer) => answer === 'up');
 
 /** Calls `/api/v1{path}` and returns the parsed JSON, throwing ApiError on any non-2xx response. */
@@ -160,7 +160,7 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
     gotNoAnswer(startedAt);
     throw new ApiError(isGone ? UNREACHABLE : TIMED_OUT, 0);
   }
-  // Cairn uses these too, so only its health check can say whether it is there
+  // Ometto uses these too, so only its health check can say whether it is there
   if (GATEWAY_STATUSES.includes(response.status)) canReachCairn();
   else answered();
 

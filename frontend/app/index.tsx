@@ -95,12 +95,12 @@ export default function Home() {
 
           <View style={styles.definitionContainer}>
             <View style={styles.wordRow}>
-              <Text style={styles.word} maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
-              <Text style={styles.phonetic}>/keərn/</Text>
+              <Text style={styles.word} maxFontSizeMultiplier={HEADING_SCALE}>ometto</Text>
+              <Text style={styles.phonetic}>oh-MET-toe</Text>
             </View>
             <Text style={styles.partOfSpeech}>noun</Text>
             <Text style={styles.definition}>
-              a mound of rough stones built as a memorial or landmark, typically on a hilltop or skyline.
+              Italian for a cairn, the little stack of stones that shows hikers the way.
             </Text>
           </View>
           <LoadingBar progress={progress} style={styles.splashBar} />
@@ -130,7 +130,7 @@ export default function Home() {
           {/* Hero Section - Dictionary Style */}
           <View style={styles.heroSection}>
             <View style={styles.heroWordRow}>
-              <Text style={styles.heroWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>cairn</Text>
+              <Text style={styles.heroWord} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>ometto</Text>
             </View>
             <Text style={styles.heroPart}>noun • <Text style={styles.heroSubheading}>The social trail network.</Text></Text>
             <Text style={styles.heroDefinition}>

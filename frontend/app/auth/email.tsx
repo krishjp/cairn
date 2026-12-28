@@ -161,7 +161,7 @@ export default function EmailAuth() {
           <Ionicons name="arrow-back" size={24} color={Colors.text} />
         </TouchableOpacity>
         <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{intro.word}</Text>
-        <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>cairn</Text></Text>
+        <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>ometto</Text></Text>
         <Text style={styles.definition}>
           {step === 'code' ? (
             <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code within 5 minutes.</>

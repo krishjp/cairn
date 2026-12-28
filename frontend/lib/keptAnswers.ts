@@ -1,5 +1,5 @@
 /**
- * Which answers are kept on the phone, to show when Cairn can't be reached: what a hiker has already
+ * Which answers are kept on the phone, to show when Ometto can't be reached: what a hiker has already
  * seen of their rankings, friends and trails. Searches, admin pages and exports are not.
  */
 
@@ -30,7 +30,7 @@ export function keptName(path: string, options: Omit<ApiOptions, 'token'> = {}):
 /** No answer at all, or one from what stands in front of a server that is down. */
 export const isUnreachable = (status: number) => status === 0 || (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
 
-/** Set while something on screen may be a kept answer, so it is loaded again once Cairn is back. */
+/** Set while something on screen may be a kept answer, so it is loaded again once Ometto is back. */
 let isStale = false;
 export const showedKept = () => {
   isStale = true;

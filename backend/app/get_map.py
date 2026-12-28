@@ -22,7 +22,7 @@ from app.services.osm_files import (
 )
 
 SERVER = "https://download.geofabrik.de"
-HEADERS = {"User-Agent": "Cairn-Project/1.0"}
+HEADERS = {"User-Agent": "Ometto-Project/1.0"}
 
 
 def _get(url: str, stream: bool = False) -> requests.Response:

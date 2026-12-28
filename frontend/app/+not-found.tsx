@@ -14,7 +14,7 @@ export default function NotFoundScreen() {
       <View style={styles.centered}>
         <Text style={styles.text}>There's nothing at this address.</Text>
         <TouchableOpacity onPress={() => router.replace('/')} style={styles.button} accessibilityRole="button">
-          <Text style={styles.buttonText}>Go to Cairn</Text>
+          <Text style={styles.buttonText}>Go to Ometto</Text>
         </TouchableOpacity>
       </View>
     </Screen>

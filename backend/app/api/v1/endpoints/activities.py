@@ -1,4 +1,4 @@
-"""Hikes people give Cairn directly: logged by hand or uploaded as GPX."""
+"""Hikes people give Ometto directly: logged by hand or uploaded as GPX."""
 
 import uuid
 from datetime import date, datetime, time, timedelta, timezone

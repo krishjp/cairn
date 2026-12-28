@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # treated as production, so forgetting to set it is safe.
     ENVIRONMENT: str = "production"
 
-    PROJECT_NAME: str = "Cairn"
+    PROJECT_NAME: str = "Ometto"
     API_V1_STR: str = "/api/v1"
 
     POSTGRES_USER: str = "cairn_user"
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587  # STARTTLS, or implicit TLS on 465
     SMTP_USERNAME: Optional[str] = None
     SMTP_PASSWORD: Optional[str] = None
-    EMAIL_FROM: str = "Cairn <no-reply@localhost>"
+    EMAIL_FROM: str = "Ometto <no-reply@localhost>"
 
     # One address that signs in with a fixed code and is sent no email, for app store
     # reviewers, who can't read ours. Off unless both are set.

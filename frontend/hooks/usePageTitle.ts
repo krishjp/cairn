@@ -7,10 +7,10 @@ export function usePageTitle(title: string) {
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== 'web') return;
-      document.title = `${title} · Cairn`;
+      document.title = `${title} · Ometto`;
       // So a screen without a title of its own doesn't keep this one
       return () => {
-        document.title = 'Cairn';
+        document.title = 'Ometto';
       };
     }, [title])
   );

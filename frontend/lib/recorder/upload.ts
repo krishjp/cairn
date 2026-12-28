@@ -32,7 +32,7 @@ export async function addToHikes(sessionId: number, userId: string, api: Api): P
   if (trackMeters(points) === 0) throw new Error('This recording is too short to add: it has no distance.');
 
   const date = new Date(session.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const file = new File(Paths.cache, `cairn-hike-${session.id}.gpx`);
+  const file = new File(Paths.cache, `ometto-hike-${session.id}.gpx`);
   file.create({ overwrite: true });
   let result: any;
   try {

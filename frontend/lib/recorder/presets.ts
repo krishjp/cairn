@@ -74,7 +74,7 @@ export function taskOptions(id: PresetId, os: string): LocationTaskOptions {
     // In every preset: without it Android limits a backgrounded app to a few fixes an hour.
     foregroundService: {
       notificationTitle: 'Recording your hike',
-      notificationBody: 'Cairn is saving your track on this phone.',
+      notificationBody: 'Ometto is saving your track on this phone.',
       killServiceOnDestroy: false,
     },
   };

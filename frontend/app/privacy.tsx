@@ -6,7 +6,7 @@ import { CONTACT_EMAIL } from '../constants/Legal';
 const SECTIONS: LegalSection[] = [
   {
     title: 'Who we are',
-    paragraphs: [`Cairn is run by Krish Patel. For any question or request about your information, write to ${CONTACT_EMAIL}.`],
+    paragraphs: [`Ometto is run by Krish Patel. For any question or request about your information, write to ${CONTACT_EMAIL}.`],
   },
   {
     title: 'What we collect',
@@ -49,7 +49,7 @@ const SECTIONS: LegalSection[] = [
     ],
   },
   {
-    title: 'Companies that help run Cairn',
+    title: 'Companies that help run Ometto',
     paragraphs: [
       'Resend delivers our sign-in emails, so it receives your email address.',
       'Cloudflare carries traffic to our website and server, so it processes your network address and what you send and receive.',
@@ -75,7 +75,7 @@ const SECTIONS: LegalSection[] = [
   },
   {
     title: 'Children',
-    paragraphs: ['Cairn is not meant for children under 13, and we do not knowingly collect their information.'],
+    paragraphs: ['Ometto is not meant for children under 13, and we do not knowingly collect their information.'],
   },
   {
     title: 'Changes',
@@ -84,5 +84,5 @@ const SECTIONS: LegalSection[] = [
 ];
 
 export default function PrivacyScreen() {
-  return <LegalPage word="privacy" definition="What Cairn keeps, and who sees it." title="Privacy Policy" sections={SECTIONS} />;
+  return <LegalPage word="privacy" definition="What Ometto keeps, and who sees it." title="Privacy Policy" sections={SECTIONS} />;
 }

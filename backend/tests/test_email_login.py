@@ -327,7 +327,7 @@ def test_email_is_sent_over_verified_tls(anon, monkeypatch):
     link = re.search(r"https?://\S+", text)[0]
     # The same link, as a button rather than written out
     assert code in html and f'href="{link.replace("&", "&amp;")}"' in html
-    assert ">Sign in to Cairn</a>" in html
+    assert ">Sign in to Ometto</a>" in html
     assert html.count("http") == 1
 
 

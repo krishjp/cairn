@@ -14,7 +14,7 @@ _REFUSED = re.compile(
     re.IGNORECASE,
 )
 
-REFUSAL = "That has words Cairn doesn't allow. Please change them and try again."
+REFUSAL = "That has words Ometto doesn't allow. Please change them and try again."
 
 
 def is_refused(text: str | None) -> bool:

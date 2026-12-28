@@ -519,7 +519,7 @@ function PastRecording(props: {
         <Text style={styles.sub}>Adding your hike...</Text>
       ) : session.queuedBy === userId ? (
         <>
-          <Text style={styles.sub}>Waiting for a connection. Cairn adds it by itself the next time it can, with the app open.</Text>
+          <Text style={styles.sub}>Waiting for a connection. Ometto adds it by itself the next time it can, with the app open.</Text>
           <Button variant="quiet" label="Don't add it" disabled={props.disabled} onPress={props.onCancelAdd} />
         </>
       ) : (
@@ -534,7 +534,7 @@ function PastRecording(props: {
           <Button variant="quiet" label={props.hasReview ? 'Change your review' : 'Review it now'} disabled={props.disabled} onPress={() => reviewRecording(session.id)} />
         </>
       )}
-      {session.addedAt !== null && <Text style={styles.sub}>It can't be trimmed any more: Cairn already has this hike as it was added.</Text>}
+      {session.addedAt !== null && <Text style={styles.sub}>It can't be trimmed any more: Ometto already has this hike as it was added.</Text>}
 
       <View style={styles.row}>
         <Button label="Export" variant="quiet" disabled={props.disabled} onPress={props.onExport} />

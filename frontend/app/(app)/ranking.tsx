@@ -201,7 +201,7 @@ export default function Ranking() {
     }
   };
 
-  /** Keeps the review on the phone, to send once Cairn can be reached. */
+  /** Keeps the review on the phone, to send once Ometto can be reached. */
   const keepForLater = async (bucket: number | undefined, wasTried: boolean) => {
     addReview({
       userId: user!.id,
@@ -359,7 +359,7 @@ export default function Ranking() {
         <PageScroll contentContainerStyle={[styles.emptyState, bottomPadding]}>
           <Ionicons name="phone-portrait-outline" size={64} color={Colors.primary} />
           <Text style={styles.emptyTitle} accessibilityRole="header">saved on this phone</Text>
-          <Text style={styles.emptySub}>Cairn sends your review once it can be reached, with the app open. You can rank it against your other hikes then.</Text>
+          <Text style={styles.emptySub}>Ometto sends your review once it can be reached, with the app open. You can rank it against your other hikes then.</Text>
           <DoneButton label="Done" onPress={goBack} />
         </PageScroll>
       </Screen>
@@ -509,7 +509,7 @@ export default function Ranking() {
             </View>
             <Text style={styles.audienceNote}>
               {!isPrivate
-                ? 'Anyone on Cairn can see your score, review and hike, with its map.'
+                ? 'Anyone on Ometto can see your score, review and hike, with its map.'
                 : user?.isPrivate
                   ? "Only your followers can see it. Your score still counts in the trail's average."
                   : "Only followers you follow back can see it. Your score still counts in the trail's average."}

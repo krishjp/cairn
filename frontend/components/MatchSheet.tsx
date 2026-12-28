@@ -32,7 +32,7 @@ interface Props {
   onMatched?: () => void;
 }
 
-/** Finds the trail a recorded hike belongs to, starting from Cairn's suggestion when it has one. */
+/** Finds the trail a recorded hike belongs to, starting from Ometto's suggestion when it has one. */
 export function MatchSheet({ activity, ...props }: Props) {
   return activity && <Match key={activity.id} activity={activity} {...props} />;
 }

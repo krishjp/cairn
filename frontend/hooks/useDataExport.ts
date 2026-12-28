@@ -44,7 +44,7 @@ export function useDataExport() {
     run(async () => {
       try {
         if (state.status === 'ready') {
-          await saveJson('cairn-data.json', await api('/users/me/export', { timeoutMs: 120_000 }));
+          await saveJson('ometto-data.json', await api('/users/me/export', { timeoutMs: 120_000 }));
         } else {
           setState(await api<ExportState>('/users/me/export', { method: 'POST' }));
         }
