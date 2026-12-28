@@ -13,7 +13,7 @@
       "icon": "./assets/Cairn.icon",
       "bundleIdentifier": "com.krishjp.cairn",
       "appleTeamId": "75BH58368Y",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "config": { "usesNonExemptEncryption": false }
     },
     "android": {

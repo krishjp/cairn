@@ -263,7 +263,7 @@ export async function exportRecording(sessionId: number) {
 
   // In the phone's own time, so the name matches when the hiker set out
   const stamp = fileStamp(session.startedAt);
-  const file = new File(Paths.cache, `cairn-${stamp}-${session.preset}-${session.id}.zip`);
+  const file = new File(Paths.cache, `ometto-${stamp}-${session.preset}-${session.id}.zip`);
   file.create({ overwrite: true });
   file.write(zip);
   try {
@@ -280,7 +280,7 @@ export async function exportRecording(sessionId: number) {
 export function tidyUp() {
   getStore().removeOldDeleted(Date.now());
   for (const file of new Directory(Paths.cache).list()) {
-    if (file instanceof File && /^cairn-.*\.(gpx|zip)$/.test(file.name)) file.delete();
+    if (file instanceof File && /^(ometto|cairn)-.*\.(gpx|zip)$/.test(file.name)) file.delete();
   }
   const picked = new Directory(Paths.cache, 'DocumentPicker');
   if (picked.exists) picked.delete();

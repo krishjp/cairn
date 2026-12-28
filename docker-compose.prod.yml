@@ -18,7 +18,7 @@ x-backend: &backend
     SECRET_KEY: ${SECRET_KEY:?set it in .env.production}
     # The API's own address, when the website is hosted somewhere else
     PUBLIC_API_URL: ${API_URL:-${SITE_URL:?set it in .env.production}}
-    ALLOWED_REDIRECT_ORIGINS: cairn-app://,${SITE_URL}
+    ALLOWED_REDIRECT_ORIGINS: cairn-app://,${SITE_URL},${OLD_SITE_URL:-}
     # Safe only because Cloudflare's tunnel is the one way in, and it sets this itself
     CLIENT_IP_HEADER: CF-Connecting-IP
     STRAVA_CLIENT_ID:
