@@ -166,8 +166,8 @@ function RouteDetailScreen() {
     ...(route.images ?? []).filter((photo: any) => photo.credit),
   ];
   const image = images[currentImageIndex % images.length];
-  // Older ratings may have been saved with an empty comment
-  const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim());
+  // Older ratings may have been saved with an empty comment. A review of only photos still shows
+  const reviews = route.reviews[viewMode].filter((review: any) => review.text?.trim() || review.photos?.length);
   // The photo runs behind the status bar, so what sits on it starts below
   const headerHeight = (image ? coverHeight : 72) + insets.top;
   const controlTop = insets.top + (Platform.OS === 'web' ? 16 : 8);
@@ -423,7 +423,7 @@ function RouteDetailScreen() {
                       review.text,
                     ].filter(Boolean).join(', ')}
                   >
-                    <Text style={styles.reviewText}>"{review.text}"</Text>
+                    <Text style={styles.reviewText}>{review.text ? `"${review.text}"` : 'View hike'}</Text>
                   </TouchableOpacity>
                   {review.photos?.length > 0 && (
                     <View style={styles.reviewPhotos}>
