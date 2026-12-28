@@ -1,17 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
 import { useAuth } from '../context/AuthContext';
 import { useFocusBorder } from '../hooks/useFocusBorder';
+import { useReloadWhenBack } from '../hooks/useReloadWhenBack';
+import { ApiError } from '../lib/api';
 import type { RouteProposal } from '../lib/sections';
 import type { LinePoint } from '../lib/trailMap';
 import { LineMap } from './LineMap';
+import { LoadError } from './LoadError';
 import { SheetButton } from './Sheet';
 
 /** The shortest and longest names the server takes. */
 const MIN_LENGTH = 3;
 const MAX_LENGTH = 100;
+
+/** The server may ask a slow map service, and waits this long for it at most, and some. */
+const PREVIEW_TIMEOUT_MS = 45_000;
 
 /** The route with a gap in the recording filled in from mapped paths. */
 interface Preview {
@@ -34,21 +40,22 @@ export function NameRoute({ activityId, proposal, disabled, onSend, onWithdraw }
   const { focusStyle, focusProps } = useFocusBorder();
   const isPending = proposal?.status === 'pending';
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<ApiError | null>(null);
   // Not ready until it is known whether there is an estimate to look at first
   const isReady = preview !== null && name.trim().length >= MIN_LENGTH && !(isPending && name.trim() === proposal.name);
   const estimate = preview?.estimate;
   const send = () => onSend(name.trim(), estimate?.id);
 
-  useEffect(() => {
-    let isCurrent = true;
-    api<Preview>(`/activities/${activityId}/proposal/preview`)
-      .then((found) => isCurrent && setPreview(found))
-      .catch((e) => isCurrent && setProblem(e.message));
-    return () => {
-      isCurrent = false;
-    };
+  const load = useCallback(() => {
+    setProblem(null);
+    api<Preview>(`/activities/${activityId}/proposal/preview`, { timeoutMs: PREVIEW_TIMEOUT_MS })
+      .then(setPreview)
+      .catch(setProblem);
   }, [api, activityId]);
+  useEffect(load, [load]);
+  // No connection, or a busy server or map service. Anything else would only fail again.
+  const canRetry = problem !== null && (problem.status === 0 || problem.status === 429 || problem.status >= 500);
+  useReloadWhenBack(problem?.status === 0, load);
 
   return (
     <>
@@ -58,11 +65,15 @@ export function NameRoute({ activityId, proposal, disabled, onSend, onWithdraw }
       <Text style={styles.text}>
         The first and last tenth of a mile are left off, so nobody sees exactly where you started. Your own hike keeps its full track.
       </Text>
-      {problem && (
-        <Text style={styles.problem} accessibilityRole="alert">
-          {problem}
-        </Text>
-      )}
+      {problem &&
+        (canRetry ? (
+          <LoadError message={problem.message} onRetry={load} />
+        ) : (
+          <Text style={styles.problem} accessibilityRole="alert">
+            {problem.message}
+          </Text>
+        ))}
+      {!preview && !problem && <Text style={styles.text}>Checking your recording…</Text>}
       {estimate && preview?.line && (
         <>
           <Text style={styles.text}>
