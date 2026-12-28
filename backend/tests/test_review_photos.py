@@ -1,5 +1,6 @@
 import io
 
+import pytest
 from geoalchemy2.shape import to_shape
 from PIL import Image
 
@@ -311,3 +312,20 @@ def test_a_private_review_of_only_photos_stays_off(client, session):
     page = client.get(f"{API}/ranking/route/{route.id}").json()
 
     assert page["reviews"]["global"] == []
+
+
+@pytest.mark.parametrize("who_blocks", ["viewer", "hiker"])
+def test_a_block_takes_the_photos_off_the_trail(client, session, who_blocks):
+    hiker, route, hike = reviewed_hike(client, session)
+    photo = upload(client, hike["id"]).json()
+    viewer = person(session, "viewer")
+    blocker, blocked = (viewer, hiker) if who_blocks == "viewer" else (hiker, viewer)
+    as_user(blocker)
+    assert client.post(f"{API}/blocks/{blocked.id}").status_code == 204
+
+    as_user(viewer)
+    assert on_trail(client, route) == []
+
+    # Others still see it
+    as_user(person(session, "stranger"))
+    assert on_trail(client, route) == [photo["id"]]

@@ -1047,7 +1047,7 @@ def get_route_detail(
         "reviews": {"friends": friends_list, "global": global_list},
         "my_reviews": my_reviews,
         "my_hikes": my_hikes,
-        "hiker_photos": public_photos(route_id, session),
+        "hiker_photos": public_photos(route_id, current_user.id, session),
         "show_scores": show_scores,
         "hikes_until_scores": remaining,
     }

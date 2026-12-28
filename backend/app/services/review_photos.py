@@ -34,6 +34,7 @@ from app.models.models import (
     as_utc,
     start_of,
 )
+from app.services.blocking import blocked_with
 from app.services.matching import near_line
 from app.services.ranking_service import visible_to
 from app.services.trail_line import TrailLine
@@ -290,18 +291,21 @@ def offer_cover(
         _keep_cover(route_id, new[0], session)
 
 
-def public_photos(route_id: int, session: Session) -> list[dict]:
+def public_photos(route_id: int, viewer_id: uuid.UUID, session: Session) -> list[dict]:
     """
     The photos on a trail's reviews that everyone may see: the cover, then the rest
-    with the latest hikes first.
+    with the latest hikes first. Leaves out anyone the viewer has blocked, or who has
+    blocked them.
     """
+    blocked = set(session.exec(blocked_with(viewer_id)).scalars())
     rows = session.exec(
         _public(route_id)
+        .where(Activity.user_id.not_in(blocked))
         .order_by(Activity.start_date.desc().nulls_last(), ReviewPhoto.created_at)
         .limit(MAX_ON_TRAIL)
     ).all()
     cover = _cover(route_id, session) if rows else None
-    if cover:
+    if cover and cover[4].user_id not in blocked:
         others = [row for row in rows if row[0] != cover[0]]
         rows = [cover, *others][:MAX_ON_TRAIL]
     # Each says which hike it is from, so that its review can be opened
