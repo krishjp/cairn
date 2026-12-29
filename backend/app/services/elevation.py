@@ -87,9 +87,14 @@ def _ask(points: list) -> list[float]:
     return found
 
 
+def sample_points(line: TrailLine) -> list[tuple[float, float]]:
+    """Where along the line heights are wanted."""
+    return [line.point_at(at) for at in _positions(line.length)]
+
+
 def fetch_heights(line: TrailLine) -> list[float]:
     """Heights along the line. Takes up to minutes, so never while someone waits."""
-    points = [line.point_at(at) for at in _positions(line.length)]
+    points = sample_points(line)
     heights = []
     for first in range(0, len(points), POINTS_PER_REQUEST):
         for wait in (*RETRY_WAITS_S, None):

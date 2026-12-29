@@ -173,7 +173,7 @@ Trail pages show how much a trail climbs once its heights are stored. After an i
 docker compose exec backend python -m app.add_elevation
 ```
 
-It asks the USGS's [3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which needs no key, for the height every 30 metres of each trail that has none or whose line has changed. That takes a few seconds to a minute per trail. Each one is saved when it's done, so it can be stopped and run again. If the USGS doesn't answer for three trails in a row, it stops.
+It takes the height every 30 metres of each trail that has none or whose line has changed from the USGS's [3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which needs no key. It downloads the program's files for the areas it needs into `backend/map_data/dem`, about 50 MB for each degree square, and keeps them. Where there's no file, it asks the program's service instead, which takes a few seconds to a minute per trail. Each one is saved when it's done, so it can be stopped and run again. If the USGS doesn't answer for three trails in a row, it stops.
 
 *   Trails that the USGS doesn't have all of, such as most abroad, are left out. They are asked for again each time.
 *   A trail whose line has changed shows no climb until this has run.

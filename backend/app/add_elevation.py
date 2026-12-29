@@ -15,7 +15,9 @@ from app.services.elevation import (
     elevation_from,
     fetch_heights,
     line_key,
+    sample_points,
 )
+from app.services.elevation_files import file_name, heights
 from app.services.trail_line import TrailLine
 
 # After this many trails in a row without an answer, the USGS is down
@@ -31,7 +33,13 @@ def trails_to_do(session: Session) -> list[int]:
         .where(CanonicalRoute.parent_id.is_(None))
         .order_by(CanonicalRoute.id)
     ).all()
-    return [id for id, geometry, key in rows if key != line_key(TrailLine.of(geometry))]
+    todo = []
+    for id, geometry, key in rows:
+        line = TrailLine.of(geometry)
+        if key != line_key(line):
+            todo.append((file_name(*line.point_at(0)) or "", id))
+    # By elevation file, so that each is read once and few are held
+    return [id for _, id in sorted(todo)]
 
 
 def save(route_id: int, key: str, fields: dict, session: Session) -> bool:
@@ -66,7 +74,8 @@ def add_elevation(session: Session) -> bool:
         name, line = trail.name, TrailLine.of(trail.geometry)
         session.commit()  # Holds nothing in the database during the slow part
         try:
-            fields = elevation_from(line, fetch_heights(line))
+            found = heights(sample_points(line)) or fetch_heights(line)
+            fields = elevation_from(line, found)
         except NoCoverage:
             in_a_row = 0
             result = "the USGS doesn't have all of it, so left out"

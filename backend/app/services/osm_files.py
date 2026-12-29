@@ -95,6 +95,8 @@ class FileAnswers:
     areas: List[Element]
     cut_off: set[int] = field(default_factory=set)
     cut_off_areas: List[str] = field(default_factory=list)
+    # Paths without a name. Never trails, but the way to one can go along them
+    links: List[Element] = field(default_factory=list)
 
 
 @dataclass
@@ -220,6 +222,25 @@ def _is_wanted(tags) -> bool:
         or tags.get("natural") == "water"
         or is_named_area(tags)
     )
+
+
+def _unnamed_paths(path: Path, area: BaseGeometry) -> List[Element]:
+    """Paths without a name that are open to people, in an area."""
+    found = []
+    for way in osmium.FileProcessor(str(path)).with_locations():
+        if not way.is_way() or "name" in way.tags:
+            continue
+        kind = way.tags.get("highway")
+        closed = {way.tags.get("access"), way.tags.get("foot")} & set(NO_ENTRY)
+        if kind not in (*PATH_KINDS, "pedestrian") or closed:
+            continue
+        points = [(n.lon, n.lat) for n in way.nodes if n.location.valid()]
+        if len(points) > 1 and LineString(points).intersects(area):
+            geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
+            tags = {"highway": kind}
+            element = {"type": "way", "id": way.id, "tags": tags, "geometry": geometry}
+            found.append(element)
+    return found
 
 
 def _roads_meeting(nodes: Collection[int], path: Path) -> List[Element]:
@@ -465,6 +486,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             n: at for way in reached.values() for n, at in zip(way.nodes, way.coords)
         }
         roads = _roads_meeting(path_nodes, small)
+        links = _unnamed_paths(small, area.buffer(edge_degrees, join_style="mitre"))
 
     ways = _by_id(way for way in local.ways.values() if way.line is not None)
     inside = [way for way in ways if way.line.intersects(area)]
@@ -516,6 +538,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         context=context,
         access=access,
         areas=areas,
+        links=links,
         cut_off={relation.id for relation in routes if _is_cut_off(relation, data)},
         cut_off_areas=[
             area["tags"]["name"]

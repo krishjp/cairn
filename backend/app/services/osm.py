@@ -256,6 +256,21 @@ def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
     return _overpass(query)
 
 
+def fetch_links(bbox: str) -> Optional[List[Dict[str, Any]]]:
+    """
+    Paths without a name that are open to people. Never trails, but the way to one can
+    go along them. None if that failed: without them, ways there go the long way round.
+    """
+    kinds = "|".join((*PATH_KINDS, "pedestrian"))
+    query = f"""
+    [out:json][timeout:180];
+    way["highway"~"^({kinds})$"][!"name"]
+      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});
+    out geom;
+    """
+    return _overpass(query)
+
+
 def fetch_areas(bbox: str) -> Optional[List[Area]]:
     """The parks and forests that touch a bounding box. None if that failed."""
     elements = _overpass(areas_query(bbox))
@@ -789,6 +804,8 @@ class _Answers:
     # Ids of routes, and names of parks, that a file doesn't have all of
     cut_off: set[int] = field(default_factory=set)
     cut_off_areas: List[str] = field(default_factory=list)
+    # Paths without a name. None if they couldn't be fetched
+    links: Optional[List[Dict[str, Any]]] = field(default_factory=list)
 
 
 def _from_file(bbox: str) -> Optional[_Answers]:
@@ -808,6 +825,7 @@ def _from_file(bbox: str) -> Optional[_Answers]:
         paths=found.paths,
         context=found.context,
         access=found.access,
+        links=found.links,
         areas=read_areas(found.areas) if areas is None else areas,
         source=f"{map_file.name}, from {map_date(map_file) or 'an unknown date'}",
         cut_off=found.cut_off,
@@ -825,6 +843,7 @@ def _from_server(bbox: str) -> _Answers:
         paths=paths,
         context=fetch_trail_context(bbox),
         access=fetch_access(bbox),
+        links=fetch_links(bbox),
         areas=fetch_areas(bbox),
     )
 
@@ -852,10 +871,10 @@ def fetch_map_data(bbox: str) -> MapData:
         return data
     if data.context is None:
         data.missing.append("the named places along the trails")
-    if found.access is None:
+    if found.access is None or found.links is None:
         data.missing.append("where the trails can be reached")
     else:
-        network = found.routes + found.paths
+        network = found.routes + found.paths + found.links
         data.network = PathNetwork(network, found.access, bbox)
     data.official = fetch_official_trails(bbox)
     if data.official is None:

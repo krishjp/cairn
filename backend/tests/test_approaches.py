@@ -23,7 +23,13 @@ from app.models.models import (
     User,
 )
 from app.services import osm
-from app.services.approaches import PathNetwork, join_way, keep_as_is, start_at
+from app.services.approaches import (
+    PathNetwork,
+    add_full_hikes,
+    join_way,
+    keep_as_is,
+    start_at,
+)
 from app.services.trail_line import TrailLine
 from app.services.trail_rules import have_same_name, name_via
 
@@ -355,3 +361,45 @@ def test_waiting_trails_are_found_by_name(client, session):
     assert found(" search_me ") == (1, ["Search_Me Falls"])
     assert found("h_m") == (1, ["Search_Me Falls"])
     assert found("%") == (0, [])
+
+
+def test_a_clear_way_adds_the_whole_hike_once(client, session, load):
+    # Parking where the road meets the path
+    parking = place(15, VALLEY[0], amenity="parking", name="Valley Parking")
+    route = load(access=[*ACCESS, parking])
+
+    both = ["Summit Trail via Valley Trail", "Summit Trail via Ridge Trail"]
+    assert add_full_hikes(session, dry_run=True) == both
+    assert waiting(client)["total"] == 1
+    assert add_full_hikes(session) == both
+
+    whole = session.exec(
+        select(CanonicalRoute).where(
+            CanonicalRoute.name == "Summit Trail via Valley Trail"
+        )
+    ).one()
+    session.refresh(route)
+    assert route.length_m == pytest.approx(667, abs=2)  # The short one stays
+    assert whole.length_m == pytest.approx(3337 + 667, abs=5)
+    assert waiting(client)["total"] == 0
+    load(access=[*ACCESS, parking])
+    assert add_full_hikes(session) == []
+
+
+def test_a_way_from_a_bare_road_still_waits(client, session, load):
+    # Without the named trailhead on the other side
+    load(access=ACCESS[:2])
+    assert add_full_hikes(session) == []
+    assert waiting(client)["total"] == 2  # Neither short trail has a named start
+
+
+def test_a_start_along_the_same_way_adds_no_second_hike(session, load):
+    # Parking at the road, and more 1.1 km up the same trail
+    lots = [
+        place(15, VALLEY[0], amenity="parking", name="Valley Parking"),
+        place(16, VALLEY[1], amenity="parking", name="Upper Parking"),
+    ]
+    load(access=[*ACCESS[:2], *lots])
+    assert [n for n in add_full_hikes(session) if n.startswith("Summit")] == [
+        "Summit Trail via Valley Trail"
+    ]

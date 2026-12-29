@@ -18,6 +18,7 @@ from sqlmodel import Session, func, select
 
 from app.add_elevation import add_elevation
 from app.add_places import add_places
+from app.services.approaches import add_full_hikes
 from app.check_closures import check_closures
 from app.core.constants import PARKS
 from app.core.db import engine
@@ -43,6 +44,7 @@ def steps(bbox: str, map_region: str | None) -> list[tuple[str, Callable]]:
     return download + [
         # Also sets where trails start, their parks, and what the official maps differ on
         ("trails, parks and official maps", lambda: seed_canonical_routes(bbox)),
+        ("full hikes", with_session(lambda s: add_full_hikes(s) and None)),
         ("descriptions and photos", lambda: enrich(only_new=True)),
         ("towns and states", with_session(add_places)),
         ("climbs", with_session(add_elevation)),
