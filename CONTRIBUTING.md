@@ -1,6 +1,6 @@
-# Contributing to Cairn
+# Contributing to Ometto
 
-Thank you for your interest in improving Cairn! This document outlines our development standards and upcoming goals.
+Thank you for your interest in improving Ometto! This document outlines our development standards and upcoming goals.
 
 ## Development and Testing
 

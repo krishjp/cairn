@@ -1,6 +1,6 @@
-# Cairn: Trail Rankings
+# Ometto: Trail Rankings
 
-Cairn is a social platform for hikers to log hikes (by hand, with the phone recorder, from a GPX file or from Strava) and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
+Ometto is a social platform for hikers to log hikes (by hand, with the phone recorder, from a GPX file or from Strava) and rank trails using a Bayesian ranking engine (TrueSkill model). It bridges the gap between variable GPS tracks and static "Canonical Routes" to create definitive leaderboards within social circles.
 
 ---
 
@@ -103,7 +103,7 @@ graph TD
 ## Core Modules
 
 ### 1. Ingestion & Geometry Matching
-Cairn automatically identifies which trail a user hiked by comparing their raw GPS stream against "Canonical Routes" seeded from OpenStreetMap.
+Ometto automatically identifies which trail a user hiked by comparing their raw GPS stream against "Canonical Routes" seeded from OpenStreetMap.
 
 *   **Matching Logic:** Implemented using `Shapely`. A hike matches a trail when at least 80% of it is within 20 meters of the trail and it covers the trail from end to end. A hike on part of a longer trail gets a suggested section, which can be ranked like a trail. One that went along several trails can be ranked on each.
 *   **Automated Enrichment:** New trails are automatically enriched with descriptions from Wikipedia and credited photos of landmarks they pass from Wikimedia Commons.
@@ -112,7 +112,7 @@ Cairn automatically identifies which trail a user hiked by comparing their raw G
 *   **Reading without a signal:** The phone shows the feed, rankings, trails and hikes as last seen.
 *   **Reviewing without a signal:** Write it right after a hike. The phone sends it later, never over a newer review without asking, and then you rank it.
 *   **Photos:** Up to 10 on each review, and a profile picture. They are stored without location or camera data. The phone keeps the small copies it has shown, so lists have them without a signal.
-*   **Your Data:** People can export everything they gave Cairn, delete their account, and sign out every device.
+*   **Your Data:** People can export everything they gave Ometto, delete their account, and sign out every device.
 
 ### Adding a region
 One command loads an area's trails from OpenStreetMap and everything else there is a source for: official trails, parks, descriptions, photos, towns, climbs, notices and closures. Back up first. It can be run again to finish, or to pick up map changes.
@@ -144,7 +144,7 @@ The **Mountain Circle** feed aggregates hiking activities from the user and thei
 
 ## UI & Design Philosophy
 
-Cairn follows a premium **"Dictionary-Style"** aesthetic:
+Ometto follows a premium **"Dictionary-Style"** aesthetic:
 *   **Architectural Layouts:** Sharp lines and nature-inspired dark mode.
 *   **Dual Viewports:** Seamlessly toggle between social feeds and personal rankings.
 *   **Contextual Splash:** Loading screens that define the platform's philosophy.
