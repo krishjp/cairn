@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import tuple_
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -328,6 +329,8 @@ def hiker_photos(user: User, viewer_id: uuid.UUID, session: Session) -> list[dic
     """The photos on one hiker's reviews that this person may see, latest first."""
     rows = session.exec(
         select(ReviewPhoto.id, ReviewPhoto.created_at, Activity)
+        # The day of another's hike depends on where its trail is
+        .options(selectinload(Activity.canonical_route))
         .join(HikeReview, HikeReview.activity_id == ReviewPhoto.activity_id)
         .join(Activity, Activity.id == HikeReview.activity_id)
         .join(

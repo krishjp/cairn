@@ -472,18 +472,22 @@ def start_of(activity: "Activity") -> Optional[datetime]:
 def day_of(activity: "Activity") -> Optional[datetime]:
     """
     When a hike was, as others are told it: the day without the time, which can say
-    when someone left home.
+    when someone left home. Midnight with no zone, so it reads as that day anywhere.
     """
     start = activity.start_date
-    # A day chosen by hand has no time to hide, nor a time of day to correct for
-    if start is None or activity.date_edited or start.time() == time.min:
-        return start_of(activity)
-    # The day where the trail is, as near as its longitude tells
-    trail = activity.canonical_route
-    hours = round(to_shape(trail.geometry).bounds[0] / 15) if trail else 0
-    day = (as_utc(start) + timedelta(hours=hours)).date()
-    # Noon, so that it reads as the same day in nearly every time zone
-    return datetime.combine(day, time(12), tzinfo=timezone.utc)
+    if start is None:
+        return None
+    # A day chosen or logged by hand is already the hiker's own
+    by_hand = activity.date_edited or (
+        activity.source == SOURCE_MANUAL and start.time() == time.min
+    )
+    day = start.date()
+    if not by_hand:
+        # The day where the trail is, as near as its longitude tells
+        trail = activity.canonical_route
+        hours = round(to_shape(trail.geometry).bounds[0] / 15) if trail else 0
+        day = (as_utc(start) + timedelta(hours=hours)).date()
+    return datetime.combine(day, time.min)
 
 
 def hiked_on_trail(activity: "Activity") -> dict:

@@ -241,12 +241,12 @@ def test_others_are_told_the_day_of_a_hike_not_the_time(
     client, session, friend, trail, started, day
 ):
     hike = review(session, friend, trail, start_date=started)
-    noon = f"{day}T12:00:00"
-    assert open_hike(client, hike).json()["start_date"].startswith(noon)
+    told = f"{day}T00:00:00"
+    assert open_hike(client, hike).json()["start_date"] == told
     for path in ("strava/feed", f"strava/activities?user_id={friend.id}"):
         found = client.get(f"{API}/{path}").json()
         found = found["activities"] if isinstance(found, dict) else found
-        assert [a["start_date"].startswith(noon) for a in found] == [True]
+        assert [a["start_date"] for a in found] == [told]
 
 
 def test_the_time_of_my_own_hike_stays(client, session, me, trail):
@@ -263,7 +263,12 @@ def test_the_day_is_the_one_where_the_trail_is():
     # 6:30 in the evening there, and already the next day in UTC
     hike = Activity(source="gpx", start_date=datetime(2026, 5, 2, 1, 30))
     hike.canonical_route = west
-    assert day_of(hike).isoformat() == "2026-05-01T12:00:00+00:00"
+    assert day_of(hike).isoformat() == "2026-05-01T00:00:00"
+    # A recording can start at midnight UTC on the dot
+    hike.start_date = datetime(2026, 5, 2)
+    assert day_of(hike).isoformat() == "2026-05-01T00:00:00"
+    hike.source = "manual"
+    assert day_of(hike).isoformat() == "2026-05-02T00:00:00"
 
 
 def test_the_feed_says_when_a_review_was_posted(client, session, friend, trail):
