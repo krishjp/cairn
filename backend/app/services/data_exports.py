@@ -18,7 +18,7 @@ from sqlmodel import Session, delete, update
 from app.models.models import DataExport, User
 from app.services.account_data import export_account
 
-# As long as the photo links inside it work
+# It holds everything about someone, so not for long
 KEPT_FOR = timedelta(days=1)
 # One not made by then was lost, such as to a restart
 GIVEN_UP_AFTER = timedelta(minutes=10)

@@ -10,6 +10,19 @@ export function daysAgo(days: number): string {
   return toDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
 }
 
+/** How long ago something was posted, or its date once that is a week or more. */
+export function timeAgo(when: string, now = new Date()): string {
+  const then = new Date(when);
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  // Also when this phone's clock is a little behind the server's
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return count(minutes, 'minute');
+  if (minutes < 24 * 60) return count(Math.floor(minutes / 60), 'hour');
+  const days = Math.floor(minutes / (24 * 60));
+  return days < 7 ? count(days, 'day') : then.toLocaleDateString();
+}
+
 /** The days of a month in six rows of seven starting on Sunday, with null for the blanks around them. */
 export function monthGrid(year: number, month: number): (string | null)[][] {
   const blanks = new Date(year, month, 1).getDay();

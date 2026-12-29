@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
+import { timeAgo } from '../lib/date';
 import { formatDuration, formatMiles } from '../lib/format';
 import { onTrail, RouteProposal, Suggestion } from '../lib/sections';
 import { BUTTON_TEXT, Radius, Spacing } from '../constants/Layout';
@@ -99,9 +100,11 @@ export function ActivityCard({ item, isRankView, isStaging, rank, showScores, us
         >
           {item.user_name || userName || 'Explorer'}
         </Text>
-        {/* Friends get no date for a hike from Strava */}
+        {/* When the review was posted. Lists of one's own trails have none, so the hike's date */}
         <Text style={styles.dateText}>
-          {item.start_date ? ` • ${new Date(item.start_date).toLocaleDateString()}` : ''}
+          {item.reviewed_at
+            ? ` • ${timeAgo(item.reviewed_at)}`
+            : item.start_date ? ` • ${new Date(item.start_date).toLocaleDateString()}` : ''}
           {item.is_private ? ' • Friends only' : ''}
         </Text>
         {isStaging && (

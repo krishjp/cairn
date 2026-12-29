@@ -1,8 +1,9 @@
 from typing import Optional, List
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import uuid
 from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
+from geoalchemy2.shape import to_shape
 from sqlalchemy import (
     LargeBinary,
     BigInteger,
@@ -466,6 +467,23 @@ def start_of(activity: "Activity") -> Optional[datetime]:
     if activity.source == SOURCE_MANUAL and not activity.part_of_id:
         return activity.start_date
     return as_utc(activity.start_date)
+
+
+def day_of(activity: "Activity") -> Optional[datetime]:
+    """
+    When a hike was, as others are told it: the day without the time, which can say
+    when someone left home.
+    """
+    start = activity.start_date
+    # A day chosen by hand has no time to hide, nor a time of day to correct for
+    if start is None or activity.date_edited or start.time() == time.min:
+        return start_of(activity)
+    # The day where the trail is, as near as its longitude tells
+    trail = activity.canonical_route
+    hours = round(to_shape(trail.geometry).bounds[0] / 15) if trail else 0
+    day = (as_utc(start) + timedelta(hours=hours)).date()
+    # Noon, so that it reads as the same day in nearly every time zone
+    return datetime.combine(day, time(12), tzinfo=timezone.utc)
 
 
 def hiked_on_trail(activity: "Activity") -> dict:
