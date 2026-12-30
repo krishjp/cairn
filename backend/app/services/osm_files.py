@@ -63,6 +63,8 @@ ROAD_KINDS = (
     "service",
 )
 NO_ENTRY = ("no", "private")
+# Any of these closes a road to drivers, even one open to people on foot
+DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 # How near a trail places, lakes, and parking or stops are looked for, in metres
 PLACE_REACH_M = 150.0
 WATER_REACH_M = 200.0
@@ -224,23 +226,60 @@ def _is_wanted(tags) -> bool:
     )
 
 
-def _unnamed_paths(path: Path, area: BaseGeometry) -> List[Element]:
-    """Paths without a name that are open to people, in an area."""
-    found = []
+def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
+    """The ways of these highway kinds open to people in an area, with their nodes."""
+    area, found = _box(bbox), []
+    for way in osmium.FileProcessor(str(map_file)).with_locations():
+        if not way.is_way() or way.tags.get("highway") not in kinds:
+            continue
+        foot = way.tags.get("foot")
+        if foot in NO_ENTRY or (
+            way.tags.get("access") in NO_ENTRY and foot not in ("yes", "designated")
+        ):
+            continue
+        nodes = [(n.ref, n.lon, n.lat) for n in way.nodes if n.location.valid()]
+        if len(nodes) > 1 and LineString([n[1:] for n in nodes]).intersects(area):
+            found.append(
+                {
+                    "nodes": [ref for ref, _, _ in nodes],
+                    "geometry": [{"lon": lon, "lat": lat} for _, lon, lat in nodes],
+                    "tags": {"highway": way.tags.get("highway")},
+                }
+            )
+    return found
+
+
+def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
+    """
+    What else the way to a trail can go along, in an area: paths without a name that
+    are open to people, and roads closed to drivers. The second list is those roads.
+    """
+    found, gated = [], []
     for way in osmium.FileProcessor(str(path)).with_locations():
-        if not way.is_way() or "name" in way.tags:
+        if not way.is_way():
             continue
         kind = way.tags.get("highway")
-        closed = {way.tags.get("access"), way.tags.get("foot")} & set(NO_ENTRY)
-        if kind not in (*PATH_KINDS, "pedestrian") or closed:
+        is_gated = _is_gated_road(way.tags)
+        if not is_gated:
+            closed = {way.tags.get("access"), way.tags.get("foot")} & set(NO_ENTRY)
+            if "name" in way.tags or kind not in (*PATH_KINDS, "pedestrian") or closed:
+                continue
+        nodes = [(n.ref, (n.lon, n.lat)) for n in way.nodes if n.location.valid()]
+        points = [at for _, at in nodes]
+        if len(points) < 2:
             continue
-        points = [(n.lon, n.lat) for n in way.nodes if n.location.valid()]
-        if len(points) > 1 and LineString(points).intersects(area):
-            geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
-            tags = {"highway": kind}
-            element = {"type": "way", "id": way.id, "tags": tags, "geometry": geometry}
-            found.append(element)
-    return found
+        line = LineString(points)
+        if not line.intersects(area):
+            continue
+        tags = {"highway": kind}
+        if is_gated and "name" in way.tags:
+            tags["name"] = way.tags["name"]
+        geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
+        found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
+        if is_gated:
+            ids = [ref for ref, _ in nodes]
+            gated.append(_Way(way.id, tags, ids, points, line))
+    return found, gated
 
 
 def _roads_meeting(nodes: Collection[int], path: Path) -> List[Element]:
@@ -320,7 +359,20 @@ def _is_named_path(tags: Dict[str, str]) -> bool:
 
 
 def _is_road(tags: Dict[str, str]) -> bool:
-    return tags.get("highway") in ROAD_KINDS and tags.get("access") not in NO_ENTRY
+    """Whether people can drive on it. motorcar, the narrower tag, has the last word."""
+    if tags.get("highway") not in ROAD_KINDS:
+        return False
+    if tags.get("motorcar") == "yes":
+        return True
+    return not any(tags.get(key) in NO_ENTRY for key in DRIVING_TAGS)
+
+
+def _is_gated_road(tags: Dict[str, str]) -> bool:
+    """A road closed to drivers that people can walk, such as a fire road."""
+    closed = {tags.get("access"), tags.get("foot")} & set(NO_ENTRY)
+    if tags.get("highway") not in ROAD_KINDS or _is_road(tags):
+        return False
+    return not closed or tags.get("foot") in ("yes", "designated")
 
 
 def _is_place(tags: Dict[str, str]) -> bool:
@@ -482,11 +534,14 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             for way in route_ways.values()
             if way.line is not None and way.line.intersects(area)
         }
+        links, gated = _links(small, area.buffer(edge_degrees, join_style="mitre"))
+        # A gate, where the road people drive on goes on as one they walk, is a start
         path_nodes = {
-            n: at for way in reached.values() for n, at in zip(way.nodes, way.coords)
+            n: at
+            for way in (*reached.values(), *gated)
+            for n, at in zip(way.nodes, way.coords)
         }
         roads = _roads_meeting(path_nodes, small)
-        links = _unnamed_paths(small, area.buffer(edge_degrees, join_style="mitre"))
 
     ways = _by_id(way for way in local.ways.values() if way.line is not None)
     inside = [way for way in ways if way.line.intersects(area)]
@@ -518,7 +573,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         for id in sorted(crossings)
     ]
     access += [road for road in roads if "name" in road["tags"]]
-    near_paths = _Near(reached.values())
+    near_paths = _Near([*reached.values(), *gated])
     access += _centered(local, _is_open_parking, near_paths, STOP_REACH_M)
     access += [
         _node(id, tags, at)
