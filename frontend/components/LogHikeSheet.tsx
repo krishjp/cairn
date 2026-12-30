@@ -166,9 +166,13 @@ export function Calendar({ value, onChange }: { value: string; onChange: (day: s
   // No day yet opens on this month, with none picked
   const [year, monthNumber] = (value || today).split('-').map(Number);
   const [month, setMonth] = useState(new Date(year, monthNumber - 1, 1));
-  const move = (months: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + months, 1));
   const now = new Date();
-  const isThisMonth = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
+  const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  // A year on from late last year would be in the future, so it stops at this month
+  const move = (months: number) =>
+    setMonth(new Date(Math.min(new Date(month.getFullYear(), month.getMonth() + months, 1).getTime(), thisMonth.getTime())));
+  const isThisYear = month.getFullYear() === now.getFullYear();
+  const isThisMonth = isThisYear && month.getMonth() === now.getMonth();
 
   return (
     <View style={styles.calendar}>
@@ -179,6 +183,7 @@ export function Calendar({ value, onChange }: { value: string; onChange: (day: s
           {month.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
         </Text>
         <MonthButton icon="chevron-forward" label="Next month" onPress={() => move(1)} disabled={isThisMonth} />
+        <MonthButton icon="play-forward" label="Next year" onPress={() => move(12)} disabled={isThisYear} />
       </View>
       <View style={styles.week}>
         {WEEKDAYS.map((weekday, i) => (
