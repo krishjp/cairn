@@ -1,5 +1,7 @@
 """Heights from the USGS's files, with a small one made up."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import requests
@@ -83,3 +85,52 @@ def test_a_failed_download_leaves_nothing_behind(monkeypatch):
     monkeypatch.setattr(requests, "get", get)
     assert elevation_files.heights([(-90.5, 40.5)]) is None
     assert [p.name for p in elevation_files.FOLDER.iterdir()] == ["n41w101.tif"]
+
+
+class Answer:
+    """A download in two halves, with something happening between them."""
+
+    status_code = 200
+
+    def __init__(self, content, between=lambda: None):
+        self.content, self.between = content, between
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, _):
+        half = len(self.content) // 2
+        yield self.content[:half]
+        self.between()
+        yield self.content[half:]
+
+
+def test_two_downloads_of_a_file_at_once_dont_mix(monkeypatch):
+    seen = []
+
+    def other_import():
+        monkeypatch.setattr(requests, "get", lambda *_, **__: Answer(b"abcdef"))
+        seen.append(elevation_files.download("n41w091").read_bytes())
+
+    monkeypatch.setattr(
+        requests, "get", lambda *_, **__: Answer(b"abcdef", other_import)
+    )
+    path = elevation_files.download("n41w091")
+    assert seen == [b"abcdef"]
+    assert path.read_bytes() == b"abcdef"
+    assert not list(elevation_files.FOLDER.glob("*.part"))
+
+
+def test_a_folder_that_cant_be_cleaned_up_means_no_answer(monkeypatch):
+    def fails(*_, **__):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(requests, "get", fails)
+    monkeypatch.setattr(Path, "unlink", fails)
+    assert elevation_files.heights([(-90.5, 40.5)]) is None
