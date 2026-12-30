@@ -2,6 +2,8 @@
 {
   "name": "cairn",
   "compatibility_date": "2026-12-25",
+  // Required by `wrangler preview`, which builds a branch. Custom domains stay above
+  "previews": {},
   "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
   // The old address stays, since builds already installed link to it
   "routes": [
