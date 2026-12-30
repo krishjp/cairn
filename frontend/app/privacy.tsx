@@ -54,7 +54,7 @@ const SECTIONS: LegalSection[] = [
       'Resend delivers our sign-in emails, so it receives your email address.',
       'Cloudflare carries traffic to our website and server, so it processes your network address and what you send and receive.',
       'If your recording has a gap and you ask to name it as a new route, our server asks an OpenStreetMap query service (Overpass) for the paths around the gap. It receives that map area, not your name, account, or the rest of your track.',
-      'Maps and trail pictures are loaded straight from OpenFreeMap, Amazon Web Services (terrain tiles), and Wikimedia. They receive your network address and which map areas or pictures you ask for.',
+      'Maps and trail pictures are loaded straight from OpenFreeMap, Amazon Web Services (terrain tiles), Wikimedia, and, if you choose them on the Explore map, the U.S. Geological Survey (satellite and topographic maps) and OpenStreetMap (activity). They receive your network address and which map areas or pictures you ask for.',
       'We may also disclose information if the law requires it.',
     ],
   },

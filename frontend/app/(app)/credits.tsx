@@ -26,13 +26,23 @@ const SOURCES: { name: string; text: string; links: [string, string][] }[] = [
     links: [['About the data', OSM], ['Licence', 'https://opendatacommons.org/licenses/odbl/1-0/']],
   },
   {
+    name: 'OpenStreetMap GPS traces',
+    text: 'Activity on the Explore map is drawn from GPS tracks that people have shared with OpenStreetMap.',
+    links: [['Public GPS traces', 'https://www.openstreetmap.org/traces']],
+  },
+  {
+    name: 'GeoNames',
+    text: 'Towns in search, under CC BY 4.0.',
+    links: [['GeoNames', 'https://www.geonames.org'], ['Licence', 'https://creativecommons.org/licenses/by/4.0/']],
+  },
+  {
     name: 'OpenFreeMap and OpenMapTiles',
     text: 'Background maps: OpenFreeMap © OpenMapTiles, with data from OpenStreetMap.',
     links: [['OpenFreeMap', 'https://openfreemap.org'], ['OpenMapTiles', 'https://www.openmaptiles.org/']],
   },
   {
     name: 'U.S. Geological Survey',
-    text: 'Map services and data available from U.S. Geological Survey, National Geospatial Program. Climbs and elevation charts use its heights.',
+    text: 'Map services and data available from U.S. Geological Survey, National Geospatial Program. Climbs and elevation charts use its heights, and Explore its satellite and topographic maps.',
     links: [['USGS', 'https://www.usgs.gov']],
   },
   {

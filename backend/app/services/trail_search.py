@@ -6,11 +6,15 @@ finds every Baldy trail, and "half dom" finds Half Dome.
 import re
 import unicodedata
 
+from sqlalchemy import Text, cast
 from sqlmodel import and_, case, func, or_
+
+from app.models.models import CanonicalRoute
 
 # Words that don't tell one place from another. A trail needn't have them, so that
 # "mt baldy trail" finds the Baldy Bowl and Mount Baldy Road.
 COMMON = {"mount", "mountain", "trail", "hike", "path", "the", "of", "to", "at", "in"}
+COMMON |= {"trails", "hikes", "hiking", "popular", "best", "top", "near", "around"}
 SHORT_FOR = {
     "mt": "mount",
     "mtn": "mountain",
@@ -32,14 +36,26 @@ ALIKE = 0.55
 LETTER_WRONG = 0.75
 LETTER_MISSED = 0.65
 MAX_WORDS = 6
+# What someone's rating here is worth next to readers of an article a month, and what
+# having a description or a photo is: only famous places get those
+RATING_WORTH = 200
+DESCRIPTION_WORTH = 20
+PHOTO_WORTH = 10
+# The same hike from farther away, as "Half Dome via Mist Trail": below the hike itself
+VIA_SHARE = 0.001
+
+
+def plain_words(query: str) -> list[str]:
+    """Without capitals, accents and apostrophes, and with short forms written out."""
+    plain = unicodedata.normalize("NFKD", query.casefold())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    plain = plain.replace("'", "").replace("’", "")
+    return [SHORT_FOR.get(w, w) for w in re.findall(r"[^\W_]+", plain)]
 
 
 def key_words(query: str) -> list[str]:
     """The words a trail has to have, or one like each."""
-    plain = unicodedata.normalize("NFKD", query.casefold())
-    plain = "".join(c for c in plain if not unicodedata.combining(c))
-    plain = plain.replace("'", "").replace("’", "")
-    words = [SHORT_FOR.get(w, w) for w in re.findall(r"[^\W_]+", plain)]
+    words = plain_words(query)
     return ([w for w in words if w not in COMMON] or words)[:MAX_WORDS]
 
 
@@ -102,3 +118,15 @@ def likeness(text, words: list[str]):
             alike = func.greatest(alike, one_off)
         total += alike
     return total
+
+
+def popularity(ratings_count):
+    """Higher for trails that more people know. `ratings_count` is how many rated it."""
+    known = (
+        func.coalesce(CanonicalRoute.article_views, 0)
+        + RATING_WORTH * func.coalesce(ratings_count, 0)
+        + case((CanonicalRoute.description.is_not(None), DESCRIPTION_WORTH), else_=0)
+        + case((cast(CanonicalRoute.images, Text).like("[{%"), PHOTO_WORTH), else_=0)
+    )
+    is_via = CanonicalRoute.name.icontains(" via ")
+    return known * case((is_via, VIA_SHARE), else_=1.0)

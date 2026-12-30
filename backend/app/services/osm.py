@@ -21,7 +21,12 @@ from app.models.models import (
     TrailPoint,
 )
 from app.services.areas import Area, areas_query, read_areas, set_areas
-from app.services.approaches import PathNetwork, join_way, suggest_approach
+from app.services.approaches import (
+    PathNetwork,
+    join_way,
+    suggest_approach,
+    with_way_back,
+)
 from app.services.ends import chosen_end, end_line, suggest_end
 from app.services.official import (
     added_before,
@@ -54,6 +59,7 @@ from app.services.trail_rules import (
     MIN_CLOSED_M,
     closed_part,
     have_same_name,
+    is_inactive,
     name_via,
     why_left_out,
 )
@@ -623,6 +629,13 @@ def import_trail(
         if route:
             route.osm_id = osm_id
     line = used_line(route, session) or line
+    if route and route.way_back:
+        whole = with_way_back(line, route.way_back)
+        if whole is None:
+            logger.warning(f"Kept the old line of {name} ({osm_id}): its gap moved.")
+            run.unchanged[route.id] = "the gap in its loop moved, so it kept its line"
+            return route
+        line = whole
     trail = TrailLine.of(line)
     approach = None
     if route:  # Read again now that it's locked, since an admin may have answered
@@ -699,6 +712,10 @@ def import_trail(
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
+    # Never shown again here, since somebody may have hidden it
+    if route.is_inactive is None and is_inactive(element):
+        route.is_inactive = True
+        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
     session.add(route)
     session.flush()
     if new_way:
@@ -763,6 +780,8 @@ def import_trails(
             count += 1
             run.done.add(route.id)
             line = osm_element_to_line(element)
+            if route.way_back:
+                line = with_way_back(line, route.way_back) or line
             if network and not used_line(route, session):
                 if not chosen_end(route, session):
                     suggest_approach(route, line, network, session)

@@ -271,6 +271,17 @@ class CanonicalRoute(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     # "loop", "lollipop" or "out_and_back". Set from the line whenever that is saved.
     shape: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    # The points from its end back to its start, for a loop that has a gap on the map.
+    # Imports add them again. See services.loops.
+    way_back: Optional[list] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
+    # True for one that is abandoned or closed for good: it isn't found or listed, but
+    # what people did on it stays. False if somebody said that it is fine, which imports
+    # leave alone.
+    is_inactive: Optional[bool] = Field(
+        default=None, sa_column=Column(Boolean, nullable=True)
+    )
     # An OSM relation or way. Negative for a trail put together from ways with the same
     # name: minus the lowest way's id.
     osm_id: Optional[int] = Field(
@@ -295,6 +306,10 @@ class CanonicalRoute(SQLModel, table=True):
     # The article the description is taken from, which its licence asks us to credit
     description_source: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
+    )
+    # How often people read about it on Wikipedia in a month. See add_article_views.
+    article_views: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, nullable=True)
     )
     images: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
     # Other names people search for, like "JMT", one per line
@@ -464,7 +479,15 @@ class Activity(SQLModel, table=True):
 
 # Fields of a route that must not be sent as they are: scores go through
 # services.ranking_service, which decides who may see them
-ROUTE_UNSENT = {"geometry", "rating_score", "rating_mu", "rating_sigma"}
+ROUTE_UNSENT = {
+    "geometry",
+    "way_back",
+    "is_inactive",
+    "article_views",
+    "rating_score",
+    "rating_mu",
+    "rating_sigma",
+}
 
 
 def as_utc(moment: Optional[datetime]) -> Optional[datetime]:

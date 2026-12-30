@@ -9,7 +9,7 @@ import time
 
 import requests
 from geoalchemy2.shape import to_shape
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.core.db import engine
 from app.models.models import CanonicalRoute
@@ -19,6 +19,9 @@ HEADERS = {"User-Agent": "Ometto-Project/1.0"}
 # The service's rule: no more than one request a second
 PAUSE_S = 1.1
 MAX_FAILURES = 3
+# Trails that start this near each other, in degrees, are taken to be in the same town:
+# about 1 km. Many share a trailhead, and asking for each took most of an import's time
+SAME_TOWN = 0.01
 
 
 def place_of(address: dict) -> tuple[str | None, str | None]:
@@ -47,6 +50,24 @@ def look_up(lat: float, lon: float) -> tuple[str | None, str | None]:
     return place_of(response.json().get("address", {}))
 
 
+def place_nearby(
+    lat: float, lon: float, session: Session
+) -> tuple[str | None, str] | None:
+    """The town and state of a trail that starts close by, if one is known."""
+    here = func.ST_SetSRID(func.ST_MakePoint(lon, lat), 4326)
+    start = func.ST_StartPoint(CanonicalRoute.geometry)
+    return session.exec(
+        select(CanonicalRoute.town, CanonicalRoute.region)
+        .where(
+            CanonicalRoute.region.is_not(None),
+            CanonicalRoute.geometry.op("&&")(func.ST_Expand(here, SAME_TOWN)),
+            func.ST_DWithin(start, here, SAME_TOWN),
+        )
+        .order_by(func.ST_Distance(start, here), CanonicalRoute.id)
+        .limit(1)
+    ).first()
+
+
 def add_places(session: Session) -> bool:
     """Whether there was an answer for every trail."""
     todo = session.exec(
@@ -55,12 +76,18 @@ def add_places(session: Session) -> bool:
         .order_by(CanonicalRoute.id)
     ).all()
     print(f"{len(todo)} trails to do")
-    added = failed = in_a_row = 0
+    added = shared = failed = in_a_row = 0
     for number, route_id in enumerate(todo, 1):
         route = session.get(CanonicalRoute, route_id)
         if not route:
             continue
         lon, lat = to_shape(route.geometry).coords[0]
+        if known := place_nearby(lat, lon, session):
+            route.town, route.region = known
+            session.add(route)
+            session.commit()
+            shared += 1
+            continue
         session.commit()  # Holds nothing in the database while waiting
         try:
             town, region = look_up(lat, lon)
@@ -81,7 +108,7 @@ def add_places(session: Session) -> bool:
                 added += 1
             print(f"[{number}/{len(todo)}] {route_id}: {town}, {region}", flush=True)
         time.sleep(PAUSE_S)
-    print(f"Added {added}, no answer for {failed}")
+    print(f"Added {added}, {shared} as for a trail nearby, no answer for {failed}")
     return not failed
 
 

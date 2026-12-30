@@ -106,7 +106,7 @@ def _top_rated(limit: int, session: Session) -> list:
     return session.exec(
         select(CanonicalRoute, ratings.c.score, ratings.c.count)
         .join(ratings, ratings.c.route_id == CanonicalRoute.id)
-        .where(ratings.c.score.is_not(None))
+        .where(ratings.c.score.is_not(None), CanonicalRoute.is_inactive.is_not(True))
         .order_by(
             (ratings.c.count >= PUBLIC_LIST_MIN).desc(),
             ratings.c.score.desc(),

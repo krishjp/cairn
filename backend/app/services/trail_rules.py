@@ -1,7 +1,7 @@
 """Which trails on the map aren't for hikers: closed ones, and roads for vehicles."""
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, Dict, Optional
 
 from app.services.osm_lines import MAIN_ROLES, is_closed
@@ -24,8 +24,23 @@ ROADS = re.compile(
 )
 # The Forest Service numbers roads by township, as in 5S06. Its trails have an E: 25E207
 FOREST_ROAD = re.compile(r"\b(\d{1,2}[NS]\d{1,3}[A-Z]*|N?FR \d+[A-Z]*)\b")
+# "5508", "FS 9952B" or "NFS Route 1756" as the whole name
+ROAD_NUMBER = re.compile(
+    r"((N?FSR?|USFS)( (route|rte|road|rd))? )?\d+[A-Z]{0,2}(-\d+)?", re.IGNORECASE
+)
+# The way to a tent, not a hike: "8J1 Campsite Spur Trail", or only "1C5"
+CAMPSITE = re.compile(
+    r"(.*\b)?campsite( spur| access)?( trail)?|\d[A-Z]\d", re.IGNORECASE
+)
 # Names of roads that people hike, and of cattle routes
 HIKED = re.compile(r"\b(trail|trl|path|walk|fire (road|rd)|stock drive)\b")
+# Not "Closed December 1 - June 15", which opens again, nor "Reckless Abandon"
+INACTIVE = re.compile(
+    r"\bunmaintained\b|\bdecommissioned\b|\bovergrown\b"
+    r"|\((permanently )?closed\)|- closed section"
+    r"|\((abandoned|abandonnée?)\)|- ?abandoned\b|\bsentier abandonné",
+    re.IGNORECASE,
+)
 OLD = re.compile(r"\b(old|historic|former)\b")
 
 
@@ -55,6 +70,9 @@ def _is_for_vehicles(tags: Dict[str, str]) -> bool:
         return False
     allowed = [tags.get(key) for key in ("motor_vehicle", "vehicle", "motorcar")]
     if ALLOWED & {*allowed, *(tags.get(key) for key in ("ohv", "atv", "motorcycle"))}:
+        return True
+    # A logging road, even where people may walk
+    if ROAD_NUMBER.fullmatch(tags.get("name", "").strip()):
         return True
     if any(allowed) or tags.get("foot") in ALLOWED:
         return False
@@ -92,6 +110,42 @@ def closed_part(element: Dict[str, Any]) -> tuple[float, float]:
     return closed_m, closed_m / total_m if total_m else 0.0
 
 
+def is_inactive_name(name: str) -> bool:
+    """
+    Whether a name says that the trail is out of use. Of a road it only says that cars
+    don't use it, and people go on hiking there.
+    """
+    name = without_via(name)
+    words = name.casefold()
+    is_road = ROADS.search(words) or VEHICLES.search(words)
+    return bool(INACTIVE.search(name)) and not is_road
+
+
+def is_inactive_way(tags: Mapping[str, str]) -> bool:
+    return (
+        "yes" in (tags.get("disused"), tags.get("abandoned"))
+        or tags.get("trail_visibility") in ("no", "horrible")
+        or is_inactive_name(tags.get("name", ""))
+    )
+
+
+def is_inactive(element: Dict[str, Any]) -> bool:
+    """
+    Whether a trail is abandoned or closed for good. Faint ones aren't: many are routes
+    that people hike. Nor are old roads, which are only out of use for cars.
+    """
+    if is_inactive_name(element.get("tags", {}).get("name", "")):
+        return True
+    ways = _main_ways(element)
+    unused_m = sum(
+        length
+        for length, _, tags in ways
+        if "yes" in (tags.get("disused"), tags.get("abandoned"))
+        and tags.get("highway") != "track"
+    )
+    return unused_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways)
+
+
 def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optional[str]:
     """
     Why a trail isn't imported, or None if it is. `on_routes` are the ids of the ways
@@ -101,6 +155,8 @@ def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optiona
         return CLOSED
     if element["type"] == "relation" and element["id"] > 0:
         return None  # Somebody mapped it as a hike
+    if CAMPSITE.fullmatch(element.get("tags", {}).get("name", "").strip()):
+        return "only leads to a campsite"
     ways = _main_ways(element)
     road_m = sum(
         length

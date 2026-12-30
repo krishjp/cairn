@@ -23,8 +23,10 @@ def test_every_source_is_a_step():
     assert names == [
         "map file",
         "trails, parks and official maps",
+        "loops",
         "full hikes",
         "descriptions and photos",
+        "article views",
         "towns and states",
         "climbs",
         "notices",
