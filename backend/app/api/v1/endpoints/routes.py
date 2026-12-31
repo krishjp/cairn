@@ -54,6 +54,8 @@ MAX_SEARCH_RESULTS = 50
 MAX_IN_VIEW = 30
 # Closer in, the map stretches these
 MAX_TILE_ZOOM = 14
+# The server may already have had it for trail_tiles.KEPT_S
+TILE_FRESH_S = 600
 # For drawing. Keeps the 207-mile John Muir Trail within 30 m of its real line.
 MAX_LINE_POINTS = 1500
 # For following a route someone brought: finer than for drawing a known trail
@@ -167,7 +169,7 @@ def _found_trails():
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
     section_count = (
         select(func.count(section.id))
-        .where(section.parent_id == CanonicalRoute.id)
+        .where(section.parent_id == CanonicalRoute.id, section.is_inactive.is_not(True))
         .correlate(CanonicalRoute)
         .scalar_subquery()
     )
@@ -240,7 +242,7 @@ def trail_tile(
         media_type="application/vnd.mapbox-vector-tile",
         headers={
             "Content-Encoding": "gzip",
-            "Cache-Control": f"public, max-age={trail_tiles.KEPT_S}",
+            "Cache-Control": f"public, max-age={TILE_FRESH_S}",
         },
     )
 
@@ -321,7 +323,10 @@ def get_sections(
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
     sections = session.exec(
-        select(CanonicalRoute).where(CanonicalRoute.parent_id == route_id)
+        select(CanonicalRoute).where(
+            CanonicalRoute.parent_id == route_id,
+            CanonicalRoute.is_inactive.is_not(True),
+        )
     ).all()
     points = session.exec(
         select(TrailPoint)

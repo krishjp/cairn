@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { Colors } from '../constants/Colors';
@@ -65,29 +65,31 @@ export function MapPicker({ choice, onChange }: { choice: MapChoice; onChange: (
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>
-      <View style={styles.choices} accessibilityRole="radiogroup">
-        {base('standard', 'Standard', <StandardSample />)}
-        {base('satellite', 'Satellite', <Image source={{ uri: sampleOf('satellite') }} style={styles.photo} />)}
-        {base('topo', 'Topo', <Image source={{ uri: sampleOf('topo') }} style={styles.photo} />)}
-      </View>
-      {choice.base !== 'standard' && <Text style={styles.note}>In detail for the United States only.</Text>}
-      <Text style={[styles.heading, styles.second]} accessibilityRole="header">Map details</Text>
-      <View style={styles.choices}>
-        <Choice label="Activity" role="checkbox" isOn={choice.showsActivity} onPress={() => onChange((now) => ({ ...now, showsActivity: !now.showsActivity }))}>
-          <ActivitySample />
-        </Choice>
-        <Choice label="Parks" role="checkbox" isOn={choice.showsParks} onPress={() => onChange((now) => ({ ...now, showsParks: !now.showsParks }))}>
-          <ParksSample />
-        </Choice>
-      </View>
-      {choice.showsActivity && <Text style={styles.note}>Where people recorded GPS tracks for OpenStreetMap, on roads as well as trails. Brighter green is busier.</Text>}
+      <ScrollView>
+        <View style={styles.choices} accessibilityRole="radiogroup">
+          {base('standard', 'Standard', <StandardSample />)}
+          {base('satellite', 'Satellite', <Image source={{ uri: sampleOf('satellite') }} style={styles.photo} />)}
+          {base('topo', 'Topo', <Image source={{ uri: sampleOf('topo') }} style={styles.photo} />)}
+        </View>
+        {choice.base !== 'standard' && <Text style={styles.note}>In detail for the United States only.</Text>}
+        <Text style={[styles.heading, styles.second]} accessibilityRole="header">Map details</Text>
+        <View style={styles.choices}>
+          <Choice label="Activity" role="checkbox" isOn={choice.showsActivity} onPress={() => onChange((now) => ({ ...now, showsActivity: !now.showsActivity }))}>
+            <ActivitySample />
+          </Choice>
+          <Choice label="Parks" role="checkbox" isOn={choice.showsParks} onPress={() => onChange((now) => ({ ...now, showsParks: !now.showsParks }))}>
+            <ParksSample />
+          </Choice>
+        </View>
+        {choice.showsActivity && <Text style={styles.note}>Where people recorded GPS tracks for OpenStreetMap, on roads as well as trails. Brighter green is busier.</Text>}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   button: { position: 'absolute', left: 8, bottom: 28, width: 44, height: 44, borderRadius: Radius.control, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border },
-  panel: { position: 'absolute', left: 8, bottom: 28, width: 284, padding: 16, paddingTop: 4, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card },
+  panel: { position: 'absolute', left: 8, bottom: 28, maxHeight: '80%', width: 284, padding: 16, paddingTop: 4, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { fontSize: 14, fontWeight: '600', color: Colors.text },
   second: { marginTop: 16, marginBottom: 12 },

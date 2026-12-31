@@ -131,5 +131,6 @@ def popularity(ratings_count):
         + case((CanonicalRoute.description.is_not(None), DESCRIPTION_WORTH), else_=0)
         + case((cast(CanonicalRoute.images, Text).like("[{%"), PHOTO_WORTH), else_=0)
     )
-    is_via = CanonicalRoute.name.icontains(" via ")
+    name = CanonicalRoute.name
+    is_via = name.icontains(" via ") & ~name.icontains(" via ferrata")
     return known * case((is_via, VIA_SHARE), else_=1.0)

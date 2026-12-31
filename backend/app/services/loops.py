@@ -82,6 +82,9 @@ class WayBack:
     along: list[str]  # The names of the paths it follows
 
 
+UNREAD = "the map file couldn't be read"
+
+
 @dataclass
 class Closed:
     route_id: int
@@ -102,7 +105,10 @@ class _Paths:
     def add(self, way, scale) -> None:
         is_road = way.tags["highway"] in ROADS and not (
             {way.tags.get("motor_vehicle"), way.tags.get("access")} & {"no", "private"}
-            or way.tags["highway"] == "service"
+            or (
+                way.tags["highway"] == "service"
+                and way.tags.get("motor_vehicle") not in ("yes", "designated")
+            )
         )
         info = (way.tags.get("name", ""), is_road)
         for node, (lon, lat) in zip(way.nodes, way.coords):
@@ -192,8 +198,16 @@ def find_way_back(line: LineString, ways: list) -> tuple[Optional[WayBack], str]
     if _crosses(LineString([paths.at[node][:2] for node in path]), flat):
         return None, "the way back crosses the trail"
     used = {frozenset((a, b)) for _, a, b in steps}
-    other = paths.shortest(last, first, own, 3 * AS_GOOD * length, used)
-    if other and paths.length(other) <= AS_GOOD * length:
+    others = [paths.shortest(last, first, own, 3 * AS_GOOD * length, used)]
+    # That one can be too long and hide a shorter one that shares more. So also go round
+    # each part between two forks
+    for a, b in zip(path, path[1:]):
+        if a == path[0] or len(paths.links[a]) > 2:
+            blocked = own | {frozenset((a, b))}
+            others.append(paths.shortest(last, first, blocked, AS_GOOD * length))
+    for other in others:
+        if not other or paths.length(other) > AS_GOOD * length:
+            continue
         apart = sum(
             paths.links[a][b][0]
             for a, b in zip(other, other[1:])
@@ -307,6 +321,8 @@ def close_loops(
             ways = _ways_back(map_file, [(loop.route_id, line) for loop, line in loops])
         except MapFileError as e:
             logger.error(e)
+            for loop, _ in loops:
+                loop.why_not = UNREAD
             continue
         for loop, line in loops:
             way, loop.why_not = ways[loop.route_id]

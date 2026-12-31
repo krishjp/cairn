@@ -638,6 +638,13 @@ def import_trail(
         route = added_before(name, line, session)
         if route:
             route.osm_id = osm_id
+    # Before its line, which may have to stay as it was. Never shown again here, since
+    # somebody may have hidden it
+    is_out_of_use = is_inactive(element)
+    if route and route.is_inactive is None and is_out_of_use:
+        route.is_inactive = True
+        session.add(route)
+        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
     line = used_line(route, session) or line
     if route and route.way_back:
         whole = with_way_back(line, route.way_back)
@@ -722,8 +729,7 @@ def import_trail(
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
-    # Never shown again here, since somebody may have hidden it
-    if route.is_inactive is None and is_inactive(element):
+    if route.is_inactive is None and is_out_of_use:
         route.is_inactive = True
         logger.info(f"Hid {name} ({osm_id}), which is out of use.")
     session.add(route)

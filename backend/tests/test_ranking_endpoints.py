@@ -416,6 +416,15 @@ def test_one_rating_cannot_top_public_lists(session: Session, client):
         ours = [r["name"] for r in rows if r["id"] in (loved_once.id, liked_often.id)]
         assert ours == ["Often", "Once"]
 
+    # A section goes with its trail when that is hidden
+    whole = _route(session, "Whole")
+    liked_often.parent_id, liked_often.start_m, liked_often.end_m = whole.id, 0, 500
+    whole.is_inactive = True
+    session.flush()
+    for name in ("leaderboard", "trending"):
+        rows = client.get(f"{BASE}/{name}", params={"limit": 100}).json()
+        assert liked_often.id not in [r["id"] for r in rows]
+
 
 def test_route_detail_says_if_it_is_ranked_before_scores_show(session, client):
     _, (route,) = _hiker(session, "early", [8.5])

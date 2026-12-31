@@ -3,6 +3,8 @@
 import gzip
 from threading import Event
 
+from unittest.mock import Mock
+
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
@@ -208,7 +210,21 @@ def test_a_trail_beside_another_is_in_the_same_town(session, monkeypatch):
     monkeypatch.setattr(add_places, "look_up", look_up)
     monkeypatch.setattr(add_places, "PAUSE_S", 0)
     monkeypatch.setattr(session, "commit", session.flush)
-    trails = [add(session, str(lon), lon=lon) for lon in (-113.0, -113.005, -113.2)]
+    # The last is close to the second, but not to the one that was looked up
+    starts = (-113.0, -113.2, -113.007, -113.014)
+    trails = [add(session, str(lon), lon=lon) for lon in starts]
     assert add_places.add_places(session)
-    assert asked == [-113.0, -113.2]
+    assert asked == [-113.0, -113.2, -113.014]
     assert {(t.town, t.region) for t in trails} == {("Springdale", "Utah")}
+
+
+def test_an_error_is_not_an_article_nobody_reads(session, monkeypatch):
+    trail = add(session, "Angel's Landing Trail")
+    answer = Mock(status_code=200, headers={})
+    answer.json.return_value = {"error": {"code": "internal", "info": "Try later"}}
+    monkeypatch.setattr(add_article_views.requests, "get", lambda *_, **__: answer)
+    monkeypatch.setattr(add_article_views, "PAUSE_S", 0)
+    monkeypatch.setattr(session, "commit", session.flush)
+    assert add_article_views.add_article_views(session, only_new=True) is False
+    session.refresh(trail)
+    assert trail.article_views is None
