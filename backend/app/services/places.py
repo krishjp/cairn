@@ -114,10 +114,14 @@ class Group:
 # hundred parks there are takes far longer
 NAMES = """
     WITH RECURSIVE named AS (
-        (SELECT {0} AS name FROM trail_search WHERE {0} IS NOT NULL ORDER BY 1 LIMIT 1)
+        (
+            SELECT {0} AS name FROM trail_search
+            WHERE {0} IS NOT NULL AND parent_id IS NULL ORDER BY 1 LIMIT 1
+        )
         UNION ALL
         SELECT (
-            SELECT {0} FROM trail_search WHERE {0} > named.name ORDER BY 1 LIMIT 1
+            SELECT {0} FROM trail_search
+            WHERE {0} > named.name AND parent_id IS NULL ORDER BY 1 LIMIT 1
         ) FROM named WHERE named.name IS NOT NULL
     )
     SELECT name FROM named WHERE name IS NOT NULL

@@ -7,8 +7,6 @@ Revision ID: b4e8c1f6a359
 Revises: a7d2f4c8b613
 """
 
-import unicodedata
-
 import geoalchemy2
 import sqlalchemy as sa
 from alembic import op
@@ -33,22 +31,12 @@ SHORT_FOR = {
 NOT_WRITTEN = "'’‘ʻ`"
 
 
-def _accents() -> tuple[str, str]:
-    """Letters with accents, and each without."""
-    pairs = []
-    for code in range(0xC0, 0x250):
-        plain = unicodedata.normalize("NFKD", chr(code).lower())[0]
-        if plain.isascii() and plain.isalpha():
-            pairs.append((chr(code), plain))
-    return "".join(a for a, _ in pairs), "".join(b for _, b in pairs)
-
-
 def _plain_text() -> str:
-    accented, plain = _accents()
-    text = f"lower(translate($1, '{accented}', '{plain}'))"
-    # Accents written on their own, and apostrophes, leave no gap
+    # Each accent apart from its letter, to drop them and apostrophes without a gap
+    text = "replace(lower(normalize($1, NFKD)), 'ß', 'ss')"
     dropped = NOT_WRITTEN.replace("'", "''")
-    text = f"regexp_replace({text}, '[{dropped}\u0300-\u036f]', '', 'g')"
+    marks = "\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff"
+    text = f"regexp_replace({text}, '[{dropped}{marks}]', '', 'g')"
     # A line for each name, with a space around every word
     text = rf"replace({text}, E'\n', E' \n ')"
     text = rf"regexp_replace(E'\n ' || {text} || E' \n', '[^[:alnum:]\n]+', ' ', 'g')"

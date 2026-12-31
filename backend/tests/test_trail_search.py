@@ -5,6 +5,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 from sqlmodel import func, select
 
+from app.api.v1.endpoints import routes
 from app.models.models import CanonicalRoute, TrailSearch, TrailWord
 from app.services import trail_search
 from app.services.trail_search import key_words, plain_words
@@ -93,6 +94,8 @@ def test_a_very_long_word_is_not_looked_into(client, trails, monkeypatch):
         "Sentier Pe\u0300re-Jacques",
         "Lk 22 / Big_Cyn Tr #4097",
         "\u0141\u00f3d\u017a \u00c9TUDE",
+        "H\u1ed3 Ba B\u1ec3",
+        "Stra\u00dfe",
         "St. Mary\u2019s",
         "\u8fbe\u6797 Trl",
     ],
@@ -147,3 +150,37 @@ def test_the_known_trails_come_first(client, session):
         "Zeta Baldy Trail",
         "Aspen Baldy Trail via Creek Road",
     ]
+
+
+def test_hidden_sections_take_no_place(client, session, monkeypatch):
+    monkeypatch.setattr(routes, "MAX_SEARCH_RESULTS", 1)
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    hidden = CanonicalRoute(name="Quarry", geometry=line, is_inactive=True)
+    shown = CanonicalRoute(name="Pond", geometry=line)
+    session.add_all([hidden, shown])
+    session.flush()
+    for parent, name in ((hidden, "Fern Steps"), (shown, "Fern Steps Upper")):
+        section = CanonicalRoute(
+            name=name, geometry=line, parent_id=parent.id, start_m=0, end_m=900
+        )
+        session.add(section)
+    session.flush()
+    assert found(client, "fern steps") == ["Fern Steps Upper"]
+
+
+def test_an_alias_does_not_make_it_a_way_there(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, aliases, views in (
+        ("Zed Dome", "Zed Dome via Cables", 500),
+        ("Ash Dome", None, 0),
+        ("Top Dome via Ferrata", None, 300),
+        ("Big Dome via Creek Trail", None, 900),
+    ):
+        session.add(
+            CanonicalRoute(
+                name=name, aliases=aliases, geometry=line, article_views=views
+            )
+        )
+    session.flush()
+    order = ["Zed Dome", "Top Dome via Ferrata", "Ash Dome", "Big Dome via Creek Trail"]
+    assert found(client, "dome") == order

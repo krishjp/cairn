@@ -202,3 +202,9 @@ def test_a_trail_that_passes_a_town(client, session):
         session.add(CanonicalRoute(name=name, geometry=shape))
     session.flush()
     assert names(client, "springdale utah") == ["Long"]
+
+
+def test_a_park_only_a_section_has_is_not_offered(session):
+    whole = add(session, "Long Trail", area=ZION)
+    add(session, "Part", area="Zoan Park", parent_id=whole.id, start_m=0, end_m=500)
+    assert places._names(places.PARKS, session) == [ZION]

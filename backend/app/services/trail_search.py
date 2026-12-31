@@ -51,6 +51,8 @@ MAX_MEANT = 30
 RATING_WORTH = 200
 # The same hike from farther away, as "Half Dome via Mist Trail": below the hike itself
 VIA_SHARE = 0.001
+# In its name, which is on the first line, and not in an alias
+IS_VIA = r"^\n[^\n]* via (?!ferrata )"
 
 
 def written_words(query: str) -> list[str]:
@@ -174,7 +176,6 @@ def likeness(text, typed: list[Typed]):
 def popularity(ratings_count):
     """Higher for trails that more people know. `ratings_count` is how many rated it."""
     known = TrailSearch.popularity + RATING_WORTH * func.coalesce(ratings_count, 0)
-    names = TrailSearch.names
-    is_via = names.contains(" via ") & ~names.contains(" via ferrata ")
+    is_via = TrailSearch.names.regexp_match(IS_VIA)
     # Also below a hike that nobody knows
     return case((is_via, known * VIA_SHARE - 1), else_=known)
