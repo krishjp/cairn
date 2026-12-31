@@ -4,6 +4,7 @@ towns from GeoNames (geonames.org, CC BY 4.0), so that people can look around th
 """
 
 import gzip
+import logging
 import re
 import time
 from collections import defaultdict
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 
 import numpy as np
 from sqlmodel import Session, func, select
@@ -25,6 +26,8 @@ from app.services.trail_search import (
     plain_words,
     popularity,
 )
+
+logger = logging.getLogger(__name__)
 
 # Name, state, its short form in the US, latitude and longitude; the largest first
 TOWNS = Path(__file__).parents[1] / "data" / "towns.tsv.gz"
@@ -140,20 +143,43 @@ def forget_trails() -> None:
 
 
 def all_trails(session: Session) -> Trails:
-    """As they were about KEPT_S ago. While one request reads them again, others get
-    what was known before."""
-    global _known
+    """As they were about KEPT_S ago, or longer after a quiet time: reading them again
+    can take many seconds, so it is done aside and nobody waits for it."""
     known = _known
-    if known and time.monotonic() - known[0] < KEPT_S:
-        return known[1]
-    if _reading.acquire(blocking=known is None):
+    if not known:
+        with _reading:  # Together, so that they are read once
+            return _known[1] if _known else _read_now(session)
+    if time.monotonic() - known[0] >= KEPT_S and _reading.acquire(blocking=False):
         try:
-            if _known is known:  # Nobody read them while this waited
-                _known = (time.monotonic(), _read(session))
-            return _known[1]
-        finally:
+            Thread(target=_read_aside, args=(session.get_bind().engine,)).start()
+        except BaseException:
             _reading.release()
+            raise
     return known[1]
+
+
+def _read_now(session: Session) -> Trails:
+    global _known
+    trails = _read(session)
+    _known = (time.monotonic(), trails)
+    return trails
+
+
+def _read_aside(engine) -> None:
+    """Holding `_reading`, which this lets go of."""
+    try:
+        with Session(engine) as session:
+            _read_now(session)
+    except Exception:  # The old ones still do, and the next search tries again
+        logger.exception("Couldn't read the trails again")
+    finally:
+        _reading.release()
+
+
+def read_ahead(engine) -> None:
+    """Reads the trails as the server starts, so that the first search needn't."""
+    _reading.acquire()
+    Thread(target=_read_aside, args=(engine,), daemon=True).start()
 
 
 def _read(session: Session) -> Trails:
