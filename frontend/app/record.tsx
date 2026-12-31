@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { AppState, ActivityIndicator, type ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { OffTrailNote } from '../components/OffTrailNote';
 import { PeopleHeader } from '../components/People';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PageScroll } from '../components/PageScroll';
 import { SCROLL_EDGES, Screen } from '../components/Screen';
 import { TrimSheet } from '../components/TrimSheet';
 import { Colors } from '../constants/Colors';
@@ -284,7 +285,7 @@ export default function Record() {
   return (
     <Screen edges={SCROLL_EDGES}>
       {/* The number pad has no Done key, so dragging or tapping elsewhere closes it */}
-      <ScrollView
+      <PageScroll
         ref={scroller}
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
@@ -366,7 +367,7 @@ export default function Record() {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </PageScroll>
 
       {trimming && (
         <TrimSheet

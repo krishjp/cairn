@@ -3,18 +3,31 @@ import { Platform, ScrollView, type ScrollViewProps, StyleSheet, useWindowDimens
 import { ColumnWidth } from './Screen';
 
 /**
- * A page's own scroll. In a browser wider than the page's column it reaches both edges of the
- * window, so that it scrolls from anywhere and its bar sits at the edge. The content stays in
- * the column. On a phone it is a plain ScrollView.
+ * A page's own scroll. On a tablet or in a browser that is wider than the page's column it
+ * reaches both edges of the window, so that it scrolls from anywhere and its bar sits at the
+ * edge. The content stays in the column. On a phone it is a plain ScrollView.
  */
 export const PageScroll = forwardRef<ScrollView, ScrollViewProps>(function PageScroll(props, ref) {
   const column = useContext(ColumnWidth);
   const { width } = useWindowDimensions();
-  if (Platform.OS !== 'web') return <ScrollView ref={ref} {...props} />;
+  const beside = Math.max((width - column) / 2, 0);
+  if (Platform.OS !== 'web') {
+    // Only a touch on the content scrolls, so that reaches the edges too, with padding beside the column.
+    // The same parts at every width, so that turning a tablet keeps what is typed.
+    const own = StyleSheet.flatten(props.contentContainerStyle) ?? {};
+    const pad = (side: 'paddingLeft' | 'paddingRight') => beside + Number(own[side] ?? own.paddingHorizontal ?? own.padding ?? 0);
+    return (
+      <ScrollView
+        ref={ref}
+        {...props}
+        style={[props.style, { marginHorizontal: -beside }]}
+        contentContainerStyle={[own, { paddingLeft: pad('paddingLeft'), paddingRight: pad('paddingRight') }]}
+      />
+    );
+  }
 
   // A browser has no pull to refresh, and its empty wrapper would take the style a second time
   const { children, contentContainerStyle, style, refreshControl: _, ...rest } = props;
-  const beside = Math.max((width - column) / 2, 0);
   return (
     <ScrollView
       ref={ref}
