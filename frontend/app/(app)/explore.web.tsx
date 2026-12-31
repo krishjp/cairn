@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -34,7 +34,7 @@ const openTrail = (id: number) => router.push(`/route/${id}`);
 
 /** Every trail on a map, with search for places and the popular trails wherever it is moved. */
 export default function Explore() {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const isWide = useIsWide();
   usePageTitle('Explore');
   const params = useLocalSearchParams<{ place?: string; bounds?: string }>();
@@ -49,6 +49,21 @@ export default function Explore() {
   const [picked, setPicked] = useState<MapTrail[]>([]);
   const [hovered, setHovered] = useState<number | null>(null);
   const [choice, setChoice] = useState(FIRST_CHOICE);
+  const [imports, setImports] = useState<Bounds[]>([]);
+  const wantsImports = !!user?.isAdmin && choice.showsImports;
+  // Someone who is no longer an admin couldn't turn them off
+  const shown = useMemo(() => ({ ...choice, showsImports: wantsImports }), [choice, wantsImports]);
+  useEffect(() => {
+    if (!wantsImports) return;
+    let isCurrent = true;
+    api('/admin/imported-areas')
+      .then((areas) => isCurrent && setImports(areas))
+      // Turning it on again retries
+      .catch(() => isCurrent && setChoice((now) => ({ ...now, showsImports: false })));
+    return () => {
+      isCurrent = false;
+    };
+  }, [api, wantsImports]);
 
   const load = useCallback(
     async (bounds: Bounds, isCurrent: () => boolean) => {
@@ -135,7 +150,7 @@ export default function Explore() {
         {hasNoMap ? (
           <Text style={styles.empty}>This browser can't show the map.</Text>
         ) : (
-          <ExploreMap ref={map} bounds={start} choice={choice} marked={hovered ?? picked[0]?.id ?? null} onMove={setView} onPick={setPicked} onFail={() => setHasNoMap(true)} />
+          <ExploreMap ref={map} bounds={start} choice={shown} imports={imports} marked={hovered ?? picked[0]?.id ?? null} onMove={setView} onPick={setPicked} onFail={() => setHasNoMap(true)} />
         )}
         {picked.length > 0 && (
           <View style={styles.card}>
@@ -154,7 +169,7 @@ export default function Explore() {
         )}
         {!hasNoMap && <TileCredit />}
         {/* Last, to open over the rest */}
-        {!hasNoMap && <MapPicker choice={choice} onChange={setChoice} />}
+        {!hasNoMap && <MapPicker choice={choice} onChange={setChoice} isAdmin={user?.isAdmin} />}
       </View>
     </View>
   );

@@ -4,7 +4,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Colors } from '../constants/Colors';
 import { apiAddress } from '../lib/api';
-import { BASE_PHOTOS, type MapChoice, PHOTO_MAX_ZOOM } from '../lib/mapChoice';
+import { BASE_PHOTOS, IMPORTS_COLOR, type MapChoice, PHOTO_MAX_ZOOM } from '../lib/mapChoice';
 import { mapStyle, TILES_SOURCE } from '../lib/mapStyle';
 import type { Bounds } from '../lib/trailMap';
 import { ZoomButtons } from './ZoomButtons';
@@ -22,6 +22,8 @@ export interface ExploreMapHandle {
 interface Props {
   bounds: Bounds;
   choice: MapChoice;
+  /** The boxes of areas that were imported, outlined while `choice` shows them. */
+  imports: Bounds[];
   /** The trail to stand out. */
   marked: number | null;
   onMove: (bounds: Bounds) => void;
@@ -35,6 +37,8 @@ const LINES = 'explore-lines';
 const DOTS = 'explore-dots';
 const MARKED = 'explore-marked';
 const PARKS = 'explore-parks';
+const IMPORTS = 'explore-imports';
+const IMPORTS_FILL = 'explore-imports-fill';
 /** The server's tiles have dots up to zoom 7 and lines from 8. */
 const LINES_FROM = 8;
 const TILES_TO = 14;
@@ -64,6 +68,8 @@ const photos = Object.entries(BASE_PHOTOS).map(([id, tiles]) => ({
   layer: { id, type: 'raster', source: id, layout: { visibility: 'none' } } as maplibregl.LayerSpecification,
 }));
 const layers: maplibregl.LayerSpecification[] = [
+  { id: IMPORTS_FILL, type: 'fill', source: IMPORTS, layout: { visibility: 'none' }, paint: { 'fill-color': IMPORTS_COLOR, 'fill-opacity': 0.07 } },
+  { id: IMPORTS, type: 'line', source: IMPORTS, layout: { visibility: 'none' }, paint: { 'line-color': IMPORTS_COLOR, 'line-width': 1.5 } },
   { id: LINES, type: 'line', ...trails, minzoom: LINES_FROM, layout: round, paint: { 'line-color': TRAIL_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 12, 2, 16, 3.5] } },
   { id: MARKED, type: 'line', ...trails, minzoom: LINES_FROM, filter: isMarked(null), layout: round, paint: { 'line-color': MARKED_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7] } },
   {
@@ -76,6 +82,12 @@ const layers: maplibregl.LayerSpecification[] = [
   },
 ];
 
+const outlines = (boxes: Bounds[]): GeoJSON.Feature => ({
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'MultiPolygon', coordinates: boxes.map(([west, south, east, north]) => [[[west, south], [east, south], [east, north], [west, north], [west, south]]]) },
+});
+
 const { layers: ground, sources } = mapStyle as maplibregl.StyleSpecification;
 /** Under everything on the ground that has a name. */
 const firstName = ground.findIndex((layer) => layer.type === 'symbol');
@@ -83,7 +95,7 @@ const water = ground.findIndex((layer) => layer.id === 'water');
 
 /** Every trail on one map. In browsers only. */
 export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<ExploreMapHandle> }) {
-  const { choice, marked } = props;
+  const { choice, marked, imports } = props;
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   // The map outlives renders, so its handlers read the latest props from here
@@ -100,6 +112,7 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
           sources: {
             ...sources,
             [ALL_TRAILS]: { type: 'vector', tiles: [apiAddress('/routes/tiles/{z}/{x}/{y}')], maxzoom: TILES_TO },
+            [IMPORTS]: { type: 'geojson', data: outlines([]) },
             ...Object.fromEntries(photos.map(({ source, layer }) => [layer.id, source])),
           },
           layers: [...ground.slice(0, water), park, ...ground.slice(water, firstName), ...photos.map(({ layer }) => layer), ...layers, ...ground.slice(firstName)],
@@ -159,8 +172,10 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
       // The printed map has its own names
       for (const { id } of ground.slice(firstName)) show(id, choice.base !== 'topo');
       show(PARKS, choice.showsParks);
+      show(IMPORTS_FILL, choice.showsImports);
+      show(IMPORTS, choice.showsImports);
       // Photos would cover the parks, which are under the water on the drawn map
-      map.current?.moveLayer(PARKS, choice.base === 'standard' ? ground[water].id : LINES);
+      map.current?.moveLayer(PARKS, choice.base === 'standard' ? ground[water].id : IMPORTS_FILL);
       const color = choice.base === 'topo' ? Colors.background : TRAIL_COLOR;
       map.current?.setPaintProperty(LINES, 'line-color', color);
       map.current?.setPaintProperty(DOTS, 'circle-color', color);
@@ -169,6 +184,11 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
     if (map.current?.getLayer(LINES)) update();
     else map.current?.once('styledata', update);
   }, [choice, marked]);
+
+  // They are asked for once the map is there
+  useEffect(() => {
+    map.current?.getSource<maplibregl.GeoJSONSource>(IMPORTS)?.setData(outlines(imports));
+  }, [imports]);
 
   return (
     <View style={styles.fill}>

@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { Colors } from '../constants/Colors';
 import { Radius } from '../constants/Layout';
-import { type BaseMap, type MapChoice, sampleOf } from '../lib/mapChoice';
+import { type BaseMap, IMPORTS_COLOR, type MapChoice, sampleOf } from '../lib/mapChoice';
 
 const SIZE = 64;
 const TRAIL = 'M-4 50 C14 44 14 26 30 28 S46 12 68 14';
@@ -16,6 +16,13 @@ const StandardSample = () => (
     <Path d="M0 0H40L26 22L0 30Z" fill="#1C2A1C" />
     <Path d="M64 34L44 46L48 64H64Z" fill="#1B2B33" />
     <Path d={TRAIL} stroke={Colors.accent} strokeWidth={2} fill="none" />
+  </Svg>
+);
+const ImportsSample = () => (
+  <Svg width={SIZE} height={SIZE}>
+    <Rect width={SIZE} height={SIZE} fill={Colors.surface} />
+    <Rect x={12} y={16} width={26} height={30} fill={IMPORTS_COLOR} fillOpacity={0.12} stroke={IMPORTS_COLOR} strokeWidth={2} />
+    <Rect x={30} y={28} width={24} height={24} fill={IMPORTS_COLOR} fillOpacity={0.12} stroke={IMPORTS_COLOR} strokeWidth={2} />
   </Svg>
 );
 const ParksSample = () => (
@@ -35,7 +42,7 @@ function Choice({ label, isOn, role, onPress, children }: { label: string; isOn:
 }
 
 /** The button in the corner of the map, and the panel it opens to choose what the map shows. */
-export function MapPicker({ choice, onChange }: { choice: MapChoice; onChange: (change: (now: MapChoice) => MapChoice) => void }) {
+export function MapPicker({ choice, onChange, isAdmin }: { choice: MapChoice; onChange: (change: (now: MapChoice) => MapChoice) => void; isAdmin?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const base = (value: BaseMap, label: string, sample: React.ReactNode) => (
     <Choice label={label} role="radio" isOn={choice.base === value} onPress={() => onChange((now) => ({ ...now, base: value }))}>
@@ -69,7 +76,13 @@ export function MapPicker({ choice, onChange }: { choice: MapChoice; onChange: (
           <Choice label="Parks" role="checkbox" isOn={choice.showsParks} onPress={() => onChange((now) => ({ ...now, showsParks: !now.showsParks }))}>
             <ParksSample />
           </Choice>
+          {isAdmin && (
+            <Choice label="Imports" role="checkbox" isOn={choice.showsImports} onPress={() => onChange((now) => ({ ...now, showsImports: !now.showsImports }))}>
+              <ImportsSample />
+            </Choice>
+          )}
         </View>
+        {isAdmin && choice.showsImports && <Text style={styles.note}>Areas we have imported. Trails that go on past the edge of a downloaded map, such as a state's, can be missing from them. Only admins see this.</Text>}
       </ScrollView>
     </View>
   );

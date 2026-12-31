@@ -3,7 +3,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StringConstraints
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.api.v1.endpoints.activities import RouteName
 from app.core.db import get_session
@@ -26,13 +26,25 @@ from app.services.official import skip_official, use_official, waiting_official
 from app.services.renaming import rename
 from app.services.proposals import ProposalError, approve, decline, waiting_proposals
 from app.api.deps import get_current_admin_user
-from app.models.models import CanonicalRoute, User
+from app.models.models import CanonicalRoute, ImportedArea, User
 
 router = APIRouter()
 
 
 class Declined(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+@router.get("/imported-areas")
+def get_imported_areas(
+    session: Session = Depends(get_session),
+    current_admin: User = Depends(get_current_admin_user),
+):
+    """The boxes that trails were imported for, as [west, south, east, north]."""
+    return [
+        [area.west, area.south, area.east, area.north]
+        for area in session.exec(select(ImportedArea)).all()
+    ]
 
 
 @router.get("/proposals")
