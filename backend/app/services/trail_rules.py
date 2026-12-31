@@ -139,12 +139,14 @@ def is_inactive(element: Dict[str, Any]) -> bool:
     if is_inactive_name(tags.get("name", "")):
         return True
     ways = _main_ways(element)
+    # One put together from ways of the same name only has the tags of its first way
+    whole = tags if element["id"] > 0 else {}
     unused_m = sum(
         length
         for length, _, way in ways
         if way.get("highway") != "track"
         and "yes"
-        in [on.get(key) for on in (tags, way) for key in ("disused", "abandoned")]
+        in [on.get(key) for on in (whole, way) for key in ("disused", "abandoned")]
     )
     return unused_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways)
 

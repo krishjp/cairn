@@ -351,7 +351,8 @@ def close_loops(
                 .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             ).first()
-            if route and to_shape(route.geometry).equals(line):
+            # Also not if an import turned it round meanwhile
+            if route and to_shape(route.geometry).equals_exact(line, 0):
                 route.geometry = from_shape(whole, srid=4326)
                 route.length_m = TrailLine.of(whole).length
                 route.way_back = way.points
