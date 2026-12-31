@@ -90,13 +90,20 @@ def bikes_and_skis(session: Session) -> list[tuple[CanonicalRoute, str]]:
     # Only those put together from paths of one name: others were mapped as a hike
     names = {_name(route) for osm_id, route in by_id.items() if osm_id < 0}
     found: Dict[int, tuple[CanonicalRoute, str]] = {}
+    walks: set[int] = set()
     for map_file in sorted(osm_files.MAPS.glob(f"*{osm_files.MAP_SUFFIX}")):
         ways, relations = osm_files.paths_named(map_file, names)
         for trail in named_trails(ways, relations):
-            route = by_id.get(trail["id"])
-            why = route and why_not_a_walk(trail)
-            if why and not is_liked(route, session):
-                found[route.id] = (route, why)
+            why = why_not_a_walk(trail)
+            # Its number changes when a path is added that has a lower one
+            for way in trail["members"]:
+                route = by_id.get(-way["ref"])
+                if route and not why:
+                    walks.add(route.id)
+                elif route and route.id not in found and not is_liked(route, session):
+                    found[route.id] = (route, why)
+    # Two files each have a part of a trail that crosses a border
+    found = {id: hidden for id, hidden in found.items() if id not in walks}
     for route, why in list(found.values()):
         for copy in _other_ways_to(route, copies[_name(route)]):
             if not is_liked(copy, session):

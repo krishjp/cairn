@@ -183,6 +183,24 @@ def test_puts_trails_together_as_imports_do(session, downloaded):
     assert hiding.bikes_and_skis(session) == []
 
 
+def test_knows_a_trail_whose_number_changed(session, downloaded):
+    route = add(session, osm_id=-901)
+    downloaded[0].append(path([LINE[0], (6.0, 49.999)], 900, **ONE_WAY))
+    assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
+
+
+def test_a_trail_across_a_border_counts_whole(session, downloaded, monkeypatch):
+    add(session, osm_id=-901)
+    paths, routes = downloaded
+    longer = [path(LINE[2:], 902), path([LINE[3], (6.0, 50.09)], 903)]
+    files = {"test.osm.pbf": paths[:1], "wide.osm.pbf": paths[:1] + longer}
+    (osm_files.MAPS / "wide.osm.pbf").write_bytes(b"")
+    monkeypatch.setattr(
+        osm_files, "paths_named", lambda file, _: (files[file.name], routes)
+    )
+    assert hiding.bikes_and_skis(session) == []
+
+
 def test_leaves_what_somebody_showed_or_likes(session, downloaded):
     add(session, osm_id=-901, is_inactive=False)
     assert hiding.bikes_and_skis(session) == []
