@@ -1,12 +1,12 @@
 """Exporting and deleting everything that belongs to one person."""
 
+import base64
 from datetime import datetime, timezone
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import mapping
 from sqlmodel import Session, delete, or_, select, update
 
-from app.services.review_photos import photos_of
 from app.models.models import (
     UserAvatar,
     Activity,
@@ -20,6 +20,7 @@ from app.models.models import (
     Follow,
     HikeReview,
     Report,
+    ReviewPhoto,
     RouteProposal,
     StravaAccount,
     User,
@@ -85,6 +86,27 @@ def _geojson(activity: Activity):
     }
 
 
+def _picture(data: bytes) -> str:
+    """A stored JPEG, put in the download itself: a link to it would stop working."""
+    return f"data:image/jpeg;base64,{base64.b64encode(data).decode()}"
+
+
+def _photos(activity_id, session: Session) -> list[dict]:
+    rows = session.exec(
+        select(ReviewPhoto)
+        .where(ReviewPhoto.activity_id == activity_id)
+        .order_by(ReviewPhoto.created_at, ReviewPhoto.id)
+    ).all()
+    return [
+        {
+            "image": _picture(p.data),
+            "location": None if p.lon is None else [p.lon, p.lat],
+            "added_at": as_utc(p.created_at),
+        }
+        for p in rows
+    ]
+
+
 def export_account(user: User, session: Session) -> dict:
     """The person's own data. Of other people, only the names they already see."""
     names = dict(
@@ -132,11 +154,7 @@ def export_account(user: User, session: Session) -> dict:
             "named_route": proposals.get(a.id),
             "trail_name": names.get(a.canonical_route_id),
             "track": _geojson(a),
-            # Links that work for a day or two
-            "photos": [
-                {"url": p["url"], "location": p["at"]}
-                for p in photos_of(a.id, user.display_name, None, session)
-            ],
+            "photos": _photos(a.id, session),
         }
         for a in rows(Activity)
     ]
@@ -149,9 +167,13 @@ def export_account(user: User, session: Session) -> dict:
         )
         .where(or_(Follow.follower_id == user.id, Follow.followed_id == user.id))
     ).all()
+    avatar = session.get(UserAvatar, user.id)
     return {
         "exported_at": datetime.now(timezone.utc),
-        "profile": own_profile(user, session),
+        "profile": {
+            **own_profile(user, session),
+            "avatar": _picture(avatar.data) if avatar else None,
+        },
         "hikes": hikes,
         "ratings": [
             {

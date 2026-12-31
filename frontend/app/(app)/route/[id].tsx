@@ -19,6 +19,7 @@ import { useIsWide, useWideHeight } from '../../../hooks/useWide';
 import { PhotoCollage } from '../../../components/PhotoCollage';
 import { TrailNotices } from '../../../components/TrailNotices';
 import { ApiError } from '../../../lib/api';
+import { timeAgo } from '../../../lib/date';
 import { formatDuration, formatMile, formatMiles } from '../../../lib/format';
 import { goBack } from '../../../lib/navigation';
 import { hiddenScoresText } from '../../../lib/scores';
@@ -401,7 +402,7 @@ function RouteDetailScreen() {
                       </TouchableOpacity>
                       <View style={styles.reviewDateRow}>
                         <Text style={styles.reviewDate}>
-                          {new Date(review.date).toLocaleDateString()}{review.is_private ? ' • Friends only' : ''}
+                          {timeAgo(review.date)}{review.is_private ? ' • Friends only' : ''}
                         </Text>
                         {review.has_map && <Ionicons name="map-outline" size={12} color={Colors.textSecondary} />}
                       </View>
@@ -417,7 +418,7 @@ function RouteDetailScreen() {
                     accessibilityRole="link"
                     accessibilityLabel={[
                       `${review.user}'s hike`,
-                      new Date(review.date).toLocaleDateString(),
+                      timeAgo(review.date),
                       review.has_map && 'Has a map',
                       typeof score === 'number' && formatRating(score),
                       review.text,
