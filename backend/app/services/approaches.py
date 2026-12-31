@@ -35,7 +35,7 @@ from app.services.trail_line import (
     geodesic_length,
     in_metres,
 )
-from app.services.trail_rules import name_via
+from app.services.trail_rules import name_via, without_via
 from app.services.turning import made_up_names
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,10 @@ MAX_ON_ONE_ROAD = 2
 MIN_MISSING_SHARE = 0.25
 # A place is called after a trailhead, parking or stop this near
 NAME_REACH_M = 250.0
+# A second full hike to a trail is another route only if it starts this far from the
+# others, and less than this share of its way there is along one of theirs
+APART_M = 1_000.0
+SHARED_SHARE = 0.5
 # A trail's end may have moved this far since its way there was saved
 MAX_MOVE_M = 100.0
 # A trail's sections must be this close to its new line
@@ -271,7 +275,16 @@ class PathNetwork:
             "via": via,
             "length_m": round(length_m, 1),
             "line": [list(point) for point in line],
+            "parked": self._is_parking(start),
         }
+
+    def _is_parking(self, place: tuple) -> bool:
+        """Whether a named parking area or trailhead is here."""
+        return any(
+            rank < 2 and geodesic_length([place, other]) <= NAME_REACH_M
+            for rank, _, other in self.named
+            if abs(place[1] - other[1]) < 0.005 and abs(place[0] - other[0]) < 0.01
+        )
 
     def _name_of(self, place: tuple) -> Optional[str]:
         near = [
@@ -514,3 +527,75 @@ def start_at(
     session.exec(delete(SectionSuggestion))
     session.commit()
     return new.length
+
+
+def add_full_hikes(session: Session, dry_run: bool = False) -> list[str]:
+    """
+    For a waiting trail that can be reached from named parking or trailheads, adds the
+    whole hike from each of them as a trail of its own. The short one stays as it is.
+    The rest still wait for an admin. Returns the names of those added.
+    """
+    waiting = session.exec(
+        select(TrailApproach.route_id)
+        .where(TrailApproach.status == "pending")
+        .order_by(TrailApproach.route_id)
+    ).all()
+    added: list[str] = []
+    for route_id in waiting:
+        approach = session.get(TrailApproach, route_id)
+        route = session.get(CanonicalRoute, route_id)
+        ways = [w for w in approach.ways if w.get("parked")] if approach else []
+        if not ways or not route:
+            continue
+        line = to_shape(route.geometry)
+        hikes: list[tuple[dict, str]] = []
+        for way in ways:
+            whole = join_way(way["line"], line)
+            base = name_via(route.name, way)
+            if whole is None or base == route.name:
+                continue
+            if _has_hike_from(way, route, session) or any(
+                is_same_route(way["line"], other["line"]) for other, _ in hikes
+            ):
+                continue
+            taken = {name for _, name in hikes}
+            name = base if base not in taken else f"{base} from {way['start']}"
+            if name not in taken:
+                hikes.append((way, name))
+        if not hikes:
+            continue
+        added += [name for _, name in hikes]
+        if dry_run:
+            continue
+        approach, route = _lock_pending(route_id, session)
+        for way, name in hikes:
+            _add_trail(route, way, name, session)
+        approach.status, approach.ways = "kept", []
+        approach.decided_at = datetime.utcnow()
+        session.commit()
+    return added
+
+
+def is_same_route(way: list, other: list) -> bool:
+    """Whether a way there starts near another one, or mostly goes along it."""
+    if geodesic_length([way[0], other[0]]) < APART_M:
+        return True
+    latitude = way[0][1]
+    mine = in_metres(LineString(way), latitude)
+    theirs = in_metres(LineString(other), latitude).buffer(SAME_PATH_M)
+    return mine.intersection(theirs).length >= SHARED_SHARE * mine.length
+
+
+def _has_hike_from(way: dict, route: CanonicalRoute, session: Session) -> bool:
+    """Whether a full hike by this route was added before."""
+    named = select(CanonicalRoute).where(
+        CanonicalRoute.name.startswith(f"{without_via(route.name)} via ", autoescape=True),
+        CanonicalRoute.area == route.area,
+    )
+    for other in session.exec(named).all():
+        line = [point[:2] for point in to_shape(other.geometry).coords]
+        # Its line starts at the trailhead, whichever end that is
+        ends = (line, line[::-1])
+        if any(is_same_route(way["line"], end) for end in ends):
+            return True
+    return False

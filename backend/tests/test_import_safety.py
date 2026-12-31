@@ -97,6 +97,7 @@ SOURCES = {
     "fetch_named_paths": paths,
     "fetch_trail_context": lambda: CONTEXT,
     "fetch_access": lambda: ACCESS,
+    "fetch_links": lambda: [],
     "fetch_official_trails": lambda: OFFICIAL,
     "fetch_areas": lambda: [],
 }

@@ -40,8 +40,15 @@ def no_map_files(monkeypatch, tmp_path):
     monkeypatch.setattr(osm_files, "MAPS", tmp_path / "maps")
 
 
+@pytest.fixture(autouse=True)
+def no_elevation_files(monkeypatch, tmp_path):
+    """Or tests would download elevation files, and read yours."""
+    monkeypatch.setattr(elevation_files, "FOLDER", tmp_path / "dem")
+    monkeypatch.setattr(elevation_files, "download", lambda name: None)
+
+
 from app.core.config import settings
-from app.services import osm_files
+from app.services import elevation_files, osm_files
 from app.api.deps import get_current_user, get_current_admin_user, get_optional_user
 from app.models.models import SOURCE_MANUAL, Activity, User
 

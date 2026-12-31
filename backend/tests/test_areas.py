@@ -176,6 +176,7 @@ def test_an_import_stores_the_park(monkeypatch):
         osm, "fetch_hiking_routes", lambda _: [{"type": "way", "id": 1}]
     )
     monkeypatch.setattr(osm, "fetch_named_paths", lambda _: [])
+    monkeypatch.setattr(osm, "fetch_links", lambda _: [])
     for name in ("fetch_trail_context", "fetch_access", "fetch_official_trails"):
         monkeypatch.setattr(osm, name, lambda _: None)
     monkeypatch.setattr(osm, "import_trails", lambda *_: calls.append("import") or 7)
