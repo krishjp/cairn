@@ -104,7 +104,7 @@ Unlike restaurants, hikes are lines, not points.
 | `users` | Name, unique username, `is_private`, `is_admin`, and `token_version`, which signs out every device when raised |
 | `auth_identities` | Ways to sign in to an account, such as an email address |
 | `email_logins` | Sign-in links and codes, stored as hashes |
-| `strava_accounts` | The Strava connection and its tokens, encrypted, for those who have one |
+| `strava_accounts` | The Strava connection and its tokens, encrypted whenever they are saved, for those who have one |
 | `follows` | Who follows whom, `pending` or `accepted` |
 | `canonical_routes` | Trails and their sections. A section has a `parent_id`, `start_m` and `end_m`. `osm_id` is negative for a trail joined from paths with the same name. `area` is the park or forest it is in, empty when that isn't sure. `images` holds photos with their credits. The three `rating_` columns are unused: public averages come from `user_route_ratings` |
 | `trail_search`, `trail_words` | What searches look through, kept up to date by the database. Never written to by hand |

@@ -30,7 +30,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Seasonal notices**: their days are for one year, and an admin sets the next.
 - **Hosting**: the [production setup](DEVELOPMENT.md#production) is live, with a Cloudflare Tunnel and real email, but runs on a developer's machine. The website is built by Cloudflare from `main`; the server is updated by hand.
 - **Backups**: `scripts/backup.sh` is run by hand and saves to the same machine. Restoring has been tested.
-- **Strava** is off in production until its webhook and sign-in are hardened. Tokens are stored encrypted.
+- **Strava** is off in production until its webhook and sign-in are hardened. New tokens are stored encrypted; any saved before that stay as they were until they are renewed.
 - **Battery**: no measurements yet. See [BATTERY_TEST.md](BATTERY_TEST.md).
 - **Not tested**: following a trail on a real hike (only in the iOS simulator), Android on screen, and real Strava. See the results in [USER_FLOWS.md](USER_FLOWS.md).
 

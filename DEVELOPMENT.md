@@ -347,7 +347,7 @@ npx expo start  # Scan QR code with Expo Go on your phone
 ### Trail map
 The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap](https://openfreemap.org). It needs no key or account, but has no uptime guarantee.
 
-*   On phones it needs its own build of the app, as Explore does. In Expo Go both say the map can't be shown; the list, typed miles and search still work.
+*   On phones it needs its own build of the app. In Expo Go the step says the map can't be shown, and the list and typed miles still work. Explore loads its map at once, so don't expect it to open in Expo Go.
 *   Without a connection the trail and its places are still drawn, without the background. Phones also leave out the names on the map; the list under it has them.
 *   Tiles must be credited to OpenMapTiles and OpenStreetMap. `TileCredit` does this.
 *   Keep `maplibre-gl` on version 5. Version 6 is only published as ES modules, which Metro's web bundles can't load.
