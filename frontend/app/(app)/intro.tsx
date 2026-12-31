@@ -9,6 +9,7 @@ import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Colors } from '../../constants/Colors';
 import { HEADING_SCALE, Radius, Spacing } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { DEVICE } from '../../lib/device';
 
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -30,7 +31,7 @@ const PAGES: { word: string; part: string; definition: string; points: [Icon, st
     definition: 'Add the hikes you have done.',
     points: [
       ['cloud-upload-outline', 'Upload a GPX file from your watch or another app.'],
-      ...(IS_APP ? [['radio-button-on', 'Or record a hike with your phone, from your profile menu.'] as [Icon, string]] : []),
+      ...(IS_APP ? [['radio-button-on', `Or tap Record to follow a hike with your ${DEVICE}.`] as [Icon, string]] : []),
       ['add-circle-outline', "No file? Find the trail and tap Log hike."],
       ['git-branch-outline', "If a file matches no trail, pick the trails you hiked or name a new route."],
     ],

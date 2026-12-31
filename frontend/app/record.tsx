@@ -37,6 +37,7 @@ import { getSent, sendQueued, subscribeSent } from '../lib/recorder/sendQueued';
 import { useReviews } from '../lib/reviewQueue';
 import type { Added } from '../lib/recorder/upload';
 import type { OffTrail } from '../lib/sections';
+import { DEVICE } from '../lib/device';
 
 const REFRESH_MS = 5000;
 
@@ -211,7 +212,7 @@ export default function Record() {
   };
 
   const handleRemove = async (session: Recording) => {
-    const message = "The track and its battery log will be deleted from this phone now. This can't be undone.";
+    const message = `The track and its battery log will be deleted from this ${DEVICE} now. This can't be undone.`;
     if (await confirm('Delete for good?', message, 'Delete for good')) {
       getStore().remove(session.id);
       refresh();
@@ -260,7 +261,7 @@ export default function Record() {
   // A hike under way has the whole screen
   if (active && state) {
     const notice =
-      (problem && saveProblemText(problem)) ||
+      (problem && saveProblemText(problem, DEVICE)) ||
       (state === 'interrupted' && stalledReason()) ||
       (state === 'recording' && hasLostSignal(active) ? 'No GPS signal right now. Recording carries on when it returns.' : statusText(active, state, Date.now(), liveSince()));
     return (
@@ -334,7 +335,7 @@ export default function Record() {
             />
             {guide && <Link label="Record without a trail" disabled={isBusy} onPress={() => setGuide(null)} />}
             <Text style={styles.sub}>
-              Keeps recording with the phone locked or another app open. No signal or account needed: the track is saved on this phone.
+              Keeps recording with the {DEVICE} locked or another app open. No signal or account needed: the track is saved on this {DEVICE}.
             </Text>
             <BatteryTest {...battery}>
               <PctInput label="Battery % now, from the status bar" value={startPct} onChangeText={setStartPct} />
@@ -342,7 +343,7 @@ export default function Record() {
           </View>
           {isBusy && <ActivityIndicator color={Colors.primary} />}
 
-          {past.some((s) => s !== finished) && <Text style={styles.listTitle} accessibilityRole="header">on this phone</Text>}
+          {past.some((s) => s !== finished) && <Text style={styles.listTitle} accessibilityRole="header">on this {DEVICE}</Text>}
           {past.filter((s) => s !== finished).map(pastCard)}
 
           {deleted.length > 0 && <Text style={styles.listTitle} accessibilityRole="header">recently deleted</Text>}
@@ -475,7 +476,7 @@ function PastRecording(props: {
       <Stats time={session.hikingMs} meters={session.meters} total={totalMs(session, Date.now())} />
       {session.movingMs > 0 && <Text style={styles.sub}>Moving for {formatElapsed(session.movingMs)}</Text>}
       <Notice text={statusText(session, 'finished', Date.now())} />
-      {isTrimmed && <Text style={styles.sub}>Trimmed. The full track is still on this phone.</Text>}
+      {isTrimmed && <Text style={styles.sub}>Trimmed. The full track is still on this {DEVICE}.</Text>}
 
       {drive && (
         <View style={styles.suggestion}>
@@ -513,7 +514,7 @@ function PastRecording(props: {
         <Text style={styles.sub}>No distance was recorded, so there is no hike to add.</Text>
       ) : userId === null ? (
         <>
-          <Text style={styles.sub}>Sign in to add this to your hikes. The recording stays on this phone.</Text>
+          <Text style={styles.sub}>Sign in to add this to your hikes. The recording stays on this {DEVICE}.</Text>
           <Button label="Sign in" onPress={() => router.push('/auth/email')} />
         </>
       ) : props.isAdding ? (
@@ -525,7 +526,7 @@ function PastRecording(props: {
         </>
       ) : (
         <>
-          {props.addError && <Text style={styles.error}>Not added: {props.addError} The recording is still on this phone.</Text>}
+          {props.addError && <Text style={styles.error}>Not added: {props.addError} The recording is still on this {DEVICE}.</Text>}
           <Button label="Add to my hikes" disabled={props.disabled} onPress={props.onAdd} />
         </>
       )}
