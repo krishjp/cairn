@@ -134,6 +134,21 @@ def test_a_loop_is_closed(session, pond):
     assert not loops.close_loops(session)  # Only once
 
 
+def test_a_loop_turned_round_meanwhile_is_left_alone(session, pond, monkeypatch):
+    route, ways = pond
+    turned = from_shape(LineString(OPEN[::-1]), 4326)
+
+    def turn_and_read(*_):
+        route.geometry = turned
+        session.flush()
+        return ways
+
+    monkeypatch.setattr(loops, "ways_within", turn_and_read)
+    loops.close_loops(session)
+    session.refresh(route)
+    assert list(to_shape(route.geometry).coords) == OPEN[::-1]
+
+
 def test_an_unreadable_map_file_is_told(session, pond, monkeypatch):
     def unreadable(*_):
         raise loops.MapFileError("broken")
@@ -271,7 +286,8 @@ def test_an_import_hides_disused_trails(session, before, after):
 def test_a_hike_out_of_use_on_paths_in_use():
     hike = element(OPEN)
     hike["tags"]["abandoned"] = "yes"
-    assert is_inactive(hike)
+    assert not is_inactive(hike)  # Put together here, with the tags of one way
+    assert is_inactive({**hike, "id": 1})
 
 
 def test_an_old_road_is_not_hidden():
