@@ -1,5 +1,3 @@
-from contextlib import asynccontextmanager
-
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,9 +19,8 @@ from app.api.v1.endpoints import (
     users,
 )
 from app.core.config import settings
-from app.core.db import engine, get_session
+from app.core.db import get_session
 from app.core.request_guard import NoStore, RequestGuard
-from app.services.places import read_ahead
 import logging
 
 if not settings.is_development and settings.unsafe_settings():
@@ -40,16 +37,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    read_ahead(engine)
-    yield
-
-
 # The API's description is only for people working on it
 docs = {} if settings.is_development else {"openapi_url": None}
-app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan, **docs)
+app = FastAPI(title=settings.PROJECT_NAME, **docs)
 
 # Added before CORS, so that CORS wraps it and browsers can read its refusals
 app.add_middleware(RequestGuard)

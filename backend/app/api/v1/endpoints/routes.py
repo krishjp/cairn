@@ -3,7 +3,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, and_, case, false, func, or_, select
 from app.core.db import get_session
-from app.models.models import Bookmark, CanonicalRoute, TrailPoint, User, as_utc
+from app.models.models import (
+    Bookmark,
+    CanonicalRoute,
+    TrailPoint,
+    TrailSearch,
+    User,
+    as_utc,
+)
 from app.api.deps import (
     get_current_user,
     get_optional_user,
@@ -16,6 +23,7 @@ from app.services.places import (
     named_groups,
     place_name,
     popular_within,
+    starts_within,
     towns_named,
 )
 from app.services.ranking_service import (
@@ -32,7 +40,13 @@ from app.services.sections import (
     trail_length,
 )
 from app.services.trail_line import TrailLine
-from app.services.trail_search import has_words, key_words, likeness, popularity
+from app.services.trail_search import (
+    has_words,
+    likeness,
+    plain_words,
+    popularity,
+    typed_words,
+)
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
 from geoalchemy2.shape import to_shape
@@ -97,66 +111,60 @@ def search_routes(
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
     """
-    q = q.strip()
-    # Aliases are one per line
-    names = func.concat("\n", CanonicalRoute.name, "\n", CanonicalRoute.aliases, "\n")
-    is_exact = names.icontains(f"\n{q}\n", autoescape=True)
-    is_named = names.icontains(q, autoescape=True)
-    in_park = CanonicalRoute.area.icontains(q, autoescape=True)
-    # What was typed may name the park or town too, as in "baldy angeles"
-    place = func.concat_ws(" ", names, CanonicalRoute.area, CanonicalRoute.town)
-    words = key_words(q)
-    # Without a word in it, as "%", only what was typed is looked for
-    named_alike = [has_words(names, words)] if words else []
-    placed_alike = [has_words(place, words)] if words else []
-    closest = [likeness(names, words).desc()] if words else []
+    typed = typed_words(q, session)
+    if not typed:
+        return []
+    names, places = TrailSearch.names, TrailSearch.places
+    # Whole names are between line breaks, and every word between spaces
+    phrase = " ".join(plain_words(q))
+    is_exact = names.contains(f"\n {phrase} \n")
+    is_named = names.contains(phrase)
     # "zion" is the park, more than the trails that have it in their name
     parks, states = named_groups(q, session)
-    in_known_place = or_(
-        CanonicalRoute.area.in_(parks), CanonicalRoute.region.in_(states)
-    )
-    nearby = [
-        CanonicalRoute.geometry.op("&&")(func.ST_MakeEnvelope(*town.bounds, 4326))
-        for town in towns_named(place_name(q))
-    ]
+    in_known_place = or_(TrailSearch.area.in_(parks), TrailSearch.region.in_(states))
+    nearby = [starts_within(town.bounds) for town in towns_named(place_name(q))]
     is_near_town = or_(false(), *nearby)
-    is_whole = CanonicalRoute.parent_id.is_(None)
+    is_whole = TrailSearch.parent_id.is_(None)
     # Together, so that a state's name also finds the mountain's trails
     of_known_place = and_(is_whole, or_(in_known_place, is_named))
     if not parks and not states:
         of_known_place = false()
+    is_alike = has_words([names], typed)
+    # What was typed may name the park or town too, as in "baldy angeles"
+    in_place = or_(has_words([names, places], typed), in_known_place, is_near_town)
     group = case(
         (and_(is_exact, is_whole), 0),
         (of_known_place, 1),
         (is_named, 2),
         (is_near_town, 3),
-        *((alike, 4) for alike in named_alike),
+        (is_alike, 4),
         else_=5,
     )
-    is_by_name = or_(is_named, *named_alike)
-    in_place = or_(in_park, *placed_alike, in_known_place, is_near_town)
-    stmt, popular = _found_trails()
-    stmt = (
-        stmt.where(or_(is_by_name, and_(in_place, is_whole)))
+    ratings = public_ratings_query().subquery()
+    popular = popularity(ratings.c.count)
+    ids = session.exec(
+        select(TrailSearch.route_id)
+        .outerjoin(ratings, ratings.c.route_id == TrailSearch.route_id)
+        .where(or_(is_named, is_alike, and_(in_place, is_whole)))
         .order_by(
             group,
             # Trails found by a place, the popular ones first
             case((group.in_([1, 3, 5]), popular), else_=0).desc(),
-            CanonicalRoute.parent_id.is_not(None),
+            TrailSearch.parent_id.is_not(None),
             is_exact.desc(),
-            *closest,
-            CanonicalRoute.name,
-            CanonicalRoute.id,
+            likeness(names, typed).desc(),
+            names,
+            TrailSearch.route_id,
         )
         .limit(MAX_SEARCH_RESULTS)
-    )
-    return _summaries(session.exec(stmt).all(), session, current_user)
+    ).all()
+    return _summaries(_trails(ids, session), session, current_user)
 
 
-def _found_trails():
+def _trails(ids: list[int], session: Session) -> list:
     """
-    A query for (trail, its parent's name, how many sections it has) that leaves out
-    those out of use, and how popular each trail is, to order it by.
+    (trail, its parent's name, how many sections it has) for each, in this order.
+    Leaves out sections of a trail that is out of use.
     """
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
     section_count = (
@@ -165,14 +173,13 @@ def _found_trails():
         .correlate(CanonicalRoute)
         .scalar_subquery()
     )
-    ratings = public_ratings_query().subquery()
-    stmt = (
+    rows = session.exec(
         select(CanonicalRoute, parent.name, section_count)
         .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
-        .outerjoin(ratings, ratings.c.route_id == CanonicalRoute.id)
-        .where(CanonicalRoute.is_inactive.is_not(True), parent.is_inactive.is_not(True))
-    )
-    return stmt, popularity(ratings.c.count)
+        .where(CanonicalRoute.id.in_(ids), parent.is_inactive.is_not(True))
+    ).all()
+    place = {id: number for number, id in enumerate(ids)}
+    return sorted(rows, key=lambda row: place[row[0].id])
 
 
 def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dict]:
@@ -213,10 +220,8 @@ def routes_in_view(
 ):
     """The popular trails that start in a part of the map, and how many start there."""
     total, ids = popular_within((west, south, east, north), MAX_IN_VIEW, session)
-    stmt, _ = _found_trails()
-    rows = session.exec(stmt.where(CanonicalRoute.id.in_(ids))).all()
-    rows.sort(key=lambda row: ids.index(row[0].id))
-    return {"total": total, "trails": _summaries(rows, session, current_user)}
+    trails = _summaries(_trails(ids, session), session, current_user)
+    return {"total": total, "trails": trails}
 
 
 @router.get("/tiles/{z}/{x}/{y}")

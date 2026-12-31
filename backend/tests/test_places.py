@@ -1,7 +1,6 @@
 """Searching by place, what is popular there, and the map of all trails."""
 
 import gzip
-from threading import Event
 
 import pytest
 from geoalchemy2.shape import from_shape
@@ -95,43 +94,6 @@ def test_towns_without_trails(client, zion):
     # In the way of a park, but something to look at when it is all there is
     assert found_places(client, "zion") == [("park", ZION, None)]
     assert found_places(client, "denver")[0] == ("town", "Denver", "Colorado")
-
-
-def wait_until_read():
-    with places._reading:
-        pass
-
-
-def test_nobody_waits_while_trails_are_read_again(session, zion, monkeypatch):
-    before = places.all_trails(session)
-    monkeypatch.setattr(places, "KEPT_S", 0)
-    go_on = Event()
-    read = places._read
-    monkeypatch.setattr(places, "_read", lambda s: go_on.wait(10) and read(s))
-    assert places.all_trails(session) is before
-    assert places.all_trails(session) is before  # And they are read once
-    go_on.set()
-    wait_until_read()
-    assert places._known[1] is not before
-
-
-def test_trails_that_cant_be_read_again_leave_the_old_ones(session, zion, monkeypatch):
-    before = places.all_trails(session)
-    monkeypatch.setattr(places, "KEPT_S", 0)
-
-    def fails(_):
-        raise RuntimeError("the database is gone")
-
-    monkeypatch.setattr(places, "_read", fails)
-    for _ in range(2):
-        assert places.all_trails(session) is before
-        wait_until_read()
-
-
-def test_the_server_reads_them_as_it_starts(session):
-    places.read_ahead(session.get_bind().engine)
-    wait_until_read()
-    assert places._known
 
 
 def test_trails_in_view(client, zion):

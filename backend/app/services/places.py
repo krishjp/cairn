@@ -4,21 +4,17 @@ towns from GeoNames (geonames.org, CC BY 4.0), so that people can look around th
 """
 
 import gzip
-import logging
 import re
-import time
-from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock, Thread
 
-import numpy as np
+from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from app.models.models import CanonicalRoute
+from app.models.models import TrailSearch
 from app.services.ranking_service import public_ratings_query
 from app.services.trail_search import (
     MIN_FUZZY_LENGTH,
@@ -27,8 +23,6 @@ from app.services.trail_search import (
     popularity,
 )
 
-logger = logging.getLogger(__name__)
-
 # Name, state, its short form in the US, latitude and longitude; the largest first
 TOWNS = Path(__file__).parents[1] / "data" / "towns.tsv.gz"
 # What is shown around a town, in degrees: about 10 miles each way
@@ -36,7 +30,6 @@ AROUND_TOWN = 0.15
 MAX_PLACES = 5
 # How alike a mistyped word must be: 0 to 1
 CLOSE = 0.75
-KEPT_S = 600
 # One trail named after a park doesn't make its name mean the park
 MIN_TRAILS = 5
 # "Zion National Park" goes by Zion
@@ -117,119 +110,63 @@ class Group:
         }
 
 
-@dataclass(frozen=True)
-class Trails:
-    """Every trail that is shown, the most popular first, and the places they are in."""
-
-    ids: np.ndarray
-    starts: np.ndarray  # Longitude and latitude
-    groups: list[Group]  # Those with the most trails first
-
-    def within(self, bounds: Sequence[float]) -> np.ndarray:
-        """Which of the trails start there."""
-        west, south, east, north = bounds
-        lon, lat = self.starts[:, 0], self.starts[:, 1]
-        return (lon >= west) & (lon <= east) & (lat >= south) & (lat <= north)
-
-
-# Reading every trail's start takes a moment, and only imports change them
-_known: tuple[float, Trails] | None = None
-_reading = Lock()
+# In the order of the index, one after the other: reading every trail to tell which few
+# hundred parks there are takes far longer
+NAMES = """
+    WITH RECURSIVE named AS (
+        (SELECT {0} AS name FROM trail_search WHERE {0} IS NOT NULL ORDER BY 1 LIMIT 1)
+        UNION ALL
+        SELECT (
+            SELECT {0} FROM trail_search WHERE {0} > named.name ORDER BY 1 LIMIT 1
+        ) FROM named WHERE named.name IS NOT NULL
+    )
+    SELECT name FROM named WHERE name IS NOT NULL
+"""
+PARKS, STATES = text(NAMES.format("area")), text(NAMES.format("region"))
 
 
-def forget_trails() -> None:
-    global _known
-    _known = None
+def _names(query, session: Session) -> list[str]:
+    return list(session.execute(query).scalars())
 
 
-def all_trails(session: Session) -> Trails:
-    """As they were about KEPT_S ago, or longer after a quiet time: reading them again
-    can take many seconds, so it is done aside and nobody waits for it."""
-    known = _known
-    if not known:
-        with _reading:  # Together, so that they are read once
-            return _known[1] if _known else _read_now(session)
-    if time.monotonic() - known[0] >= KEPT_S and _reading.acquire(blocking=False):
-        try:
-            Thread(target=_read_aside, args=(session.get_bind().engine,)).start()
-        except BaseException:
-            _reading.release()
-            raise
-    return known[1]
-
-
-def _read_now(session: Session) -> Trails:
-    global _known
-    trails = _read(session)
-    _known = (time.monotonic(), trails)
-    return trails
-
-
-def _read_aside(engine) -> None:
-    """Holding `_reading`, which this lets go of."""
-    try:
-        with Session(engine) as session:
-            _read_now(session)
-    except Exception:  # The old ones still do, and the next search tries again
-        logger.exception("Couldn't read the trails again")
-    finally:
-        _reading.release()
-
-
-def read_ahead(engine) -> None:
-    """Reads the trails as the server starts, so that the first search needn't."""
-    _reading.acquire()
-    Thread(target=_read_aside, args=(engine,), daemon=True).start()
-
-
-def _read(session: Session) -> Trails:
-    start = func.ST_StartPoint(CanonicalRoute.geometry)
-    ratings = public_ratings_query().subquery()
+def _groups(kind: str, names: list[str], session: Session) -> list[Group]:
+    """Those with the most trails first."""
+    if not names:
+        return []
+    column = TrailSearch.area if kind == "park" else TrailSearch.region
+    lon, lat = func.ST_X(TrailSearch.start_at), func.ST_Y(TrailSearch.start_at)
+    count = func.count()
     rows = session.exec(
         select(
-            CanonicalRoute.id,
-            func.ST_X(start),
-            func.ST_Y(start),
-            CanonicalRoute.area,
-            CanonicalRoute.region,
+            column, count, func.min(lon), func.min(lat), func.max(lon), func.max(lat)
         )
-        .outerjoin(ratings, ratings.c.route_id == CanonicalRoute.id)
-        .where(
-            CanonicalRoute.parent_id.is_(None), CanonicalRoute.is_inactive.is_not(True)
-        )
-        .order_by(
-            popularity(ratings.c.count).desc(), CanonicalRoute.name, CanonicalRoute.id
-        )
+        .where(column.in_(names), TrailSearch.parent_id.is_(None))
+        .group_by(column)
+        .order_by(count.desc(), column)
     ).all()
-    starts = np.array([row[1:3] for row in rows], dtype=float).reshape(-1, 2)
-    members: dict[tuple[str, str], list[int]] = defaultdict(list)
-    for number, (*_, area, region) in enumerate(rows):
-        for kind, name in (("park", area), ("state", region)):
-            if name:
-                members[kind, name].append(number)
-    groups = [
-        Group(
-            kind,
-            name,
-            len(numbers),
-            (
-                *starts[numbers].min(axis=0).tolist(),
-                *starts[numbers].max(axis=0).tolist(),
-            ),
-        )
-        for (kind, name), numbers in members.items()
-    ]
-    groups.sort(key=lambda group: (-group.trail_count, group.name))
-    return Trails(np.array([row[0] for row in rows], dtype=int), starts, groups)
+    return [Group(kind, name, n, tuple(bounds)) for name, n, *bounds in rows]
+
+
+def starts_within(bounds: Sequence[float]):
+    """Where clause: the trail starts in this part of the map."""
+    return TrailSearch.start_at.op("&&")(func.ST_MakeEnvelope(*bounds, 4326))
 
 
 def popular_within(
     bounds: Sequence[float], limit: int, session: Session
 ) -> tuple[int, list[int]]:
     """How many trails start in a part of the map, and the ids of the popular ones."""
-    trails = all_trails(session)
-    found = trails.ids[trails.within(bounds)]
-    return len(found), found[:limit].tolist()
+    ratings = public_ratings_query().subquery()
+    rows = session.exec(
+        select(TrailSearch.route_id, func.count().over())
+        .outerjoin(ratings, ratings.c.route_id == TrailSearch.route_id)
+        .where(starts_within(bounds), TrailSearch.parent_id.is_(None))
+        .order_by(
+            popularity(ratings.c.count).desc(), TrailSearch.names, TrailSearch.route_id
+        )
+        .limit(limit)
+    ).all()
+    return (rows[0][1] if rows else 0), [id for id, _ in rows]
 
 
 def _has(name: str, words: list[str], mistyped: bool = False) -> bool:
@@ -246,36 +183,47 @@ def _has(name: str, words: list[str], mistyped: bool = False) -> bool:
     )
 
 
-def _is_state(group: Group, name: str) -> bool:
-    return group.kind == "state" and name == " ".join(plain_words(group.name))
+def _states_named(name: str, session: Session) -> list[str]:
+    return [s for s in _names(STATES, session) if name == " ".join(plain_words(s))]
 
 
 def named_groups(query: str, session: Session) -> tuple[list[str], list[str]]:
     """The parks, and the states, that what was typed is the name of."""
     if not key_words(query):
         return [], []
-    name = place_name(query)
-    groups = all_trails(session).groups
+    known = [name for name in _names(PARKS, session) if is_known_as(name, query)]
+    parks = _groups("park", known, session)
     return (
-        [
-            group.name
-            for group in groups
-            if group.kind == "park"
-            and group.trail_count >= MIN_TRAILS
-            and is_known_as(group.name, query)
-        ],
-        [group.name for group in groups if _is_state(group, name)],
+        [park.name for park in parks if park.trail_count >= MIN_TRAILS],
+        _states_named(place_name(query), session),
     )
 
 
-def _town_answer(town: Town, trails: Trails) -> dict:
-    return {
-        "kind": "town",
-        "name": town.name,
-        "detail": town.state,
-        "trail_count": int(trails.within(town.bounds).sum()),
-        "bounds": town.bounds,
-    }
+def _town_answers(towns: list[Town], session: Session) -> list[dict]:
+    if not towns:
+        return []
+    counts = session.exec(
+        select(
+            *(
+                select(func.count())
+                .select_from(TrailSearch)
+                .where(starts_within(town.bounds), TrailSearch.parent_id.is_(None))
+                .scalar_subquery()
+                for town in towns
+            )
+        )
+    ).one()
+    counts = [counts] if len(towns) == 1 else counts
+    return [
+        {
+            "kind": "town",
+            "name": town.name,
+            "detail": town.state,
+            "trail_count": count,
+            "bounds": town.bounds,
+        }
+        for town, count in zip(towns, counts)
+    ]
 
 
 def find_places(query: str, session: Session) -> list[dict]:
@@ -283,19 +231,18 @@ def find_places(query: str, session: Session) -> list[dict]:
     words, name = key_words(query), place_name(query)
     if not words:
         return []
-    trails = all_trails(session)
-    groups = trails.groups
-    states = [group.answer() for group in groups if _is_state(group, name)]
-    parks = [g for g in groups if g.kind == "park"]
+    states = _groups("state", _states_named(name, session), session)
     named = towns_named(name)
+    parks = _names(PARKS, session)
     # A mistake is only looked for when nothing has the name: "zion" isn't a "Zone"
-    parks = [g for g in parks if _has(g.name, words)] or [
-        g for g in parks if not named and _has(g.name, words, mistyped=True)
+    parks = [p for p in parks if _has(p, words)] or [
+        p for p in parks if not named and _has(p, words, mistyped=True)
     ]
+    parks = _groups("park", parks, session)
     known = [g.answer() for g in parks if is_known_as(g.name, query)]
     others = [g.answer() for g in parks if not is_known_as(g.name, query)]
     # Of many Springdales, the one by Zion. Else the largest: the sort keeps their order
-    towns = [_town_answer(town, trails) for town in named]
+    towns = _town_answers(named, session)
     towns.sort(key=lambda town: -town["trail_count"])
     beginning = [
         town
@@ -303,9 +250,9 @@ def find_places(query: str, session: Session) -> list[dict]:
         if name not in town.names
         and any(typed.startswith(name) for typed in town.names)
     ][:MAX_PLACES]
-    beginning = [_town_answer(town, trails) for town in beginning]
+    beginning = _town_answers(beginning, session)
     # Room for a town among many parks, and the other way round
-    best = [*states, *known[:3], *towns[:3]]
+    best = [*(state.answer() for state in states), *known[:3], *towns[:3]]
     rest = [*others, *beginning, *known[3:], *towns[3:]]
     found = best + rest
     if states or known:  # Towns without trails would only be in the way
