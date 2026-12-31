@@ -4,6 +4,7 @@ towns from GeoNames (geonames.org, CC BY 4.0), so that people can look around th
 """
 
 import gzip
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from sqlalchemy import text
 from sqlmodel import Session, func, select
 
 from app.models.models import CanonicalRoute, TrailSearch
+from app.services.kept import Kept
 from app.services.ranking_service import public_ratings_query
 from app.services.trail_search import (
     MIN_FUZZY_LENGTH,
@@ -32,6 +34,10 @@ MAX_PLACES = 5
 CLOSE = 0.75
 # One trail named after a park doesn't make its name mean the park
 MIN_TRAILS = 5
+# Views of the map this close, as a share of their size, get the same list of trails
+VIEW_STEP = 1 / 32
+# A new trail or rating may show this much later in the list
+kept_views: Kept[tuple[int, list[int]]] = Kept(seconds=300, most=5000)
 # "Zion National Park" goes by Zion
 KIND = re.compile(
     r"\s+(national|state|provincial|regional|county|city|metropolitan|wilderness"
@@ -167,10 +173,27 @@ def passes(bounds: Sequence[float]):
     )
 
 
+def _rounded(bounds: Sequence[float]) -> tuple[float, ...]:
+    """To steps that fit the view's size, so that phones on the same spot share one."""
+    west, south, east, north = bounds
+    size = max(east - west, north - south)
+    if size <= 0:
+        return tuple(bounds)
+    step = 2.0 ** math.floor(math.log2(size * VIEW_STEP))
+    return tuple(round(edge / step) * step for edge in bounds)
+
+
 def popular_within(
     bounds: Sequence[float], limit: int, session: Session
 ) -> tuple[int, list[int]]:
-    """How many trails start in a part of the map, and the ids of the popular ones."""
+    """
+    How many trails start in a part of the map, and the ids of the popular ones. Its
+    edges are rounded a little.
+    """
+    bounds = _rounded(bounds)
+    made = kept_views.get((bounds, limit))
+    if made:
+        return made
     ratings = public_ratings_query().subquery()
     rows = session.exec(
         select(TrailSearch.route_id, func.count().over())
@@ -181,7 +204,9 @@ def popular_within(
         )
         .limit(limit)
     ).all()
-    return (rows[0][1] if rows else 0), [id for id, _ in rows]
+    found = (rows[0][1] if rows else 0), [id for id, _ in rows]
+    kept_views.keep((bounds, limit), found)
+    return found
 
 
 def _has(name: str, words: list[str], mistyped: bool = False) -> bool:

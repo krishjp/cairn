@@ -4,11 +4,10 @@ than a dot, so there tiles have points: one for each spot where trails start.
 """
 
 import gzip
-import time
-from collections import OrderedDict
-from threading import Lock
 
 from sqlmodel import Session, text
+
+from app.services.kept import Kept
 
 # From here in, trails are lines
 LINES_FROM = 8
@@ -56,23 +55,15 @@ WORLD_M = 40_075_016.68
 # On a screen a tile is 512 pixels wide
 TILE_PX = 512
 
-_kept: OrderedDict[tuple[int, int, int], tuple[float, bytes]] = OrderedDict()
-_lock = Lock()
-
-
-def forget_tiles() -> None:
-    with _lock:
-        _kept.clear()
+kept_tiles: Kept[bytes] = Kept(KEPT_S, MAX_KEPT)
 
 
 def tile(z: int, x: int, y: int, session: Session) -> bytes:
     """Gzipped. Kept for a while, since everyone starts from the same view."""
     key = (z, x, y)
-    with _lock:
-        made = _kept.get(key)
-        if made and time.monotonic() - made[0] < KEPT_S:
-            _kept.move_to_end(key)
-            return made[1]
+    made = kept_tiles.get(key)
+    if made is not None:
+        return made
     pixel = WORLD_M / 2**z / TILE_PX
     is_lines = z >= LINES_FROM
     data = session.execute(
@@ -80,8 +71,5 @@ def tile(z: int, x: int, y: int, session: Session) -> bytes:
         {"z": z, "x": x, "y": y, "smallest": pixel / 2 if is_lines else pixel * 2},
     ).scalar()
     packed = gzip.compress(bytes(data or b""), 6)
-    with _lock:
-        _kept[key] = (time.monotonic(), packed)
-        while len(_kept) > MAX_KEPT:
-            _kept.popitem(last=False)
+    kept_tiles.keep(key, packed)
     return packed

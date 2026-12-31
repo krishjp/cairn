@@ -67,7 +67,7 @@ export default function ExploreMap({ ref, bounds, choice, imports, pins, marked,
           const names = Object.fromEntries((await near(LINES)).map((each) => [Number(each.id), String(each.properties?.name)]));
           onPick(Object.entries(names).map(([id, name]) => ({ id: Number(id), name })));
         }}
-        onRegionDidChange={(event) => onMove(event.nativeEvent.bounds)}
+        onRegionDidChange={(event) => onMove(event.nativeEvent.bounds, event.nativeEvent.zoom)}
         onDidFailLoadingMap={onFail}
       >
         <Camera ref={camera} initialViewState={initialViewState} />

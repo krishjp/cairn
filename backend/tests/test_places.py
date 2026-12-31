@@ -7,9 +7,10 @@ from unittest.mock import Mock
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlmodel import delete
 
 from app import add_article_views, add_places
-from app.models.models import CanonicalRoute
+from app.models.models import CanonicalRoute, TrailSearch
 from app.services import places
 
 API = "/api/v1/routes"
@@ -115,6 +116,20 @@ def test_trails_in_view(client, zion):
     assert len(found["trails"]) == 6
     assert view(0, 0, 1, 1).json() == {"total": 0, "trails": []}
     assert view(-200, 0, 1, 1).status_code == 422
+
+
+def test_a_view_is_kept_for_others_nearby(client, session, zion, monkeypatch):
+    def total(west):
+        box = {"west": west, "south": 37.2, "east": west + 0.2, "north": 37.3}
+        return client.get(f"{API}/in-view", params=box).json()["total"]
+
+    assert total(-113.1) == 6
+    session.exec(delete(TrailSearch))
+    # A finger's width away is the same list, and another place is not
+    assert total(-113.1001) == 6
+    assert total(-112.5) == 0
+    monkeypatch.setattr(places.kept_views, "seconds", 0)
+    assert total(-113.1) == 0
 
 
 def test_map_tiles(client, zion):

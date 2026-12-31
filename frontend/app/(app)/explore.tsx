@@ -19,7 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { MIN_QUERY_LENGTH, type Place, type TrailResult, useTrailSearch } from '../../hooks/useTrailSearch';
 import { useIsWide } from '../../hooks/useWide';
-import type { ExploreMapHandle, MapPin, MapTrail } from '../../lib/exploreStyle';
+import { type ExploreMapHandle, type MapPin, type MapTrail, TRAILS_FROM } from '../../lib/exploreStyle';
 import { FIRST_CHOICE } from '../../lib/mapChoice';
 import { readCached, writeCached } from '../../lib/pageCache';
 import { RECENT_SEARCHES, withSearch } from '../../lib/recentSearches';
@@ -31,6 +31,8 @@ const EVERYWHERE: Bounds = [-126, 25, -60, 54];
 const SETTLE_MS = 300;
 /** The best results, for the map to show. The last ones are often only a little alike. */
 const SHOWN_AT_ONCE = 8;
+/** A place wider than this, in degrees, such as a state, leaves the map too far out for its trails. */
+const WIDE_PLACE = 1.5;
 /** Of a phone's height. */
 const MAP_SHARE = 0.4;
 
@@ -54,6 +56,8 @@ export default function Explore() {
   const map = useRef<ExploreMapHandle>(null);
   const search = useTrailSearch({ withPlaces: true });
   const [view, setView] = useState<Bounds | null>(null);
+  /** Too far out for trails, so none are asked for. */
+  const [isFar, setIsFar] = useState(!params.bounds);
   const [inView, setInView] = useState<{ total: number; trails: TrailResult[] } | null>(null);
   const [hasError, setHasError] = useState(false);
   const [tries, setTries] = useState(0);
@@ -96,6 +100,15 @@ export default function Explore() {
     },
     [api]
   );
+  const moved = (bounds: Bounds, zoom: number) => {
+    const isNowFar = zoom < TRAILS_FROM;
+    setIsFar(isNowFar);
+    setView(isNowFar ? null : bounds);
+    if (!isNowFar) return;
+    // Or they would show for a moment when zooming in elsewhere
+    setInView(null);
+    setHasError(false);
+  };
   const { results } = search;
   const isSearching = results.length + search.places.length > 0 || search.hasNoResults || search.hasError;
   useEffect(() => {
@@ -145,7 +158,9 @@ export default function Explore() {
 
   const goTo = (place: Place) => {
     keepSearch();
-    search.clear();
+    const [west, south, east, north] = place.bounds;
+    // Its trails are the results, which stay
+    if (Math.max(east - west, north - south) < WIDE_PLACE) search.clear();
     setPicked([]);
     map.current?.show(place.bounds);
   };
@@ -216,7 +231,7 @@ export default function Explore() {
         automaticallyAdjustKeyboardInsets
       >
         {typed > 0 && typed < MIN_QUERY_LENGTH && <Text style={styles.empty}>Keep typing: {MIN_QUERY_LENGTH} letters or more.</Text>}
-        {isTyping && !typed && recent.length > 0 && (
+        {(isTyping || isFar) && !typed && recent.length > 0 && (
           <>
             <Text style={styles.heading} accessibilityRole="header">Recent searches</Text>
             {recent.map((query) => (
@@ -236,12 +251,14 @@ export default function Explore() {
             {search.hasNoResults && <Text style={styles.empty}>Nothing found for "{search.query}". Try fewer words, or the park or town it is near.</Text>}
             {search.hasError && <LoadError message="Couldn't search." onRetry={() => search.search(search.query)} />}
           </>
+        ) : isFar && !hasNoMap ? (
+          <Text style={styles.empty}>Zoom in on the map to see the trails there, or search for a trail, park or town.</Text>
         ) : hasError ? (
           <LoadError message="Couldn't load the trails here." onRetry={() => setTries((n) => n + 1)} />
         ) : !inView ? (
           hasNoMap ? <Text style={styles.empty}>Search for a trail to open it.</Text> : <LoadingBar style={{ marginTop: 24 }} />
         ) : total === 0 ? (
-          <Text style={styles.empty}>No trails start here yet. Zoom out or search for a place.</Text>
+          <Text style={styles.empty}>No trails start here yet. Move the map or search for a place.</Text>
         ) : (
           <>
             <Text style={styles.heading} accessibilityRole="header">Popular in view</Text>
@@ -267,7 +284,7 @@ export default function Explore() {
         {hasNoMap ? (
           <Text style={styles.empty}>The map can't be shown here.</Text>
         ) : (
-          <ExploreMap ref={map} bounds={start} choice={shown} imports={imports} pins={pins} marked={hovered ?? picked[0]?.id ?? null} onMove={setView} onPick={setPicked} onFail={() => setHasNoMap(true)} />
+          <ExploreMap ref={map} bounds={start} choice={shown} imports={imports} pins={pins} marked={hovered ?? picked[0]?.id ?? null} onMove={moved} onPick={setPicked} onFail={() => setHasNoMap(true)} />
         )}
         {picked.length > 0 && (
           <View style={styles.card}>

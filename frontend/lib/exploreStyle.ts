@@ -32,7 +32,7 @@ export interface ExploreMapProps {
   pins: MapPin[];
   /** The trail to stand out. */
   marked: number | null;
-  onMove: (bounds: Bounds) => void;
+  onMove: (bounds: Bounds, zoom: number) => void;
   /** The trails that were tapped: none, one, or several that share a path. */
   onPick: (trails: MapTrail[]) => void;
   onFail: () => void;
@@ -48,8 +48,8 @@ export const IMPORTS_FILL = 'explore-imports-fill';
 export const PINS = 'explore-pins';
 /** The server's tiles have dots up to zoom 7 and lines from 8. */
 export const LINES_FROM = 8;
-/** About three national parks across a phone. Further out the dots are only a crowd, and aren't fetched. */
-const DOTS_FROM = 7;
+/** About three national parks across a phone. Further out nothing is asked of the server. */
+export const TRAILS_FROM = 7;
 const TILES_TO = 14;
 /** What a tap on a dot zooms in by. */
 export const DOT_ZOOM = 2;
@@ -85,7 +85,7 @@ const trailDots: LayerSpecification = {
   type: 'circle',
   source: ALL_TRAILS,
   'source-layer': 'starts',
-  minzoom: DOTS_FROM,
+  minzoom: TRAILS_FROM,
   maxzoom: LINES_FROM,
   paint: { 'circle-color': TRAIL_COLOR, 'circle-opacity': 0.75, 'circle-radius': ['interpolate', ['linear'], ['get', 'trails'], 1, 1.5, 20, 4] },
 };
