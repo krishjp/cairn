@@ -3,6 +3,7 @@ import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, 
 import { PageScroll } from '../../components/PageScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
+import { PlaceRow } from '../../components/PlaceRow';
 import { PendingReviews } from '../../components/PendingReviews';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -102,7 +103,8 @@ export default function Dashboard() {
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
-  const trailSearch = useTrailSearch();
+  // Places open on the map, which only the website has
+  const trailSearch = useTrailSearch({ withPlaces: Platform.OS === 'web' });
   const [loggingTrail, setLoggingTrail] = useState<TrailSummary | null>(null);
   const { pickAndUpload, isUploading } = useGpxUpload();
 
@@ -298,6 +300,12 @@ export default function Dashboard() {
             <CairnLogo size={32} color={Colors.primary} />
           </TouchableOpacity>
           <View style={styles.navRight}>
+            {Platform.OS === 'web' && (
+              <TouchableOpacity style={styles.explore} onPress={() => router.push('/explore')} accessibilityRole="link">
+                <Ionicons name="map-outline" size={16} color={Colors.primary} />
+                <Text style={styles.exploreText}>Explore</Text>
+              </TouchableOpacity>
+            )}
             {/* The browser can't record */}
             {Platform.OS !== 'web' && (
               <TouchableOpacity style={styles.record} onPress={() => router.push('/record')} accessibilityRole="button" accessibilityLabel="Record a hike">
@@ -359,7 +367,7 @@ export default function Dashboard() {
             <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
             <TextInput
               style={[styles.searchInput, { outlineStyle: 'none' } as any]}
-              placeholder="search trails..."
+              placeholder={Platform.OS === 'web' ? 'search trails, parks or towns...' : 'search trails or parks...'}
               placeholderTextColor={Colors.textSecondary}
               accessibilityLabel="Search trails"
               value={trailSearch.query}
@@ -377,8 +385,18 @@ export default function Dashboard() {
             ) : null}
           </View>
 
-          {trailSearch.results.length > 0 && (
+          {trailSearch.results.length + trailSearch.places.length > 0 && (
             <View style={styles.searchResults}>
+              {trailSearch.places.map((place) => (
+                <PlaceRow
+                  key={`${place.kind} ${place.name} ${place.bounds}`}
+                  place={place}
+                  onPress={() => {
+                    trailSearch.clear();
+                    router.push({ pathname: '/explore', params: { place: place.name, bounds: place.bounds.join(',') } });
+                  }}
+                />
+              ))}
               {trailSearch.results.map((result) => (
                 <View key={result.id} style={styles.searchResultItem}>
                   <TouchableOpacity
@@ -736,6 +754,8 @@ const styles = StyleSheet.create({
   navRight: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   profileTrigger: { padding: 6 },
   avatarMini: { width: 32, height: 32, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, justifyContent: 'center', alignItems: 'center', position: 'relative' },
+  explore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary },
+  exploreText: { ...BUTTON_TEXT, color: Colors.primary },
   record: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.control, backgroundColor: Colors.primary },
   recordText: { ...BUTTON_TEXT, color: Colors.onPrimary },
   avatarTextMini: { color: Colors.text, fontSize: 14, fontWeight: '700' },

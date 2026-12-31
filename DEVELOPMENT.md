@@ -198,6 +198,33 @@ A popular loop that OpenStreetMap has no one entry for, such as up one trail and
 docker compose exec backend python -m app.add_loop "Name Loop" --via=34.1,-117.6 --via=34.2,-117.6 --via=34.2,-117.5 --dry-run
 ```
 
+A trail called a loop that has a gap on the map is closed by `load_region`, or for every area with a downloaded map file by `close_loops`. It only adds a way back that is the only one, off the road and at most half as long as the trail. Imports keep it. `add_mapped_loops` adds loops that are mapped as hiking routes just outside the areas that were imported. Run both with `--dry-run` first to read the list, and pick from it with `--only` and the ids. Then run `add_areas`, `add_places` and `add_elevation`.
+
+```bash
+docker compose exec backend python -m app.close_loops --dry-run
+docker compose exec backend python -m app.add_mapped_loops --dry-run
+```
+
+### Searching by place
+
+Search knows parks and states from the trails' own `area` and `region`, and towns from `app/data/towns.tsv.gz` (GeoNames, CC BY 4.0). A place's popular trails come first. Popularity is mostly how often a trail's Wikipedia article is read, plus Ometto's own ratings. Imports look the articles up; to do it for every trail, or only for those never looked up:
+
+```bash
+docker compose exec backend python -m app.add_article_views
+docker compose exec backend python -m app.add_article_views --only-new
+```
+
+Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. The server keeps places, trail starts and map tiles in memory for up to an hour, so an import takes that long to show everywhere.
+
+### Trails that are out of use
+Trails that their name or the map says are abandoned, unmaintained or closed for good aren't in search, trending or the leaderboard. Their pages, hikes and ratings stay. Imports hide new ones. `inactive_trails` hides those we have by name, and can hide or show any trail; one shown this way stays shown.
+
+```bash
+docker compose exec backend python -m app.inactive_trails --dry-run
+docker compose exec backend python -m app.inactive_trails --hide 123
+docker compose exec backend python -m app.inactive_trails --show 123
+```
+
 ## Production
 `docker-compose.prod.yml` runs the database, the backend, the website and, when asked, a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/). It has its own containers and data, so it can run beside the development setup. Only the tunnel lets visitors in: no port is open to the network.
 
@@ -319,6 +346,10 @@ The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap
 *   Without a connection the trail and its places are still drawn, without the background. Phones also leave out the names on the map; the list under it has them.
 *   Tiles must be credited to OpenMapTiles and OpenStreetMap. `TileCredit` does this.
 *   Keep `maplibre-gl` on version 5. Version 6 is only published as ES modules, which Metro's web bundles can't load.
+
+### Explore map (website)
+
+`/explore` shows every trail from `/routes/tiles/{z}/{x}/{y}`. The map selector (`components/MapPicker.tsx`) changes the base map and layers. Satellite and Topo are from the USGS National Map, in detail for the US only. Activity is OpenStreetMap's public GPS trace tiles, recoloured in the browser by `lib/activity.web.ts`. The visitor's browser loads both directly from their servers.
 
 ### Hike recorder
 The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:

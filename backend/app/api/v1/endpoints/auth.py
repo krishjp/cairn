@@ -1,5 +1,4 @@
 import logging
-import re
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -30,17 +29,22 @@ from app.services.accounts import (
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-EMAIL_PATTERN = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+NOT_IN_EMAIL = set(',;<>"')
 SIGNUP_PURPOSE = "email-signup"
 SIGNUP_EXPIRE_MINUTES = 15
 
 
 def _normalize_email(value: str) -> str:
     email = value.strip().lower()
+    name, _, domain = email.partition("@")
     if (
         len(email) > 254
         or not email.isprintable()
-        or not EMAIL_PATTERN.fullmatch(email)
+        or any(c.isspace() or c in NOT_IN_EMAIL for c in email)
+        or not name
+        or "@" in domain
+        or "." not in domain
+        or "" in domain.split(".")
     ):
         raise ValueError("not an email address")
     return email

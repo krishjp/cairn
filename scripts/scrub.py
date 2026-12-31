@@ -34,7 +34,7 @@ KEPT = {
     "trail_points",
     "section_suggestions",
 }
-EMPTIED = ["email_logins", "strava_accounts", "data_exports"]
+EMPTIED = ["email_logins", "strava_accounts", "data_exports", "blocks", "reports"]
 # Every column of the tables that hold something personal, whether it changes or not
 COLUMNS = {
     "activities": "id user_id strava_activity_id raw_polyline name sport_type distance "
@@ -45,14 +45,17 @@ COLUMNS = {
     "auth_identities": "id user_id provider subject created_at",
     "canonical_routes": "id osm_id name geometry difficulty_rating rating_score "
     "rating_mu rating_sigma description images aliases length_m parent_id start_m "
-    "end_m area map_name description_source town region",
+    "end_m area map_name description_source town region shape way_back is_inactive "
+    "article_views",
+    "blocks": "blocker_id blocked_id created_at",
     "data_exports": "user_id requested_at ready_at failed data",
     "email_logins": "id email token_hash code_hash code_attempts created_at "
     "expires_at used_at ip_hash",
     "follows": "follower_id followed_id status created_at accepted_at",
     "hike_reviews": "activity_id score placed_score public_comment reviewed_at",
+    "reports": "id reporter_id reported_id activity_id reason created_at",
     "review_photos": "id activity_id data created_at lon lat quality",
-    "route_proposals": "activity_id name status note created_at",
+    "route_proposals": "activity_id name status note created_at fill",
     "strava_accounts": "strava_id user_id access_token refresh_token expires_at",
     "user_avatars": "user_id data updated_at",
     "user_route_ratings": "user_id canonical_route_id rating_score rating_mu "
@@ -166,7 +169,7 @@ def scrub(db) -> None:
     run(
         "UPDATE canonical_routes SET name = 'Made-up Trail ' || id, aliases = NULL, "
         "geometry = ST_Translate(geometry::geometry, 0.01, 0.01), description = NULL, "
-        "images = NULL WHERE osm_id IS NULL AND id NOT IN "
+        "images = NULL, way_back = NULL WHERE osm_id IS NULL AND id NOT IN "
         "(SELECT route_id FROM official_trails WHERE route_id IS NOT NULL)"
     )
 
@@ -186,7 +189,7 @@ def scrub(db) -> None:
         "SELECT activity_id, note FROM route_proposals"
     ).all():
         run(
-            "UPDATE route_proposals SET name = :name, note = :note "
+            "UPDATE route_proposals SET name = :name, note = :note, fill = NULL "
             "WHERE activity_id = :id",
             name=f"Proposed trail {str(activity)[:4]}",
             note=note and sentence(note, str(activity)),

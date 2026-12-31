@@ -107,6 +107,30 @@ def join_way(way_there: list, line: LineString) -> Optional[LineString]:
     return LineString([*kept, *rest])
 
 
+def with_way_back(line: LineString, way_back: list) -> Optional[LineString]:
+    """The whole loop, or None if the way back doesn't fit the line any more."""
+    trail = TrailLine.of(line)
+    is_lollipop = trail.shape == "lollipop"
+    if trail.shape != "out_and_back" and not is_lollipop:
+        return line  # The map has all of it by now
+    # A small loop at its far end makes a lollipop of one that is still open
+    if (
+        is_lollipop
+        and trail.locate(*way_back[len(way_back) // 2][:2])[1] <= SAME_PATH_M
+    ):
+        return line
+    for way_round in (line, line.reverse()):
+        points = [tuple(point[:2]) for point in way_round.coords]
+        gaps = (
+            geodesic_length([points[-1], way_back[0]]),
+            geodesic_length([points[0], way_back[-1]]),
+        )
+        if max(gaps) <= MAX_MOVE_M:
+            between = [tuple(point) for point in way_back[1:-1]]
+            return LineString([*points, *between, points[0]])
+    return line if is_lollipop else None
+
+
 class PathNetwork:
     """The paths of an area, and where they can be reached without hiking."""
 
@@ -428,6 +452,7 @@ def _add_trail(trail: CanonicalRoute, way: dict, name: str, session: Session) ->
         images=trail.images,
         difficulty_rating=trail.difficulty_rating,
         rating_sigma=settings.RANKING_INITIAL_SIGMA,
+        is_inactive=trail.is_inactive,
     )
     session.add(added)
     session.flush()

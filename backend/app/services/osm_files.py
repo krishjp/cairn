@@ -9,7 +9,7 @@ import json
 import logging
 import subprocess
 import tempfile
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from math import cos, radians
@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 import osmium
 import shapely
+import shapely.geometry
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
@@ -224,6 +225,38 @@ def _is_wanted(tags) -> bool:
         or tags.get("natural") == "water"
         or is_named_area(tags)
     )
+
+
+def ways_within(map_file: Path, areas: List[BaseGeometry]) -> Iterator[_Way]:
+    """Every road and path in some small areas of a file, whether it is open or not."""
+    shape = shapely.union_all(areas)
+    parts = shape.geoms if shape.geom_type == "MultiPolygon" else [shape]
+    whole = {"type": "Feature", "properties": {}}
+    whole["geometry"] = shapely.geometry.mapping(shapely.MultiPolygon(list(parts)))
+    with tempfile.TemporaryDirectory() as folder:
+        outline, small = Path(folder, "areas.geojson"), Path(folder, "small.osm.pbf")
+        outline.write_text(json.dumps(whole))
+        _osmium("extract", "-p", str(outline), str(map_file), "-o", str(small))
+        for way in osmium.FileProcessor(str(small)).with_locations():
+            if way.is_way() and "highway" in way.tags:
+                nodes = [n for n in way.nodes if n.location.valid()]
+                coords = [(n.lon, n.lat) for n in nodes]
+                if len(coords) > 1:
+                    ids = [n.ref for n in nodes]
+                    yield _Way(way.id, dict(way.tags), ids, coords, LineString(coords))
+
+
+def hiking_routes(map_file: Path) -> List[Element]:
+    """The hiking routes that a file has all of, with the tags of their ways."""
+    with tempfile.TemporaryDirectory() as folder:
+        small = Path(folder, "small.osm.pbf")
+        _osmium("tags-filter", str(map_file), "r/route=hiking", "-o", str(small))
+        data = _load(small)
+    return [
+        _relation(relation, data, way_tags=True)
+        for relation in data.relations.values()
+        if relation.tags.get("route") == "hiking" and not _is_cut_off(relation, data)
+    ]
 
 
 def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:

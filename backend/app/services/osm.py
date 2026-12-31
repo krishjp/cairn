@@ -21,7 +21,12 @@ from app.models.models import (
     TrailPoint,
 )
 from app.services.areas import Area, areas_query, read_areas, set_areas
-from app.services.approaches import PathNetwork, join_way, suggest_approach
+from app.services.approaches import (
+    PathNetwork,
+    join_way,
+    suggest_approach,
+    with_way_back,
+)
 from app.services.ends import chosen_end, end_line, suggest_end
 from app.services.official import (
     added_before,
@@ -54,6 +59,7 @@ from app.services.trail_rules import (
     MIN_CLOSED_M,
     closed_part,
     have_same_name,
+    is_inactive,
     name_via,
     why_left_out,
 )
@@ -90,11 +96,21 @@ MAX_SECTION_MOVE_M = 250.0
 PATHS = f'way["highway"~"^({"|".join(PATH_KINDS)})$"]["name"]'
 # Roads people can drive or be dropped off on
 _ROAD = f'way["highway"~"^({"|".join(ROAD_KINDS)})$"]'
-ROADS = _ROAD + "".join(f'["{tag}"!~"^(no|private)$"]' for tag in DRIVING_TAGS)
+# motorcar, the narrower tag, has the last word
+ROADS = [
+    f'{_ROAD}["motorcar"="yes"]',
+    _ROAD + "".join(f'["{tag}"!~"^(no|private)$"]' for tag in DRIVING_TAGS),
+]
 # Roads closed to drivers that can be walked, such as fire roads
 GATED = [
-    f'{_ROAD}["motor_vehicle"~"^(no|private)$"]["foot"!~"^(no|private)$"]',
-    f'{_ROAD}["access"~"^(no|private)$"]["foot"~"^(yes|designated)$"]',
+    *(
+        f'{_ROAD}["{tag}"~"^(no|private)$"]["motorcar"!="yes"]'
+        '["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]'
+        for tag in DRIVING_TAGS
+        if tag != "access"
+    ),
+    f'{_ROAD}["access"~"^(no|private)$"]["motorcar"!="yes"]'
+    '["foot"~"^(yes|designated)$"]',
 ]
 # How long to wait before asking a busy server again
 RETRY_WAITS_S = (5, 15)
@@ -249,7 +265,7 @@ def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
     relation["route"="hiking"]({bbox})->.r;
     (way(r.r)({bbox}); {PATHS}({bbox}); {"".join(f"{road}({bbox});" for road in GATED)})->.p;
     node(w.p)->.n;
-    {ROADS.replace("way", "way(bn.n)", 1)}->.roads;
+    ({"".join(road.replace("way", "way(bn.n)", 1) + ";" for road in ROADS)})->.roads;
     node(w.roads)->.m;
     node.n.m;
     out;
@@ -622,7 +638,21 @@ def import_trail(
         route = added_before(name, line, session)
         if route:
             route.osm_id = osm_id
+    # Before its line, which may have to stay as it was. Never shown again here, since
+    # somebody may have hidden it
+    is_out_of_use = is_inactive(element)
+    if route and route.is_inactive is None and is_out_of_use:
+        route.is_inactive = True
+        session.add(route)
+        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
     line = used_line(route, session) or line
+    if route and route.way_back:
+        whole = with_way_back(line, route.way_back)
+        if whole is None:
+            logger.warning(f"Kept the old line of {name} ({osm_id}): its gap moved.")
+            run.unchanged[route.id] = "the gap in its loop moved, so it kept its line"
+            return route
+        line = whole
     trail = TrailLine.of(line)
     approach = None
     if route:  # Read again now that it's locked, since an admin may have answered
@@ -699,6 +729,9 @@ def import_trail(
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
+    if route.is_inactive is None and is_out_of_use:
+        route.is_inactive = True
+        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
     session.add(route)
     session.flush()
     if new_way:
@@ -763,6 +796,8 @@ def import_trails(
             count += 1
             run.done.add(route.id)
             line = osm_element_to_line(element)
+            if route.way_back:
+                line = with_way_back(line, route.way_back) or line
             if network and not used_line(route, session):
                 if not chosen_end(route, session):
                     suggest_approach(route, line, network, session)

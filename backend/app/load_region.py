@@ -16,6 +16,7 @@ from typing import Callable
 
 from sqlmodel import Session, func, select
 
+from app.add_article_views import add_article_views
 from app.add_elevation import add_elevation
 from app.add_places import add_places
 from app.services.approaches import add_full_hikes
@@ -27,6 +28,7 @@ from app.get_map import get_map
 from app.load_notices import STARTER_FILE, load_notices
 from app.models.models import CanonicalRoute, TrailElevation
 from app.seed_osm import preview
+from app.services.loops import UNREAD, close_loops
 from app.services.osm import seed_canonical_routes
 
 
@@ -40,12 +42,18 @@ def steps(bbox: str, map_region: str | None) -> list[tuple[str, Callable]]:
 
         return run
 
+    def all_loops(session: Session) -> bool:
+        return all(loop.why_not != UNREAD for loop in close_loops(session, bbox))
+
     download = [("map file", lambda: get_map(map_region))] if map_region else []
     return download + [
         # Also sets where trails start, their parks, and what the official maps differ on
         ("trails, parks and official maps", lambda: seed_canonical_routes(bbox)),
+        # With a downloaded map file only
+        ("loops", with_session(all_loops)),
         ("full hikes", with_session(lambda s: add_full_hikes(s) and None)),
         ("descriptions and photos", lambda: enrich(only_new=True)),
+        ("article views", with_session(lambda s: add_article_views(s, only_new=True))),
         ("towns and states", with_session(add_places)),
         ("climbs", with_session(add_elevation)),
         (

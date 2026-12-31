@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import case
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, select, func, text, or_
 from sqlmodel import update as change_rows
 from typing import Annotated, List, Optional
@@ -102,11 +103,16 @@ def _top_rated(limit: int, session: Session) -> list:
     Trails with a public score as (route, score, ratings): best first, those with
     enough ratings before the rest.
     """
-    ratings = public_ratings_query().subquery()
+    ratings, parent = public_ratings_query().subquery(), aliased(CanonicalRoute)
     return session.exec(
         select(CanonicalRoute, ratings.c.score, ratings.c.count)
         .join(ratings, ratings.c.route_id == CanonicalRoute.id)
-        .where(ratings.c.score.is_not(None))
+        .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
+        .where(
+            ratings.c.score.is_not(None),
+            CanonicalRoute.is_inactive.is_not(True),
+            parent.is_inactive.is_not(True),
+        )
         .order_by(
             (ratings.c.count >= PUBLIC_LIST_MIN).desc(),
             ratings.c.score.desc(),

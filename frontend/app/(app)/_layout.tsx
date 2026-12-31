@@ -25,6 +25,7 @@ export default function AppLayout() {
       screenLayout={({ children }) => <Fragment key={user.id}>{children}</Fragment>}
     >
       <Stack.Screen name="dashboard" />
+      <Stack.Screen name="explore" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="blocked" />
       <Stack.Screen name="reports" />

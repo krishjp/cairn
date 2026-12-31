@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, and_, func, or_, select
+from sqlmodel import Session, and_, case, false, func, or_, select
 from app.core.db import get_session
 from app.models.models import Bookmark, CanonicalRoute, TrailPoint, User, as_utc
 from app.api.deps import (
@@ -9,8 +9,20 @@ from app.api.deps import (
     get_optional_user,
 )
 from app.services.elevation import elevation_of
+from app.services import trail_tiles
 from app.services.notices import closed_routes
-from app.services.ranking_service import lock_user, public_ratings
+from app.services.places import (
+    find_places,
+    named_groups,
+    place_name,
+    popular_within,
+    towns_named,
+)
+from app.services.ranking_service import (
+    lock_user,
+    public_ratings,
+    public_ratings_query,
+)
 from app.services.sections import (
     MAX_NAME_LENGTH,
     SectionError,
@@ -20,7 +32,13 @@ from app.services.sections import (
     trail_length,
 )
 from app.services.trail_line import TrailLine
-from app.services.trail_search import has_words, key_words, likeness
+from app.services.trail_search import (
+    MAX_QUERY_LENGTH,
+    has_words,
+    key_words,
+    likeness,
+    popularity,
+)
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
 from geoalchemy2.shape import to_shape
@@ -33,6 +51,11 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 MAX_SEARCH_RESULTS = 50
+MAX_IN_VIEW = 30
+# Closer in, the map stretches these
+MAX_TILE_ZOOM = 14
+# The server may already have had it for trail_tiles.KEPT_S
+TILE_FRESH_S = 600
 # For drawing. Keeps the 207-mile John Muir Trail within 30 m of its real line.
 MAX_LINE_POINTS = 1500
 # For following a route someone brought: finer than for drawing a known trail
@@ -79,15 +102,10 @@ def search_routes(
     """
     Search trails and sections by name or alias, then trails by their park or town.
     The words needn't be exact. Closer matches come first, and trails before sections.
+    For the name of a park, a state or a town, the trails there are found too, the most
+    popular first.
     """
-    q = q.strip()
-    parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
-    section_count = (
-        select(func.count(section.id))
-        .where(section.parent_id == CanonicalRoute.id)
-        .correlate(CanonicalRoute)
-        .scalar_subquery()
-    )
+    q = q.strip()[:MAX_QUERY_LENGTH]
     # Aliases are one per line
     names = func.concat("\n", CanonicalRoute.name, "\n", CanonicalRoute.aliases, "\n")
     is_exact = names.icontains(f"\n{q}\n", autoescape=True)
@@ -100,19 +118,38 @@ def search_routes(
     named_alike = [has_words(names, words)] if words else []
     placed_alike = [has_words(place, words)] if words else []
     closest = [likeness(names, words).desc()] if words else []
+    # "zion" is the park, more than the trails that have it in their name
+    parks, states = named_groups(q, session)
+    in_known_place = or_(
+        CanonicalRoute.area.in_(parks), CanonicalRoute.region.in_(states)
+    )
+    nearby = [
+        CanonicalRoute.geometry.op("&&")(func.ST_MakeEnvelope(*town.bounds, 4326))
+        for town in towns_named(place_name(q))
+    ]
+    is_near_town = or_(false(), *nearby)
+    is_whole = CanonicalRoute.parent_id.is_(None)
+    # Together, so that a state's name also finds the mountain's trails
+    of_known_place = and_(is_whole, or_(in_known_place, is_named))
+    if not parks and not states:
+        of_known_place = false()
+    group = case(
+        (and_(is_exact, is_whole), 0),
+        (of_known_place, 1),
+        (is_named, 2),
+        (is_near_town, 3),
+        *((alike, 4) for alike in named_alike),
+        else_=5,
+    )
+    is_by_name = or_(is_named, *named_alike)
+    in_place = or_(in_park, *placed_alike, in_known_place, is_near_town)
+    stmt, popular = _found_trails()
     stmt = (
-        select(CanonicalRoute, parent.name, section_count)
-        .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
-        .where(
-            or_(
-                is_named,
-                *named_alike,
-                and_(or_(in_park, *placed_alike), CanonicalRoute.parent_id.is_(None)),
-            )
-        )
+        stmt.where(or_(is_by_name, and_(in_place, is_whole)))
         .order_by(
-            is_named.desc(),
-            *(alike.desc() for alike in named_alike),
+            group,
+            # Trails found by a place, the popular ones first
+            case((group.in_([1, 3, 5]), popular), else_=0).desc(),
             CanonicalRoute.parent_id.is_not(None),
             is_exact.desc(),
             *closest,
@@ -121,7 +158,32 @@ def search_routes(
         )
         .limit(MAX_SEARCH_RESULTS)
     )
-    rows = session.exec(stmt).all()
+    return _summaries(session.exec(stmt).all(), session, current_user)
+
+
+def _found_trails():
+    """
+    A query for (trail, its parent's name, how many sections it has) that leaves out
+    those out of use, and how popular each trail is, to order it by.
+    """
+    parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
+    section_count = (
+        select(func.count(section.id))
+        .where(section.parent_id == CanonicalRoute.id, section.is_inactive.is_not(True))
+        .correlate(CanonicalRoute)
+        .scalar_subquery()
+    )
+    ratings = public_ratings_query().subquery()
+    stmt = (
+        select(CanonicalRoute, parent.name, section_count)
+        .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
+        .outerjoin(ratings, ratings.c.route_id == CanonicalRoute.id)
+        .where(CanonicalRoute.is_inactive.is_not(True), parent.is_inactive.is_not(True))
+    )
+    return stmt, popularity(ratings.c.count)
+
+
+def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dict]:
     ratings = {}
     if current_user:
         ratings = public_ratings([r.id for r, _, _ in rows], session)
@@ -140,6 +202,49 @@ def search_routes(
         }
         for r, parent_name, sections in rows
     ]
+
+
+@router.get("/places")
+def search_places(q: str, session: Session = Depends(get_session)):
+    """Parks, states and towns by name, with the area to show for each."""
+    return find_places(q, session)
+
+
+@router.get("/in-view")
+def routes_in_view(
+    west: float = Query(ge=-180, le=180),
+    south: float = Query(ge=-90, le=90),
+    east: float = Query(ge=-180, le=180),
+    north: float = Query(ge=-90, le=90),
+    session: Session = Depends(get_session),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    """The popular trails that start in a part of the map, and how many start there."""
+    total, ids = popular_within((west, south, east, north), MAX_IN_VIEW, session)
+    stmt, _ = _found_trails()
+    rows = session.exec(stmt.where(CanonicalRoute.id.in_(ids))).all()
+    rows.sort(key=lambda row: ids.index(row[0].id))
+    return {"total": total, "trails": _summaries(rows, session, current_user)}
+
+
+@router.get("/tiles/{z}/{x}/{y}")
+def trail_tile(
+    z: int = Path(ge=0, le=MAX_TILE_ZOOM),
+    x: int = Path(ge=0),
+    y: int = Path(ge=0),
+    session: Session = Depends(get_session),
+):
+    """A square of the map with every trail in it, as a gzipped vector tile."""
+    if max(x, y) >= 2**z:
+        raise HTTPException(status_code=404, detail="There is no such tile")
+    return Response(
+        trail_tiles.tile(z, x, y, session),
+        media_type="application/vnd.mapbox-vector-tile",
+        headers={
+            "Content-Encoding": "gzip",
+            "Cache-Control": f"public, max-age={TILE_FRESH_S}",
+        },
+    )
 
 
 @router.get("/credits")
@@ -218,7 +323,10 @@ def get_sections(
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
     sections = session.exec(
-        select(CanonicalRoute).where(CanonicalRoute.parent_id == route_id)
+        select(CanonicalRoute).where(
+            CanonicalRoute.parent_id == route_id,
+            CanonicalRoute.is_inactive.is_not(True),
+        )
     ).all()
     points = session.exec(
         select(TrailPoint)

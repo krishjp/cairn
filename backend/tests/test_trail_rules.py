@@ -176,6 +176,11 @@ TRACK = {"highway": "track"}
         ("Rock Canyon Trail", {"motor_vehicle": "yes", "4wd_only": "yes"}),
         ("Old Virginia Road", {"ohv": "designated"}),
         ("Canyon Access", {"4wd_only": "yes"}),
+        ("5508", {"foot": "yes", "access": "private"}),
+        ("4000A", {"motor_vehicle": "no"}),
+        ("NFS Route 1756", {"foot": "yes"}),
+        ("FS 9952B", {"foot": "yes"}),
+        ("FS 2870-150", {"foot": "yes"}),
     ],
 )
 def test_roads_for_vehicles_are_not_imported(load, name, tags):
@@ -186,9 +191,23 @@ def test_roads_for_vehicles_are_not_imported(load, name, tags):
 
 
 @pytest.mark.parametrize(
+    "name", ["8J1 Campsite Spur Trail", "8R5 campsite", "1C5", "Romulus Campsite"]
+)
+def test_ways_to_a_tent_are_not_imported(load, name):
+    assert load(paths=[way(901, name)]) == []
+
+
+@pytest.mark.parametrize("name", ["Campsite Loop Trail", "Old Campsite Falls", "K2"])
+def test_other_short_or_campsite_names_are(load, name):
+    assert load(paths=[way(901, name)]) == [name]
+
+
+@pytest.mark.parametrize(
     "name,tags",
     [
         ("Cox Drive", {"highway": "path"}),
+        ("5508", {"highway": "path"}),
+        ("5508 Ridge Trail", {}),
         ("Wawona Meadow Loop", {}),
         ("Cattle Mountain Trail", {"ref": "25E207"}),
         ("Moss Canyon Truck Trail", {}),
