@@ -37,6 +37,7 @@ from app.models.models import (
     HikeReview,
     UserRouteRating,
     activity_fields,
+    as_utc,
 )
 from app.api.deps import get_current_user
 import uuid
@@ -475,6 +476,9 @@ def get_social_feed(
         # What they said of this hike, else of the trail last
         review = reviews.get(act.id) or rating
         act_dict["public_comment"] = review.public_comment if review else None
+        posted = reviews[act.id].reviewed_at if act.id in reviews else None
+        posted = posted or (rating.last_ranked_at if rating else None)
+        act_dict["reviewed_at"] = as_utc(posted) if posted else None
         act_dict["is_private"] = bool(rating and rating.is_private)
 
         if act.canonical_route:

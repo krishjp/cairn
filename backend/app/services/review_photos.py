@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import tuple_
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -32,6 +33,7 @@ from app.models.models import (
     UserAvatar,
     UserRouteRating,
     as_utc,
+    day_of,
     start_of,
 )
 from app.services.blocking import blocked_with
@@ -311,7 +313,12 @@ def public_photos(route_id: int, viewer_id: uuid.UUID, session: Session) -> list
     # Each says which hike it is from, so that its review can be opened
     return [
         {
-            **_shown(id, name, start_of(activity) or as_utc(added)),
+            **_shown(
+                id,
+                name,
+                (start_of if activity.user_id == viewer_id else day_of)(activity)
+                or as_utc(added),
+            ),
             "hike": str(activity.id),
         }
         for id, added, _, name, activity in rows
@@ -322,6 +329,8 @@ def hiker_photos(user: User, viewer_id: uuid.UUID, session: Session) -> list[dic
     """The photos on one hiker's reviews that this person may see, latest first."""
     rows = session.exec(
         select(ReviewPhoto.id, ReviewPhoto.created_at, Activity)
+        # The day of another's hike depends on where its trail is
+        .options(selectinload(Activity.canonical_route))
         .join(HikeReview, HikeReview.activity_id == ReviewPhoto.activity_id)
         .join(Activity, Activity.id == HikeReview.activity_id)
         .join(
@@ -341,7 +350,8 @@ def hiker_photos(user: User, viewer_id: uuid.UUID, session: Session) -> list[dic
     for id, added, activity in rows:
         # Strava doesn't let apps show its data to anyone but its owner
         hidden = activity.source == SOURCE_STRAVA and user.id != viewer_id
-        taken = None if hidden else start_of(activity)
+        when = start_of if user.id == viewer_id else day_of
+        taken = None if hidden else when(activity)
         shown = _shown(id, user.display_name, taken or as_utc(added))
         result.append({**shown, "hike": str(activity.id)})
     return result

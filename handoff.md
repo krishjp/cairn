@@ -1,4 +1,4 @@
-# Project Cairn: Current Status
+# Project Ometto: Current Status
 
 Where the project stands, for someone picking it up. How things work is in [spec.md](spec.md), and setup is in [DEVELOPMENT.md](DEVELOPMENT.md).
 

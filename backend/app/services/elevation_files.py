@@ -5,6 +5,8 @@ each trail, which is left for where there's no file.
 """
 
 import math
+import uuid
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -44,7 +46,8 @@ def download(name: str) -> Optional[Path]:
         return path
     if name in _missing:
         return None
-    part = path.with_suffix(".part")
+    # Its own name, as another import may be downloading the same file
+    part = FOLDER / f"{name}.{uuid.uuid4().hex}.part"
     try:
         FOLDER.mkdir(parents=True, exist_ok=True)
         with requests.get(
@@ -63,7 +66,8 @@ def download(name: str) -> Optional[Path]:
                     file.write(chunk)
         part.replace(path)  # Never leaves half a file under the real name
     except (requests.RequestException, OSError) as e:
-        part.unlink(missing_ok=True)
+        with suppress(OSError):  # The service can still answer
+            part.unlink(missing_ok=True)
         print(f"Couldn't download elevation file {name}: {e}", flush=True)
         return None
     return path

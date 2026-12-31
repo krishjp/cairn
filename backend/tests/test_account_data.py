@@ -1,5 +1,6 @@
 """Deleting an account, exporting it and signing out everywhere."""
 
+import base64
 import uuid
 from datetime import datetime, timedelta
 
@@ -18,9 +19,12 @@ from app.models.models import (
     DataExport,
     EmailLogin,
     Follow,
+    HikeReview,
+    ReviewPhoto,
     SectionSuggestion,
     StravaAccount,
     User,
+    UserAvatar,
     UserRouteRating,
 )
 from app.services.account_data import OWNED
@@ -173,6 +177,27 @@ def test_export(client, session, people):
     assert data["bookmarks"][0]["trail_name"] == "Kept Trail"
     assert "secret-" not in res.text and "staying@" not in res.text
     assert "notes of staying" not in res.text
+
+
+def test_export_holds_the_pictures_themselves(client, session, people):
+    me = people[0]
+    hike = session.exec(select(Activity.id).where(Activity.user_id == me.id)).first()
+    session.add(HikeReview(activity_id=hike, score=7))
+    session.flush()
+    session.add(ReviewPhoto(activity_id=hike, data=b"a photo"))
+    session.merge(UserAvatar(user_id=me.id, data=b"a face"))
+    session.commit()
+
+    client.post(f"{API}/users/me/export")
+    data = client.get(f"{API}/users/me/export").json()
+
+    def held(picture):
+        return base64.b64decode(picture.split(",", 1)[1])
+
+    photos = [p for h in data["hikes"] for p in h["photos"]]
+    assert b"a photo" in [held(p["image"]) for p in photos]
+    assert held(data["profile"]["avatar"]) == b"a face"
+    assert "signature=" not in str(data)
 
 
 def bearer(user: User, version: int = 0) -> dict:

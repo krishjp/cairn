@@ -12,7 +12,7 @@ import { ReviewPhotos } from '../../../components/ReviewPhotos';
 import { ACTIONS_HEIGHT } from '../../../components/TrailActions';
 import { type Photo, PhotoViewer } from '../../../components/PhotoViewer';
 import { mediaUrl } from '../../../lib/media';
-import { toDay } from '../../../lib/date';
+import { timeAgo, toDay } from '../../../lib/date';
 import { useArrived } from '../../../lib/photoQueue';
 import { LoadError } from '../../../components/LoadError';
 import { SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../../components/Screen';
@@ -181,7 +181,7 @@ function HikePage({ id }: { id: string }) {
             <View style={styles.section}>
               <Text style={styles.sectionTitle} accessibilityRole="header">Review</Text>
               <Text style={styles.review}>"{hike.review}"</Text>
-              {hike.reviewed_at && <Text style={styles.note}>{formatDate(hike.reviewed_at)}</Text>}
+              {hike.reviewed_at && <Text style={styles.note}>{timeAgo(hike.reviewed_at)}</Text>}
             </View>
           )}
 
