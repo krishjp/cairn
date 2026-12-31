@@ -18,14 +18,6 @@ const StandardSample = () => (
     <Path d={TRAIL} stroke={Colors.accent} strokeWidth={2} fill="none" />
   </Svg>
 );
-const ActivitySample = () => (
-  <Svg width={SIZE} height={SIZE}>
-    <Rect width={SIZE} height={SIZE} fill={Colors.surface} />
-    <Path d="M10 -4 C16 20 40 36 34 68" stroke="#1B3E20" strokeWidth={5} fill="none" />
-    <Path d="M-4 20 C20 24 40 44 68 44" stroke="#26622C" strokeWidth={6} fill="none" />
-    <Path d={TRAIL} stroke={Colors.primary} strokeWidth={7} fill="none" />
-  </Svg>
-);
 const ParksSample = () => (
   <Svg width={SIZE} height={SIZE}>
     <Rect width={SIZE} height={SIZE} fill={Colors.surface} />
@@ -74,14 +66,10 @@ export function MapPicker({ choice, onChange }: { choice: MapChoice; onChange: (
         {choice.base !== 'standard' && <Text style={styles.note}>In detail for the United States only.</Text>}
         <Text style={[styles.heading, styles.second]} accessibilityRole="header">Map details</Text>
         <View style={styles.choices}>
-          <Choice label="Activity" role="checkbox" isOn={choice.showsActivity} onPress={() => onChange((now) => ({ ...now, showsActivity: !now.showsActivity }))}>
-            <ActivitySample />
-          </Choice>
           <Choice label="Parks" role="checkbox" isOn={choice.showsParks} onPress={() => onChange((now) => ({ ...now, showsParks: !now.showsParks }))}>
             <ParksSample />
           </Choice>
         </View>
-        {choice.showsActivity && <Text style={styles.note}>Where people recorded GPS tracks for OpenStreetMap, on roads as well as trails. Brighter green is busier.</Text>}
       </ScrollView>
     </View>
   );

@@ -26,11 +26,6 @@ const SOURCES: { name: string; text: string; links: [string, string][] }[] = [
     links: [['About the data', OSM], ['Licence', 'https://opendatacommons.org/licenses/odbl/1-0/']],
   },
   {
-    name: 'OpenStreetMap GPS traces',
-    text: 'Activity on the Explore map is drawn from GPS tracks that people have shared with OpenStreetMap.',
-    links: [['Public GPS traces', 'https://www.openstreetmap.org/traces']],
-  },
-  {
     name: 'GeoNames',
     text: 'Towns in search, under CC BY 4.0.',
     links: [['GeoNames', 'https://www.geonames.org'], ['Licence', 'https://creativecommons.org/licenses/by/4.0/']],

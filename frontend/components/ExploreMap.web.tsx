@@ -4,7 +4,6 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Colors } from '../constants/Colors';
 import { apiAddress } from '../lib/api';
-import { ACTIVITY_MAX_ZOOM, ACTIVITY_TILES, addActivity } from '../lib/activity.web';
 import { BASE_PHOTOS, type MapChoice, PHOTO_MAX_ZOOM } from '../lib/mapChoice';
 import { mapStyle, TILES_SOURCE } from '../lib/mapStyle';
 import type { Bounds } from '../lib/trailMap';
@@ -35,7 +34,6 @@ const ALL_TRAILS = 'all-trails';
 const LINES = 'explore-lines';
 const DOTS = 'explore-dots';
 const MARKED = 'explore-marked';
-const ACTIVITY = 'explore-activity';
 const PARKS = 'explore-parks';
 /** The server's tiles have dots up to zoom 7 and lines from 8. */
 const LINES_FROM = 8;
@@ -44,12 +42,10 @@ const TILES_TO = 14;
 const NEAR_PX = 6;
 const MAX_ZOOM_TO_PLACE = 13;
 const PADDING = 32;
-/** Pale, so that it stands out from the greens of the ground and the activity, and from a photo. */
+/** Pale, so that it stands out from the greens of the ground and from a photo. */
 const TRAIL_COLOR = Colors.accent;
 const MARKED_COLOR = '#D4E157';
-/** Parks are fainter while activity is shown, which is green too. */
 const PARK_OPACITY = 0.14;
-const PARK_OPACITY_WITH_ACTIVITY = 0.05;
 
 const trails = { source: ALL_TRAILS, 'source-layer': 'trails' } as const;
 const round = { 'line-cap': 'round', 'line-join': 'round' } as const;
@@ -63,7 +59,6 @@ const park: maplibregl.LayerSpecification = {
   'source-layer': 'park',
   paint: { 'fill-color': Colors.primary, 'fill-opacity': PARK_OPACITY },
 };
-const activity: maplibregl.LayerSpecification = { id: ACTIVITY, type: 'raster', source: ACTIVITY, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } };
 const photos = Object.entries(BASE_PHOTOS).map(([id, tiles]) => ({
   source: { type: 'raster', tiles: [tiles], tileSize: 256, maxzoom: PHOTO_MAX_ZOOM } as maplibregl.SourceSpecification,
   layer: { id, type: 'raster', source: id, layout: { visibility: 'none' } } as maplibregl.LayerSpecification,
@@ -97,7 +92,6 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
 
   useEffect(() => {
     let created: maplibregl.Map;
-    addActivity();
     try {
       created = new maplibregl.Map({
         container: container.current!,
@@ -106,10 +100,9 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
           sources: {
             ...sources,
             [ALL_TRAILS]: { type: 'vector', tiles: [apiAddress('/routes/tiles/{z}/{x}/{y}')], maxzoom: TILES_TO },
-            [ACTIVITY]: { type: 'raster', tiles: [ACTIVITY_TILES], tileSize: 256, maxzoom: ACTIVITY_MAX_ZOOM },
             ...Object.fromEntries(photos.map(({ source, layer }) => [layer.id, source])),
           },
-          layers: [...ground.slice(0, water), park, ...ground.slice(water, firstName), ...photos.map(({ layer }) => layer), activity, ...layers, ...ground.slice(firstName)],
+          layers: [...ground.slice(0, water), park, ...ground.slice(water, firstName), ...photos.map(({ layer }) => layer), ...layers, ...ground.slice(firstName)],
         },
         bounds: latest.current.bounds,
         fitBoundsOptions: { padding: PADDING, maxZoom: MAX_ZOOM_TO_PLACE },
@@ -165,17 +158,15 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
       for (const id of Object.keys(BASE_PHOTOS)) show(id, choice.base === id);
       // The printed map has its own names
       for (const { id } of ground.slice(firstName)) show(id, choice.base !== 'topo');
-      show(ACTIVITY, choice.showsActivity);
       show(PARKS, choice.showsParks);
       // Photos would cover the parks, which are under the water on the drawn map
-      map.current?.moveLayer(PARKS, choice.base === 'standard' ? ground[water].id : ACTIVITY);
-      map.current?.setPaintProperty(PARKS, 'fill-opacity', choice.showsActivity ? PARK_OPACITY_WITH_ACTIVITY : PARK_OPACITY);
+      map.current?.moveLayer(PARKS, choice.base === 'standard' ? ground[water].id : LINES);
       const color = choice.base === 'topo' ? Colors.background : TRAIL_COLOR;
       map.current?.setPaintProperty(LINES, 'line-color', color);
       map.current?.setPaintProperty(DOTS, 'circle-color', color);
       map.current?.setFilter(MARKED, isMarked(marked));
     };
-    if (map.current?.getLayer(ACTIVITY)) update();
+    if (map.current?.getLayer(LINES)) update();
     else map.current?.once('styledata', update);
   }, [choice, marked]);
 

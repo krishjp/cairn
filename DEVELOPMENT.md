@@ -351,7 +351,7 @@ The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap
 
 ### Explore map (website)
 
-`/explore` shows every trail from `/routes/tiles/{z}/{x}/{y}`. The map selector (`components/MapPicker.tsx`) changes the base map and layers. Satellite and Topo are from the USGS National Map, in detail for the US only. Activity is OpenStreetMap's public GPS trace tiles, recoloured in the browser by `lib/activity.web.ts`. The visitor's browser loads both directly from their servers.
+`/explore` shows every trail from `/routes/tiles/{z}/{x}/{y}`. The map selector (`components/MapPicker.tsx`) changes the base map and layers. Satellite and Topo are from the USGS National Map, in detail for the US only. The visitor's browser loads them directly from its servers.
 
 ### Hike recorder
 The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:
