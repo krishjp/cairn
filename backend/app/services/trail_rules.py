@@ -41,6 +41,19 @@ INACTIVE = re.compile(
     r"|\((abandoned|abandonnée?)\)|- ?abandoned\b|\bsentier abandonné",
     re.IGNORECASE,
 )
+BIKE_NAME = re.compile(
+    r"\b(mtb|downhill|dh|freeride|bike park|flow trail|jump line|pump ?track"
+    r"|skills (area|trail|park)|disc golf)\b",
+    re.IGNORECASE,
+)
+# Up to a lift or a tower. A fire road, or a road to a trail, may be a fine hike
+SERVICE_ROAD = re.compile(
+    r"\b(access|service|maintenance|utility|lift|chairlift|snowmaking) (road|rd)\b",
+    re.IGNORECASE,
+)
+HIKERS_ROAD = re.compile(r"\b(fire|trail|forest service)\b", re.IGNORECASE)
+# From here on the scale of the International Mountain Bicycling Association is black
+HARD_BIKE_TRAIL = 3
 VIA = re.compile(r"(?<=\w) via (?!ferrata\b)(?=.)", re.IGNORECASE)
 OLD = re.compile(r"\b(old|historic|former)\b")
 
@@ -149,6 +162,67 @@ def is_inactive(element: Dict[str, Any]) -> bool:
         in [on.get(key) for on in (whole, way) for key in ("disused", "abandoned")]
     )
     return unused_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways)
+
+
+def _is_for_bikes_or_skis(name: str, tags: Mapping[str, str]) -> Optional[str]:
+    """What a way of a trail is for, if hardly anybody would walk it."""
+    if (
+        "sac_scale" in tags
+        or tags.get("hiking") in ALLOWED
+        or tags.get("route") == "hiking"
+        or tags.get("bicycle") == "no"
+    ):
+        return None
+    if tags.get("foot") in ("no", "discouraged"):
+        return "not for walkers"
+    if tags.get("mtb:type") in ("downhill", "freeride", "dh", "jump"):
+        return "a downhill bike line"
+    if BIKE_NAME.search(name):
+        return "named as a bike or disc golf trail"
+    highway = tags.get("highway")
+    if (
+        SERVICE_ROAD.search(name)
+        and not HIKERS_ROAD.search(name)
+        and highway in ("track", "service", "unclassified")
+    ):
+        return "a service road"
+    if tags.get("foot") in ALLOWED:
+        return None  # Many good trails are for both
+    if tags.get("oneway:bicycle") == "yes" or (
+        tags.get("oneway") in ("yes", "-1") and highway in ("path", "cycleway")
+    ):
+        return "one-way for bikes"
+    if highway == "cycleway":
+        return "a bike path"
+    # Rugged hiking trails that bikes may use are hard for them too, like Soldier Pass
+    is_for_bikes = tags.get("bicycle") == "designated" or (
+        "bicycle" not in tags and not HIKED.search(name.casefold())
+    )
+    is_hard = tags.get("mtb:scale:imba", "")[:1] in map(str, range(HARD_BIKE_TRAIL, 10))
+    if is_for_bikes and is_hard:
+        return "a hard bike trail"
+    if tags.get("piste:type") == "downhill" and highway == "track":
+        return "a ski run"
+    return None
+
+
+def why_not_a_walk(element: Dict[str, Any]) -> Optional[str]:
+    """
+    Why a trail is hidden though people may walk it: most of it is made for bikes, skis
+    or the staff of a resort. None for any other, and for what is mapped as a hike.
+    """
+    if element["type"] == "relation" and element["id"] > 0:
+        return None
+    name = without_via(element.get("tags", {}).get("name", ""))
+    ways = _main_ways(element)
+    found: Dict[str, float] = {}
+    for length, _, tags in ways:
+        why = _is_for_bikes_or_skis(name, tags)
+        if why:
+            found[why] = found.get(why, 0) + length
+    if sum(found.values()) <= MOST_OF_TRAIL * sum(length for length, _, _ in ways):
+        return None
+    return max(found, key=found.__getitem__)
 
 
 def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optional[str]:

@@ -187,6 +187,37 @@ def map_date(map_file: Path) -> Optional[datetime]:
     return datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ") if at else None
 
 
+def paths_named(
+    path: Path, names: Collection[str]
+) -> tuple[List[Element], List[Element]]:
+    """
+    The paths in a file that have one of the names, which are in lower case, and the
+    hiking routes with the ids of their ways. For named_trails.
+    """
+    ways, routes = [], []
+    # Named objects only. Nodes give the ways their places without being named.
+    named = osmium.filter.KeyFilter("name")
+    for found in osmium.FileProcessor(str(path)).with_locations().with_filter(named):
+        tags = found.tags
+        if found.is_relation():
+            if tags.get("route") == "hiking":
+                members = [{"ref": m.ref} for m in found.members if m.type == "w"]
+                routes.append({"tags": dict(tags), "members": members})
+        elif (
+            found.is_way()
+            and tags.get("highway") in PATH_KINDS
+            and tags["name"].strip().casefold() in names
+        ):
+            geometry = [
+                {"lon": node.lon, "lat": node.lat}
+                for node in found.nodes
+                if node.location.valid()
+            ]
+            way = {"type": "way", "id": found.id, "tags": dict(tags)}
+            ways.append({**way, "geometry": geometry})
+    return ways, routes
+
+
 def _load(path: Path) -> _Map:
     """All but the roads, which are most of a city: see _roads_meeting."""
     found = _Map({}, {}, {})
