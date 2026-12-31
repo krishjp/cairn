@@ -19,6 +19,7 @@ from app.models.models import (
     activity_fields,
     as_utc,
     hiked_on_trail,
+    day_of,
     start_of,
 )
 from app.services.matching import near_line
@@ -116,6 +117,8 @@ def hikes_for(viewer: User, activities: list[Activity], session: Session) -> lis
                     elapsed_time=None,
                 )
             fields = {k: fields[k] for k in SHOWN_TO_OTHERS}
+            if fields["start_date"]:
+                fields["start_date"] = day_of(activity)
         result.append(fields)
     return result
 
@@ -165,7 +168,8 @@ def describe_hike(activity_id: uuid.UUID, viewer: User, session: Session):
     details = dict.fromkeys(("start_date", "distance", "moving_time", "elapsed_time"))
     details["line"] = []
     if has_details:
-        details = {**hiked_on_trail(activity), "start_date": start_of(activity)}
+        when = start_of if hiker.id == viewer.id else day_of
+        details = {**hiked_on_trail(activity), "start_date": when(activity)}
         details["line"] = (
             _on_trail(recording, TrailLine.of(trail.geometry))
             if recording.raw_polyline is not None

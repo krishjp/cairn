@@ -21,6 +21,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { useOneAtATime } from '../../../hooks/useOneAtATime';
 import { usePageTitle } from '../../../hooks/usePageTitle';
 import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
+import { timeAgo } from '../../../lib/date';
 import { confirm, notify } from '../../../lib/dialogs';
 import { mediaUrl } from '../../../lib/media';
 import { goBack } from '../../../lib/navigation';
@@ -227,7 +228,7 @@ export default function UserScreen() {
                   <TouchableOpacity key={review.activity_id} style={styles.card} onPress={() => router.push(`/hike/${review.activity_id}`)} accessibilityRole="link">
                     <Text style={styles.cardTitle} numberOfLines={2}>{review.trail}</Text>
                     <Text style={styles.cardNote}>
-                      {new Date(review.date).toLocaleDateString()}
+                      {timeAgo(review.date)}
                       {review.is_private ? ' • Friends only' : ''}
                       {review.has_map ? ' • Map' : ''}
                     </Text>
