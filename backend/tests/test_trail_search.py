@@ -58,6 +58,16 @@ def test_a_mistake_is_forgiven(client, trails):
     assert found(client, "devils backbnoe") == ["Devil's Backbone"]
 
 
+def test_no_guesses_when_the_words_are_there(client, session, trails):
+    line = from_shape(LineString([(-64, 48), (-64, 48.01)]), srid=4326)
+    session.add(CanonicalRoute(name="De Haldimand à home pool", geometry=line))
+    session.flush()
+    assert found(client, "half dome") == ["Half Dome Trail"]
+    assert found(client, "dome yosemite") == ["Half Dome Trail"]
+    # No trail has these, so they may be mistakes
+    assert "Half Dome Trail" in found(client, "half dmoe")
+
+
 def test_one_wrong_letter_in_a_short_word(client, trails):
     for query in ("balby", "bldy", "abldy"):
         assert "Baldy" in found(client, query)[0], query

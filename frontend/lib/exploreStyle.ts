@@ -48,8 +48,8 @@ export const IMPORTS_FILL = 'explore-imports-fill';
 export const PINS = 'explore-pins';
 /** The server's tiles have dots up to zoom 7 and lines from 8. */
 export const LINES_FROM = 8;
-/** Further out the dots are only a crowd. */
-const DOTS_FROM = 5;
+/** About three national parks across a phone. Further out the dots are only a crowd, and aren't fetched. */
+const DOTS_FROM = 7;
 const TILES_TO = 14;
 /** What a tap on a dot zooms in by. */
 export const DOT_ZOOM = 2;

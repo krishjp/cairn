@@ -148,12 +148,29 @@ class Typed:
         return self.wrong + self.missed + self.alike
 
 
+def _is_written(typed: list[Typed], session: Session) -> bool:
+    """A trail has every word as typed, in its name or its place."""
+    in_either = (
+        or_(
+            TrailSearch.names.contains(f" {each.word} "),
+            TrailSearch.places.contains(f" {each.word} "),
+        )
+        for each in typed
+    )
+    return bool(
+        session.exec(select(TrailSearch.route_id).where(*in_either).limit(1)).first()
+    )
+
+
 def typed_words(query: str, session: Session) -> list[Typed]:
     """
     The key words of what was typed. Mistakes are looked for among the few thousand
-    words there are, since an index can then find the trails that have them.
+    words there are, since an index can then find the trails that have them. Not when a
+    trail has the words as typed, or "half dome" would find "Haldimand à home pool" too.
     """
     typed = [Typed(word) for word in key_words(query)]
+    if not typed or _is_written(typed, session):
+        return typed
     known = TrailWord.word
     for each in typed:
         if not MIN_FUZZY_LENGTH <= len(each.word) <= MAX_FUZZY_LENGTH:
