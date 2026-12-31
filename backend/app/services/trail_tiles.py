@@ -1,6 +1,7 @@
 """
 Vector tiles with every trail, for the map people explore. Far out a trail is smaller
 than a dot, so there tiles have points: one for each spot where trails start.
+Between the two, tiles have both.
 """
 
 import gzip
@@ -9,13 +10,14 @@ from sqlmodel import Session, text
 
 from app.services.kept import Kept
 
-# From here in, trails are lines
-LINES_FROM = 8
+LINES_FROM = 7
+POINTS_TO = 7
 # Imports add trails rarely, and one that shows an hour late is fine
 KEPT_S = 3600
 MAX_KEPT = 2000
 
-# `is_inactive` and sections, which lie on their trail, are left out of both
+# `is_inactive` and sections, which lie on their trail, are left out of both. Points come
+# from the search index: reading a line for its start takes seconds for half a country.
 LINES = text(
     """
     WITH square AS (SELECT ST_TileEnvelope(:z, :x, :y) AS box),
@@ -37,12 +39,12 @@ POINTS = text(
     """
     WITH square AS (SELECT ST_TileEnvelope(:z, :x, :y) AS box),
     starts AS (
-        SELECT ST_SnapToGrid(
-            ST_Transform(ST_StartPoint(r.geometry), 3857), :smallest
-        ) AS spot
-        FROM canonical_routes r, square
-        WHERE r.geometry && ST_Transform(square.box, 4326)
-            AND r.parent_id IS NULL AND r.is_inactive IS NOT TRUE
+        SELECT ST_SnapToGrid(ST_Transform(s.start_at, 3857), :smallest) AS spot
+        FROM trail_search s
+        WHERE s.parent_id IS NULL AND s.start_at && ST_Transform(
+            -- Dots beside the square reach into it
+            ST_TileEnvelope(:z, :x, :y, margin => 0.0625), 4326
+        )
     ),
     found AS (
         SELECT count(*)::int AS trails, ST_AsMVTGeom(spot, square.box) AS geom
@@ -65,11 +67,18 @@ def tile(z: int, x: int, y: int, session: Session) -> bytes:
     if made is not None:
         return made
     pixel = WORLD_M / 2**z / TILE_PX
-    is_lines = z >= LINES_FROM
-    data = session.execute(
-        LINES if is_lines else POINTS,
-        {"z": z, "x": x, "y": y, "smallest": pixel / 2 if is_lines else pixel * 2},
-    ).scalar()
-    packed = gzip.compress(bytes(data or b""), 6)
+    layers = []
+    if z >= LINES_FROM:
+        # The furthest out has the most trails, and there a pixel is plenty
+        layers.append((LINES, pixel if z == LINES_FROM else pixel / 2))
+    if z <= POINTS_TO:
+        layers.append((POINTS, pixel * 2))
+    square = {"z": z, "x": x, "y": y}
+    # Layers are one tile when they follow each other
+    data = b"".join(
+        bytes(session.execute(query, {**square, "smallest": smallest}).scalar() or b"")
+        for query, smallest in layers
+    )
+    packed = gzip.compress(data, 6)
     kept_tiles.keep(key, packed)
     return packed

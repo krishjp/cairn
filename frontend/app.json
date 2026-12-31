@@ -51,7 +51,7 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Ometto records your hike while the screen is locked. The track stays on this phone until you export it.",
-          "locationWhenInUsePermission": "Ometto uses your location to record your hike.",
+          "locationWhenInUsePermission": "Ometto uses your location to show the trails near you and to record your hikes.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": true

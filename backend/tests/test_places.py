@@ -138,6 +138,8 @@ def test_map_tiles(client, zion):
     assert lines.headers["content-encoding"] == "gzip"
     assert b"Watchman Trail" in lines.content
     assert b"Old Zion Road" not in lines.content
+    both = client.get(f"{API}/tiles/7/23/49").content
+    assert b"trails" in both and b"starts" in both
     dots = client.get(f"{API}/tiles/4/2/6").content
     assert b"starts" in dots and b"Watchman" not in dots
     assert client.get(f"{API}/tiles/8/0/0").content == b""

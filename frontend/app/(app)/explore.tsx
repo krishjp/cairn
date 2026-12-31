@@ -12,7 +12,6 @@ import { MapPicker } from '../../components/MapPicker';
 import { PeopleHeader, SearchField } from '../../components/People';
 import { PlaceRow } from '../../components/PlaceRow';
 import { TrailFacts } from '../../components/TrailFacts';
-import { UploadGpx } from '../../components/UploadGpx';
 import { Colors } from '../../constants/Colors';
 import { BUTTON_TEXT, DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
 import { useAuth } from '../../context/AuthContext';
@@ -23,16 +22,19 @@ import { type ExploreMapHandle, type MapPin, type MapTrail, TRAILS_FROM } from '
 import { FIRST_CHOICE } from '../../lib/mapChoice';
 import { readCached, writeCached } from '../../lib/pageCache';
 import { RECENT_SEARCHES, withSearch } from '../../lib/recentSearches';
+import { areaNearMe } from '../../lib/nearMe';
 import { boundsAround, closestResults, type Bounds } from '../../lib/trailMap';
 
 /** The US and southern Canada, where the trails are. */
 const EVERYWHERE: Bounds = [-126, 25, -60, 54];
 /** How long the map has to rest before the list follows it, and the typing before the map does. */
 const SETTLE_MS = 300;
+/** How long the map waits to open where the user is. After that it opens wide, and moves there. */
+const WHEREABOUTS_MS = 1000;
 /** The best results, for the map to show. The last ones are often only a little alike. */
 const SHOWN_AT_ONCE = 8;
-/** A place wider than this, in degrees, such as a state, leaves the map too far out for its trails. */
-const WIDE_PLACE = 1.5;
+/** A place wider than this, in degrees, such as a big state, leaves the map too far out for its trails. */
+const WIDE_PLACE = 6;
 /** Of a phone's height. */
 const MAP_SHARE = 0.4;
 
@@ -52,7 +54,7 @@ export default function Explore() {
   const params = useLocalSearchParams<{ place?: string; bounds?: string; search?: string }>();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const [start] = useState(() => toBounds(params.bounds) ?? EVERYWHERE);
+  const [start, setStart] = useState(() => toBounds(params.bounds));
   const map = useRef<ExploreMapHandle>(null);
   const search = useTrailSearch({ withPlaces: true });
   const [view, setView] = useState<Bounds | null>(null);
@@ -109,6 +111,25 @@ export default function Explore() {
     setInView(null);
     setHasError(false);
   };
+  /** They have a place in mind already. */
+  const isElsewhere = useRef(false);
+  isElsewhere.current = !isFar || !!search.query;
+  useEffect(() => {
+    if (start) return;
+    let isCurrent = true;
+    const openAt = (bounds: Bounds) => setStart((now) => now ?? bounds);
+    const timer = setTimeout(() => openAt(EVERYWHERE), WHEREABOUTS_MS);
+    areaNearMe().then((area) => {
+      if (!isCurrent) return;
+      clearTimeout(timer);
+      openAt(area ?? EVERYWHERE);
+      if (area && map.current && !isElsewhere.current) map.current.show(area);
+    });
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, []);
   const { results } = search;
   const isSearching = results.length + search.places.length > 0 || search.hasNoResults || search.hasError;
   useEffect(() => {
@@ -251,7 +272,7 @@ export default function Explore() {
             {search.hasNoResults && <Text style={styles.empty}>Nothing found for "{search.query}". Try fewer words, or the park or town it is near.</Text>}
             {search.hasError && <LoadError message="Couldn't search." onRetry={() => search.search(search.query)} />}
           </>
-        ) : isFar && !hasNoMap ? (
+        ) : !start ? null : isFar && !hasNoMap ? (
           <Text style={styles.empty}>Zoom in on the map to see the trails there, or search for a trail, park or town.</Text>
         ) : hasError ? (
           <LoadError message="Couldn't load the trails here." onRetry={() => setTries((n) => n + 1)} />
@@ -268,12 +289,6 @@ export default function Explore() {
             {inView.trails.map(trailRow)}
           </>
         )}
-        {(!isSearching || search.hasNoResults) && (
-          <View style={styles.upload}>
-            <Text style={styles.facts}>Have a recording of a hike?</Text>
-            <UploadGpx />
-          </View>
-        )}
       </ScrollView>
     </View>
   );
@@ -283,7 +298,7 @@ export default function Explore() {
       <View style={isWide ? styles.map : { height: mapHeight }}>
         {hasNoMap ? (
           <Text style={styles.empty}>The map can't be shown here.</Text>
-        ) : (
+        ) : !start ? null : (
           <ExploreMap ref={map} bounds={start} choice={shown} imports={imports} pins={pins} marked={hovered ?? picked[0]?.id ?? null} onMove={moved} onPick={setPicked} onFail={() => setHasNoMap(true)} />
         )}
         {picked.length > 0 && (
@@ -337,7 +352,6 @@ const styles = StyleSheet.create({
   logText: { ...BUTTON_TEXT, color: Colors.primary },
   recent: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: Spacing.screen },
   recentText: { flex: 1, fontSize: 16, color: Colors.text },
-  upload: { marginTop: Spacing.gap, paddingHorizontal: Spacing.screen },
   name: { fontSize: 16, fontWeight: '600', color: Colors.text },
   facts: { fontSize: 13, color: Colors.textSecondary, marginTop: 2 },
   empty: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20, paddingHorizontal: Spacing.screen, paddingVertical: Spacing.gap },

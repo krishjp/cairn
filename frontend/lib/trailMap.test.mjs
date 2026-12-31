@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boundsAround, closestResults, boundsOf, coordinateAt, findTapped, placesIn, trailFeatures } from './trailMap.ts';
+import { areaAround, boundsAround, closestResults, boundsOf, coordinateAt, findTapped, placesIn, trailFeatures } from './trailMap.ts';
 
 // East along the equator, where a degree is about 111 km: 0 to 3 km
 const DEGREE = 111_320;
@@ -116,6 +116,14 @@ test("a recording's corners are rounded off, and its ends stay put", () => {
 test('a box holds every place in it', () => {
   assert.deepEqual(boundsAround([[-113, 37], [-118.5, 34], [-112, 36]]), [-118.5, 34, -112, 37]);
   assert.deepEqual(boundsAround([[-113, 37]]), [-113, 37, -113, 37]);
+});
+
+test('the area around someone does not tell where they are', () => {
+  const area = areaAround([-122.4194, 37.7749]);
+  assert.deepEqual(areaAround([-122.4391, 37.7601]), area);
+  const [west, south, east, north] = area;
+  assert.ok(west < -122.4194 && east > -122.4194 && south < 37.7749 && north > 37.7749);
+  assert.ok(Math.abs((west + east) / 2 + 122.4) < 1e-9 && Math.abs((south + north) / 2 - 37.8) < 1e-9);
 });
 
 test('the map moves to the results with the words typed', () => {

@@ -23,6 +23,7 @@ const SECTIONS: LegalSection[] = [
     title: 'Location',
     paragraphs: [
       'When you record a hike, the app uses your location, including while the screen is locked. The recording stays on your phone until you add it to your hikes or export it.',
+      'When you open Explore, the app uses your location, rounded to about 10 km, to start the map near you. Only the map area on the screen goes to our server and the map providers below. You can say no, or turn this off in your phone or browser settings.',
       'When you add a recording or upload a GPX file, the whole track and its times are stored on our server.',
     ],
   },

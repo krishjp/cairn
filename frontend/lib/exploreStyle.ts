@@ -46,10 +46,12 @@ export const PARKS = 'explore-parks';
 export const IMPORTS = 'explore-imports';
 export const IMPORTS_FILL = 'explore-imports-fill';
 export const PINS = 'explore-pins';
-/** The server's tiles have dots up to zoom 7 and lines from 8. */
-export const LINES_FROM = 8;
-/** About three national parks across a phone. Further out nothing is asked of the server. */
-export const TRAILS_FROM = 7;
+/** Dots up to here and lines from here. The server's tiles have lines from this zoom too. */
+export const LINES_FROM = 7;
+/** A few states across a phone. Further out nothing is asked of the server. */
+export const TRAILS_FROM = 4.5;
+/** Without it phones fetch those of the whole world too, to have something to show at once. */
+const TILES_FROM = Math.floor(TRAILS_FROM);
 const TILES_TO = 14;
 /** What a tap on a dot zooms in by. */
 export const DOT_ZOOM = 2;
@@ -79,7 +81,7 @@ const importLayers: LayerSpecification[] = [
   { id: IMPORTS_FILL, type: 'fill', source: IMPORTS, layout: { visibility: 'none' }, paint: { 'fill-color': IMPORTS_COLOR, 'fill-opacity': 0.07 } },
   { id: IMPORTS, type: 'line', source: IMPORTS, layout: { visibility: 'none' }, paint: { 'line-color': IMPORTS_COLOR, 'line-width': 1.5 } },
 ];
-const trailLines: LayerSpecification = { id: LINES, type: 'line', ...trails, minzoom: LINES_FROM, layout: round, paint: { 'line-color': TRAIL_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 12, 2, 16, 3.5] } };
+const trailLines: LayerSpecification = { id: LINES, type: 'line', ...trails, minzoom: LINES_FROM, layout: round, paint: { 'line-color': TRAIL_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 8, 0.8, 12, 2, 16, 3.5] } };
 const trailDots: LayerSpecification = {
   id: DOTS,
   type: 'circle',
@@ -168,7 +170,7 @@ export function exploreStyle(satellite?: string): StyleSpecification {
     ...mapStyle,
     sources: {
       ...mapStyle.sources,
-      [ALL_TRAILS]: { type: 'vector', tiles: [apiAddress('/routes/tiles/{z}/{x}/{y}')], maxzoom: TILES_TO },
+      [ALL_TRAILS]: { type: 'vector', tiles: [apiAddress('/routes/tiles/{z}/{x}/{y}')], minzoom: TILES_FROM, maxzoom: TILES_TO },
       [IMPORTS]: { type: 'geojson', data: outlines([]) },
       [PINS]: { type: 'geojson', data: none },
       ...Object.fromEntries(photos.map((photo) => [photo.id, photoSource(photo)])),

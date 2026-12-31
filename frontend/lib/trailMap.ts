@@ -177,6 +177,18 @@ export function boundsAround(places: LngLat[]): Bounds {
   return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
 }
 
+/** About 10 km, in degrees. */
+const ROUGH = 0.1;
+const roughly = (degrees: number) => Math.round(degrees / ROUGH) * ROUGH;
+
+/** Some 40 km each way from about where someone is, since the server gets the area on the map. */
+export function areaAround([lng, lat]: LngLat): Bounds {
+  const [x, y] = [roughly(lng), roughly(lat)];
+  const high = 0.35;
+  const wide = high / Math.max(Math.cos((y * Math.PI) / 180), 0.2);
+  return [x - wide, y - high, x + wide, y + high];
+}
+
 /** Lowercase and without accents. */
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 

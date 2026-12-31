@@ -13,6 +13,7 @@ import { RecordingBanner } from '../../components/RecordingBanner';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../components/Screen';
 import { StravaLogo } from '../../components/StravaLogo';
+import { UploadGpx } from '../../components/UploadGpx';
 import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../components/TrailActions';
 import { useIsOffline } from '../../hooks/useIsOffline';
 import { useMatchActivity } from '../../hooks/useMatchActivity';
@@ -317,6 +318,21 @@ export default function Dashboard() {
             value={viewMode}
             onChange={setViewMode}
           />
+
+          <View style={styles.upload}>
+            <UploadGpx
+              onAlreadyLogged={() => {
+                setViewMode('mylist');
+                notify('Already added', 'This hike is already in your list.');
+              }}
+              // It waits under "unranked", and its trail can be found right away
+              onUnmatched={(activity) => {
+                setViewMode('mylist');
+                loadView('mylist');
+                setMatchingActivity(activity);
+              }}
+            />
+          </View>
 
           <Animated.View style={{ opacity: fade }}>
           <PendingReviews />
@@ -645,6 +661,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.background,
   },
   scrollContent: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 40 },
+  // The tabs above leave more room than the button needs
+  upload: { marginTop: -Spacing.gap, marginBottom: Spacing.gap },
   dictionaryHeader: { marginBottom: 20 },
   wordRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   headerWord: { fontSize: 48, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
