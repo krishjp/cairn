@@ -3,11 +3,10 @@ export type BaseMap = 'standard' | 'satellite' | 'topo';
 
 export interface MapChoice {
   base: BaseMap;
-  showsActivity: boolean;
   showsParks: boolean;
 }
 
-export const FIRST_CHOICE: MapChoice = { base: 'standard', showsActivity: false, showsParks: true };
+export const FIRST_CHOICE: MapChoice = { base: 'standard', showsParks: true };
 
 const usgs = (service: string) => `https://basemap.nationalmap.gov/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`;
 
