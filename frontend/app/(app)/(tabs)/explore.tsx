@@ -1,29 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View, type TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import ExploreMap from '../../components/ExploreMap';
-import { LoadError } from '../../components/LoadError';
-import { LoadingBar } from '../../components/LoadingBar';
-import { LogHikeSheet } from '../../components/LogHikeSheet';
-import { TileCredit } from '../../components/MapCredit';
-import { MapPicker } from '../../components/MapPicker';
-import { PeopleHeader, SearchField } from '../../components/People';
-import { PlaceRow } from '../../components/PlaceRow';
-import { TrailFacts } from '../../components/TrailFacts';
-import { Colors } from '../../constants/Colors';
-import { BUTTON_TEXT, DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
-import { useAuth } from '../../context/AuthContext';
-import { usePageTitle } from '../../hooks/usePageTitle';
-import { MIN_QUERY_LENGTH, type Place, type TrailResult, useTrailSearch } from '../../hooks/useTrailSearch';
-import { useIsWide } from '../../hooks/useWide';
-import { type ExploreMapHandle, type MapPin, type MapTrail, TRAILS_FROM } from '../../lib/exploreStyle';
-import { FIRST_CHOICE } from '../../lib/mapChoice';
-import { readCached, writeCached } from '../../lib/pageCache';
-import { RECENT_SEARCHES, withSearch } from '../../lib/recentSearches';
-import { areaNearMe } from '../../lib/nearMe';
-import { boundsAround, closestResults, type Bounds } from '../../lib/trailMap';
+import ExploreMap from '../../../components/ExploreMap';
+import { LoadError } from '../../../components/LoadError';
+import { LoadingBar } from '../../../components/LoadingBar';
+import { LogHikeSheet } from '../../../components/LogHikeSheet';
+import { TileCredit } from '../../../components/MapCredit';
+import { MapPicker } from '../../../components/MapPicker';
+import { PeopleHeader, SearchField } from '../../../components/People';
+import { PlaceRow } from '../../../components/PlaceRow';
+import { EXPLORE_PANEL } from '../../../components/TabBar';
+import { ACTIONS_HEIGHT } from '../../../components/TrailActions';
+import { TrailFacts } from '../../../components/TrailFacts';
+import { Colors } from '../../../constants/Colors';
+import { BUTTON_TEXT, DISMISS_KEYBOARD, Radius, Spacing } from '../../../constants/Layout';
+import { useAuth } from '../../../context/AuthContext';
+import { usePageTitle } from '../../../hooks/usePageTitle';
+import { MIN_QUERY_LENGTH, type Place, type TrailResult, useTrailSearch } from '../../../hooks/useTrailSearch';
+import { useIsWide } from '../../../hooks/useWide';
+import { type ExploreMapHandle, type MapPin, type MapTrail, TRAILS_FROM } from '../../../lib/exploreStyle';
+import { FIRST_CHOICE } from '../../../lib/mapChoice';
+import { readCached, writeCached } from '../../../lib/pageCache';
+import { RECENT_SEARCHES, withSearch } from '../../../lib/recentSearches';
+import { areaNearMe } from '../../../lib/nearMe';
+import { boundsAround, closestResults, type Bounds } from '../../../lib/trailMap';
 
 /** The US and southern Canada, where the trails are. */
 const EVERYWHERE: Bounds = [-126, 25, -60, 54];
@@ -57,6 +59,17 @@ export default function Explore() {
   const [start, setStart] = useState(() => toBounds(params.bounds));
   const map = useRef<ExploreMapHandle>(null);
   const search = useTrailSearch({ withPlaces: true });
+  const field = useRef<TextInput>(null);
+  // Home links here with ?search=1, also when this page is open already
+  useEffect(() => {
+    if (params.search !== '1') return;
+    // Once the page is on the screen, or the keyboard stays away
+    const timer = setTimeout(() => {
+      field.current?.focus();
+      router.setParams({ search: undefined });
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [params.search]);
   const [view, setView] = useState<Bounds | null>(null);
   /** Too far out for trails, so none are asked for. */
   const [isFar, setIsFar] = useState(!params.bounds);
@@ -67,7 +80,7 @@ export default function Explore() {
   const [picked, setPicked] = useState<MapTrail[]>([]);
   const [logging, setLogging] = useState<TrailResult | null>(null);
   const [recent, setRecent] = useState(() => readCached<string[]>(RECENT_SEARCHES, user?.id) ?? []);
-  const [isTyping, setIsTyping] = useState(params.search === '1');
+  const [isTyping, setIsTyping] = useState(false);
   // On a phone the keyboard leaves no room for both, so the results have it
   const hidesMap = Platform.OS !== 'web' && isTyping;
   const [hovered, setHovered] = useState<number | null>(null);
@@ -225,13 +238,13 @@ export default function Explore() {
   // Beside the map on a wide window, and over it on a phone
   const header = (
     <React.Fragment key="header">
-      <PeopleHeader word="explore" compact />
+      <PeopleHeader word="explore" compact isTab />
       <SearchField
+        ref={field}
         placeholder="Search trails, parks or towns"
         value={search.query}
         onChangeText={search.search}
         isSearching={search.isSearching}
-        autoFocus={params.search === '1'}
         onFocus={() => setIsTyping(true)}
         onBlur={() => setIsTyping(false)}
         onSubmitEditing={keepSearch}
@@ -246,7 +259,7 @@ export default function Explore() {
       {isWide && header}
       <ScrollView
         style={styles.list}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + Spacing.screen }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + ACTIONS_HEIGHT + Spacing.gap }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={DISMISS_KEYBOARD}
         automaticallyAdjustKeyboardInsets
@@ -339,7 +352,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: Colors.background, flexDirection: 'column' },
   pageWide: { flexDirection: 'row' },
   panel: { flex: 1, minHeight: 0 },
-  panelWide: { flex: 0, flexBasis: 380, borderRightWidth: 1, borderRightColor: Colors.border },
+  panelWide: { flex: 0, flexBasis: EXPLORE_PANEL, borderRightWidth: 1, borderRightColor: Colors.border },
   list: { flex: 1 },
   listContent: { flexGrow: 1 },
   heading: { fontSize: 16, fontWeight: '600', color: Colors.text, paddingHorizontal: Spacing.screen, marginTop: Spacing.gap },

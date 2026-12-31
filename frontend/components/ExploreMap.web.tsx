@@ -65,7 +65,11 @@ export default function ExploreMap({ ref, ...props }: ExploreMapProps) {
     created.on('mousemove', ({ point }) => {
       created.getCanvas().style.cursor = near(point).length ? 'pointer' : '';
     });
-    const showView = () => latest.current.onMove(created.getBounds().toArray().flat() as Bounds, created.getZoom());
+    const showView = () => {
+      // Another tab is open, which leaves this one without a size
+      if (!container.current?.clientWidth) return;
+      latest.current.onMove(created.getBounds().toArray().flat() as Bounds, created.getZoom());
+    };
     created.on('moveend', showView);
     showView();
     // A missing tile leaves a hole in the map, and the rest still works

@@ -24,8 +24,7 @@ export default function AppLayout() {
       // Another hiker gets new screens, so nothing loaded or still on its way for the last one shows
       screenLayout={({ children }) => <Fragment key={user.id}>{children}</Fragment>}
     >
-      <Stack.Screen name="dashboard" />
-      <Stack.Screen name="explore" />
+      <Stack.Screen name="(tabs)" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="blocked" />
       <Stack.Screen name="reports" />

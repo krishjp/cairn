@@ -401,7 +401,7 @@ export default function Ranking() {
               {next ? (
                 <DoneButton label="Rank your next hike" onPress={() => router.replace(`/ranking?fixed_id=${next.id}`)} />
               ) : (
-                <DoneButton label="Log another hike" onPress={() => router.dismissTo('/dashboard')} />
+                <DoneButton label="Log another hike" onPress={() => router.dismissTo('/explore')} />
               )}
               <TouchableOpacity
                 style={styles.quietButton}

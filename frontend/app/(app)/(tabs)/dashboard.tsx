@@ -1,38 +1,39 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, Platform, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
-import { PageScroll } from '../../components/PageScroll';
+import { PageScroll } from '../../../components/PageScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '../../context/AuthContext';
-import { PendingReviews } from '../../components/PendingReviews';
-import { Colors } from '../../constants/Colors';
+import { useAuth } from '../../../context/AuthContext';
+import { PendingReviews } from '../../../components/PendingReviews';
+import { Colors } from '../../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityCard } from '../../components/ActivityCard';
-import { CairnLogo } from '../../components/CairnLogo';
-import { MatchSheet } from '../../components/MatchSheet';
-import { RecordingBanner } from '../../components/RecordingBanner';
-import { SegmentedControl } from '../../components/SegmentedControl';
-import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../components/Screen';
-import { StravaLogo } from '../../components/StravaLogo';
-import { UploadGpx } from '../../components/UploadGpx';
-import { ACTIONS_HEIGHT, TrailAction, TrailActions } from '../../components/TrailActions';
-import { useIsOffline } from '../../hooks/useIsOffline';
-import { useMatchActivity } from '../../hooks/useMatchActivity';
-import { useOneAtATime } from '../../hooks/useOneAtATime';
-import { useFadeIn } from '../../hooks/useSoftSwitch';
-import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
-import { notify } from '../../lib/dialogs';
-import type { AdminNotice } from '../../lib/notices';
-import { hiddenScoresText } from '../../lib/scores';
+import { ActivityCard } from '../../../components/ActivityCard';
+import { CairnLogo } from '../../../components/CairnLogo';
+import { MatchSheet } from '../../../components/MatchSheet';
+import { RecordingBanner } from '../../../components/RecordingBanner';
+import { SegmentedControl } from '../../../components/SegmentedControl';
+import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../../components/Screen';
+import { StravaLogo } from '../../../components/StravaLogo';
+import { UploadGpx } from '../../../components/UploadGpx';
+import { ACTIONS_HEIGHT } from '../../../components/TrailActions';
+import { useIsOffline } from '../../../hooks/useIsOffline';
+import { useMatchActivity } from '../../../hooks/useMatchActivity';
+import { useOneAtATime } from '../../../hooks/useOneAtATime';
+import { useFadeIn } from '../../../hooks/useSoftSwitch';
+import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
+import { notify } from '../../../lib/dialogs';
+import type { AdminNotice } from '../../../lib/notices';
+import { hiddenScoresText } from '../../../lib/scores';
+import { useScrollToTop } from '@react-navigation/native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
-import { usePageTitle } from '../../hooks/usePageTitle';
-import { HEADING_SCALE } from '../../constants/Layout';
-import { LoadingBar } from '../../components/LoadingBar';
-import { Avatar } from '../../components/Avatar';
-import { useMyPicture } from '../../hooks/useMyPicture';
-import { takeFirstFeed } from '../../lib/firstFeed';
-import { keptName } from '../../lib/keptAnswers';
-import { readCached } from '../../lib/pageCache';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../../constants/Layout';
+import { usePageTitle } from '../../../hooks/usePageTitle';
+import { HEADING_SCALE } from '../../../constants/Layout';
+import { LoadingBar } from '../../../components/LoadingBar';
+import { Avatar } from '../../../components/Avatar';
+import { useMyPicture } from '../../../hooks/useMyPicture';
+import { takeFirstFeed } from '../../../lib/firstFeed';
+import { keptName } from '../../../lib/keptAnswers';
+import { readCached } from '../../../lib/pageCache';
 
 type ViewMode = 'feed' | 'mylist';
 
@@ -58,6 +59,7 @@ export default function Dashboard() {
   const [showProfile, setShowProfile] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
+  useScrollToTop(scrollRef);
   const fade = useFadeIn(viewMode);
   usePageTitle(viewMode === 'feed' ? 'Feed' : 'My rankings');
   const { width } = useWindowDimensions();
@@ -424,11 +426,6 @@ export default function Dashboard() {
             </TouchableOpacity>
           </View>
         )}
-        <TrailActions isSmall>
-          <TrailAction icon="search" label="Explore" caption="Explore" isSmall isMain={Platform.OS === 'web'} onPress={() => router.push('/explore')} />
-          {/* The browser can't record */}
-          {Platform.OS !== 'web' && <TrailAction icon="footsteps" label="Record" isSmall isMain onPress={() => router.push('/record')} />}
-        </TrailActions>
       </Screen>
 
       <MatchSheet
@@ -627,7 +624,7 @@ export default function Dashboard() {
 /** Opens the search, ready to type in. */
 function FindTrail() {
   return (
-    <TouchableOpacity onPress={() => router.push('/explore?search=1')} style={styles.retryButton} accessibilityRole="button">
+    <TouchableOpacity onPress={() => router.navigate('/explore?search=1')} style={styles.retryButton} accessibilityRole="button">
       <Text style={styles.retryText}>Find a trail</Text>
     </TouchableOpacity>
   );
