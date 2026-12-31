@@ -50,12 +50,11 @@ def no_elevation_files(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def nothing_kept():
     """Or a test would find the trails of the one before it."""
-    places.forget_trails()
     trail_tiles.forget_tiles()
 
 
 from app.core.config import settings
-from app.services import elevation_files, osm_files, places, trail_tiles
+from app.services import elevation_files, osm_files, trail_tiles
 from app.api.deps import get_current_user, get_current_admin_user, get_optional_user
 from app.models.models import SOURCE_MANUAL, Activity, User
 

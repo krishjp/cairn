@@ -32,6 +32,8 @@ KEPT = {
     "trail_ends",
     "trail_notices",
     "trail_points",
+    "trail_search",
+    "trail_words",
     "section_suggestions",
 }
 EMPTIED = ["email_logins", "strava_accounts", "data_exports", "blocks", "reports"]
@@ -210,6 +212,13 @@ def scrub(db) -> None:
                 made_up=sentence(row["public_comment"], row["public_comment"]),
                 **{key: row[key] for key in keys},
             )
+
+    # The database keeps trail_search in step with the trails, but only adds words
+    run("DELETE FROM trail_words")
+    run(
+        "INSERT INTO trail_words (word) SELECT DISTINCT word FROM trail_search, "
+        "regexp_split_to_table(names || places, '\\s+') word WHERE length(word) > 1"
+    )
 
     # Every photo is replaced, not filtered: finding the people in them would miss some
     for table, key in (("review_photos", "id"), ("user_avatars", "user_id")):

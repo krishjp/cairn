@@ -1,7 +1,6 @@
 """Searching by place, what is popular there, and the map of all trails."""
 
 import gzip
-from threading import Event
 
 from unittest.mock import Mock
 
@@ -99,43 +98,6 @@ def test_towns_without_trails(client, zion):
     assert found_places(client, "denver")[0] == ("town", "Denver", "Colorado")
 
 
-def wait_until_read():
-    with places._reading:
-        pass
-
-
-def test_nobody_waits_while_trails_are_read_again(session, zion, monkeypatch):
-    before = places.all_trails(session)
-    monkeypatch.setattr(places, "KEPT_S", 0)
-    go_on = Event()
-    read = places._read
-    monkeypatch.setattr(places, "_read", lambda s: go_on.wait(10) and read(s))
-    assert places.all_trails(session) is before
-    assert places.all_trails(session) is before  # And they are read once
-    go_on.set()
-    wait_until_read()
-    assert places._known[1] is not before
-
-
-def test_trails_that_cant_be_read_again_leave_the_old_ones(session, zion, monkeypatch):
-    before = places.all_trails(session)
-    monkeypatch.setattr(places, "KEPT_S", 0)
-
-    def fails(_):
-        raise RuntimeError("the database is gone")
-
-    monkeypatch.setattr(places, "_read", fails)
-    for _ in range(2):
-        assert places.all_trails(session) is before
-        wait_until_read()
-
-
-def test_the_server_reads_them_as_it_starts(session):
-    places.read_ahead(session.get_bind().engine)
-    wait_until_read()
-    assert places._known
-
-
 def test_trails_in_view(client, zion):
     def view(west, south, east, north):
         box = {"west": west, "south": south, "east": east, "north": north}
@@ -228,3 +190,21 @@ def test_an_error_is_not_an_article_nobody_reads(session, monkeypatch):
     assert add_article_views.add_article_views(session, only_new=True) is False
     session.refresh(trail)
     assert trail.article_views is None
+
+
+def test_a_trail_that_passes_a_town(client, session):
+    """It starts far away. Another only goes around, with the town in the middle."""
+    town = next(t for t in places._towns() if t.names[1] == "springdale utah")
+    x, y = town.lon, town.lat
+    around = [(x - 1, y - 1), (x - 1, y + 1), (x + 1, y + 1), (x + 1, y - 1)]
+    for name, line in {"Long": [(x - 1, y), (x + 1, y)], "Round": around}.items():
+        shape = from_shape(LineString(line), srid=4326)
+        session.add(CanonicalRoute(name=name, geometry=shape))
+    session.flush()
+    assert names(client, "springdale utah") == ["Long"]
+
+
+def test_a_park_only_a_section_has_is_not_offered(session):
+    whole = add(session, "Long Trail", area=ZION)
+    add(session, "Part", area="Zoan Park", parent_id=whole.id, start_m=0, end_m=500)
+    assert places._names(places.PARKS, session) == [ZION]

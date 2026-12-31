@@ -3,10 +3,12 @@
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlmodel import func, select
 
-from app.models.models import CanonicalRoute
+from app.api.v1.endpoints import routes
+from app.models.models import CanonicalRoute, TrailSearch, TrailWord
 from app.services import trail_search
-from app.services.trail_search import key_words
+from app.services.trail_search import key_words, plain_words
 
 API = "/api/v1"
 
@@ -80,3 +82,105 @@ def test_a_very_long_word_is_not_looked_into(client, trails, monkeypatch):
     assert client.get(f"{API}/routes/places", params={"q": "a" * 5000}).json() == []
     assert not looked_into
     assert "Baldy" in found(client, "balby")[0] and looked_into
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Mt. Baldy",
+        "Devil's  Backbone (North)",
+        "Mauna \u02bbIki",
+        "Sentier P\u00e8re-Jacques",
+        "Sentier Pe\u0300re-Jacques",
+        "Lk 22 / Big_Cyn Tr #4097",
+        "\u0141\u00f3d\u017a \u00c9TUDE",
+        "H\u1ed3 Ba B\u1ec3",
+        "Stra\u00dfe",
+        "St. Mary\u2019s",
+        "\u8fbe\u6797 Trl",
+    ],
+)
+def test_the_database_writes_words_as_searches_do(session, name):
+    """Else a trail couldn't be found by its own name."""
+    stored = session.scalar(select(func.plain_text(name)))
+    assert stored.split() == plain_words(name)
+
+
+def test_the_index_follows_the_trail(client, session, trails):
+    trail = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.name == "Half Dome Trail")
+    ).one()
+    trail.name = "Tis-sa-ack"
+    session.flush()
+    assert found(client, "half dome") == []
+    assert found(client, "tis sa ack") == ["Tis-sa-ack"]
+    trail.aliases = "Half Dome\nCables Route"
+    session.flush()
+    assert found(client, "cabels route") == ["Tis-sa-ack"]
+    trail.is_inactive = True
+    session.flush()
+    assert found(client, "cables") == []
+    trail.is_inactive = False
+    session.flush()
+    assert found(client, "cables") == ["Tis-sa-ack"]
+    id = trail.id
+    session.delete(trail)
+    session.flush()
+    assert not session.get(TrailSearch, id)
+
+
+def test_each_word_is_kept_once(session, trails):
+    words = session.exec(select(TrailWord.word)).all()
+    assert words.count("baldy") == 1 and "angeles" in words
+
+
+def test_the_known_trails_come_first(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, views in {
+        "Aspen Baldy Trail via Creek Road": 900,
+        "Broadway to Mt. Baldy": 0,
+        "Zeta Baldy Trail": 0,
+        "Baldy Bowl Trail": 500,
+    }.items():
+        session.add(CanonicalRoute(name=name, geometry=line, article_views=views))
+    session.flush()
+    assert found(client, "mt baldy") == [
+        "Baldy Bowl Trail",
+        "Broadway to Mt. Baldy",
+        "Zeta Baldy Trail",
+        "Aspen Baldy Trail via Creek Road",
+    ]
+
+
+def test_hidden_sections_take_no_place(client, session, monkeypatch):
+    monkeypatch.setattr(routes, "MAX_SEARCH_RESULTS", 1)
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    hidden = CanonicalRoute(name="Quarry", geometry=line, is_inactive=True)
+    shown = CanonicalRoute(name="Pond", geometry=line)
+    session.add_all([hidden, shown])
+    session.flush()
+    for parent, name in ((hidden, "Fern Steps"), (shown, "Fern Steps Upper")):
+        section = CanonicalRoute(
+            name=name, geometry=line, parent_id=parent.id, start_m=0, end_m=900
+        )
+        session.add(section)
+    session.flush()
+    assert found(client, "fern steps") == ["Fern Steps Upper"]
+
+
+def test_an_alias_does_not_make_it_a_way_there(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, aliases, views in (
+        ("Zed Dome", "Zed Dome via Cables", 500),
+        ("Ash Dome", None, 0),
+        ("Top Dome via Ferrata", None, 300),
+        ("Big Dome via Creek Trail", None, 900),
+    ):
+        session.add(
+            CanonicalRoute(
+                name=name, aliases=aliases, geometry=line, article_views=views
+            )
+        )
+    session.flush()
+    order = ["Zed Dome", "Top Dome via Ferrata", "Ash Dome", "Big Dome via Creek Trail"]
+    assert found(client, "dome") == order

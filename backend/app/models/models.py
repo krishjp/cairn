@@ -5,6 +5,7 @@ from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
 from geoalchemy2.shape import to_shape
 from sqlalchemy import (
+    Index,
     event,
     LargeBinary,
     BigInteger,
@@ -345,6 +346,57 @@ class CanonicalRoute(SQLModel, table=True):
 def _set_shape(_mapper, _connection, route: CanonicalRoute) -> None:
     if route.geometry is not None:
         route.shape = TrailLine.of(route.geometry).shape
+
+
+class TrailSearch(SQLModel, table=True):
+    """
+    What searches look through: a row for each trail and section that is shown. The
+    database writes it whenever the trail changes, so nothing here should.
+    """
+
+    __tablename__ = "trail_search"
+    __table_args__ = (
+        *(
+            Index(
+                f"ix_trail_search_{name}",
+                name,
+                postgresql_using="gin",
+                postgresql_ops={name: "gin_trgm_ops"},
+            )
+            for name in ("names", "places")
+        ),
+        Index("ix_trail_search_start_at", "start_at", postgresql_using="gist"),
+    )
+    route_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("canonical_routes.id", ondelete="CASCADE"),
+            primary_key=True,
+            autoincrement=False,
+        )
+    )
+    # Its name and aliases, and its park and town, one to a line: without capitals,
+    # accents and punctuation, and with a space on both sides of every word
+    names: str = Field(sa_column=Column(Text, nullable=False))
+    places: str = Field(sa_column=Column(Text, nullable=False))
+    area: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
+    region: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
+    parent_id: Optional[int] = Field(sa_column=Column(Integer, nullable=True))
+    start_at: str = Field(
+        sa_column=Column(
+            Geometry("POINT", srid=4326, spatial_index=False), nullable=False
+        )
+    )
+    # Before anyone here rated it. See services.trail_search.
+    popularity: int = Field(sa_column=Column(Integer, nullable=False))
+
+
+class TrailWord(SQLModel, table=True):
+    """The words of trails and their places. A mistyped word is looked for in these."""
+
+    __tablename__ = "trail_words"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    word: str = Field(sa_column=Column(Text, index=True, nullable=False))
 
 
 class TrailPoint(SQLModel, table=True):
