@@ -167,6 +167,8 @@ export default function ExploreMap({ ref, ...props }: Props & { ref: React.Ref<E
       for (const { id } of ground.slice(firstName)) show(id, choice.base !== 'topo');
       show(ACTIVITY, choice.showsActivity);
       show(PARKS, choice.showsParks);
+      // Photos would cover the parks, which are under the water on the drawn map
+      map.current?.moveLayer(PARKS, choice.base === 'standard' ? ground[water].id : ACTIVITY);
       map.current?.setPaintProperty(PARKS, 'fill-opacity', choice.showsActivity ? PARK_OPACITY_WITH_ACTIVITY : PARK_OPACITY);
       const color = choice.base === 'topo' ? Colors.background : TRAIL_COLOR;
       map.current?.setPaintProperty(LINES, 'line-color', color);

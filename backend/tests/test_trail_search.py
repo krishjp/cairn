@@ -3,9 +3,11 @@
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlmodel import func, select
 
-from app.models.models import CanonicalRoute
-from app.services.trail_search import key_words
+from app.models.models import CanonicalRoute, TrailSearch, TrailWord
+from app.services import trail_search
+from app.services.trail_search import key_words, plain_words
 
 API = "/api/v1"
 
@@ -67,3 +69,81 @@ def test_a_name_with_its_park(client, trails):
 def test_something_else_is_not_found(client, trails):
     assert found(client, "zzzz") == []
     assert found(client, "%") == []
+
+
+def test_a_very_long_word_is_not_looked_into(client, trails, monkeypatch):
+    looked_into = []
+    one_off = trail_search._one_off
+    monkeypatch.setattr(
+        trail_search, "_one_off", lambda w: looked_into.append(w) or one_off(w)
+    )
+    assert found(client, "a" * 5000) == []
+    assert client.get(f"{API}/routes/places", params={"q": "a" * 5000}).json() == []
+    assert not looked_into
+    assert "Baldy" in found(client, "balby")[0] and looked_into
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Mt. Baldy",
+        "Devil's  Backbone (North)",
+        "Mauna \u02bbIki",
+        "Sentier P\u00e8re-Jacques",
+        "Sentier Pe\u0300re-Jacques",
+        "Lk 22 / Big_Cyn Tr #4097",
+        "\u0141\u00f3d\u017a \u00c9TUDE",
+        "St. Mary\u2019s",
+        "\u8fbe\u6797 Trl",
+    ],
+)
+def test_the_database_writes_words_as_searches_do(session, name):
+    """Else a trail couldn't be found by its own name."""
+    stored = session.scalar(select(func.plain_text(name)))
+    assert stored.split() == plain_words(name)
+
+
+def test_the_index_follows_the_trail(client, session, trails):
+    trail = session.exec(
+        select(CanonicalRoute).where(CanonicalRoute.name == "Half Dome Trail")
+    ).one()
+    trail.name = "Tis-sa-ack"
+    session.flush()
+    assert found(client, "half dome") == []
+    assert found(client, "tis sa ack") == ["Tis-sa-ack"]
+    trail.aliases = "Half Dome\nCables Route"
+    session.flush()
+    assert found(client, "cabels route") == ["Tis-sa-ack"]
+    trail.is_inactive = True
+    session.flush()
+    assert found(client, "cables") == []
+    trail.is_inactive = False
+    session.flush()
+    assert found(client, "cables") == ["Tis-sa-ack"]
+    id = trail.id
+    session.delete(trail)
+    session.flush()
+    assert not session.get(TrailSearch, id)
+
+
+def test_each_word_is_kept_once(session, trails):
+    words = session.exec(select(TrailWord.word)).all()
+    assert words.count("baldy") == 1 and "angeles" in words
+
+
+def test_the_known_trails_come_first(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, views in {
+        "Aspen Baldy Trail via Creek Road": 900,
+        "Broadway to Mt. Baldy": 0,
+        "Zeta Baldy Trail": 0,
+        "Baldy Bowl Trail": 500,
+    }.items():
+        session.add(CanonicalRoute(name=name, geometry=line, article_views=views))
+    session.flush()
+    assert found(client, "mt baldy") == [
+        "Baldy Bowl Trail",
+        "Broadway to Mt. Baldy",
+        "Zeta Baldy Trail",
+        "Aspen Baldy Trail via Creek Road",
+    ]

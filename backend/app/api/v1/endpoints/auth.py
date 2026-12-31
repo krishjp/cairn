@@ -30,7 +30,8 @@ from app.services.accounts import (
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-EMAIL_PATTERN = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+# No dot in a part of the domain, so that there is one way to read it
+EMAIL_PATTERN = re.compile(r"[^@\s,;<>\"]+@(?:[^@\s,;<>\".]+\.)+[^@\s,;<>\".]+")
 SIGNUP_PURPOSE = "email-signup"
 SIGNUP_EXPIRE_MINUTES = 15
 

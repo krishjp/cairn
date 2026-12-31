@@ -49,7 +49,10 @@ def _ask(params: dict) -> dict:
         wait = response.headers.get("Retry-After", "")
         time.sleep(min(int(wait) if wait.isdigit() else 30, MAX_WAIT_S))
     response.raise_for_status()
-    return response.json()
+    answer = response.json()
+    if "error" in answer:  # Sent as if all were well, and would count as no readers
+        raise requests.RequestException(answer["error"].get("info", "an error"))
+    return answer
 
 
 def _pages(titles: tuple[str, ...], **what: str | int) -> Iterator[tuple[str, dict]]:

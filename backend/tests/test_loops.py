@@ -78,6 +78,33 @@ def test_no_guesses(ways, why):
     assert reason(*ways) == (None, why)
 
 
+def test_a_shorter_way_that_shares_more_is_found():
+    """Though a longer one shares nothing, which the search likes better."""
+    fork, bend = (-99.993, 40.0), (-99.9965, 39.9987)
+    straight = way(2, [OPEN[3], fork, OPEN[0]], [4, 5, 1])
+    shares = way(3, [fork, bend, OPEN[0]], [5, 6, 1])
+    apart = way(4, [OPEN[3], (-99.995, 39.9965), OPEN[0]], [4, 7, 1])
+    assert reason(straight, shares) == (None, "more than one way back")
+    assert reason(straight, apart)[0]
+    assert reason(straight, shares, apart) == (None, "more than one way back")
+
+
+def test_a_service_road_for_cars_is_a_road():
+    road = {"highway": "service", "motor_vehicle": "yes"}
+    back = way(2, [OPEN[3], OPEN[0]], [4, 1], **road)
+    assert reason(back) == (None, "the way back is on a road")
+    assert reason(way(2, back.coords, back.nodes, highway="service"))[0]
+
+
+def test_an_open_lollipop_is_still_closed():
+    line = LineString([*OPEN, (-99.989, 40.001), (-99.988, 40.0), OPEN[-1]])
+    assert TrailLine.of(line).shape == "lollipop"
+    back, _ = reason(GAP)
+    whole = with_way_back(line, back.points)
+    assert whole.coords[0] == whole.coords[-1]
+    assert with_way_back(whole, back.points) == whole  # Only once
+
+
 def test_a_gated_road_is_a_path():
     gate = way(2, [OPEN[3], OPEN[0]], [4, 1], highway="tertiary", motor_vehicle="no")
     assert reason(gate)[0]
@@ -105,6 +132,14 @@ def test_a_loop_is_closed(session, pond):
     assert route.shape == "loop"
     assert route.length_m == pytest.approx(TrailLine.of(route.geometry).length)
     assert not loops.close_loops(session)  # Only once
+
+
+def test_an_unreadable_map_file_is_told(session, pond, monkeypatch):
+    def unreadable(*_):
+        raise loops.MapFileError("broken")
+
+    monkeypatch.setattr(loops, "ways_within", unreadable)
+    assert loops.close_loops(session)[0].why_not == loops.UNREAD
 
 
 def test_an_inactive_path_is_not_the_way_back(session, pond):
@@ -158,9 +193,10 @@ def test_an_import_of_a_moved_gap_keeps_the_old_line(session, pond):
     route, _ = pond
     loops.close_loops(session)
     before = to_shape(route.geometry)
-    osm.import_trails([element(OPEN[:3])], None, session)
+    osm.import_trails([element(OPEN[:3], disused="yes")], None, session)
     session.refresh(route)
     assert to_shape(route.geometry).equals(before)
+    assert route.is_inactive  # All the same
 
 
 @pytest.mark.parametrize(
@@ -200,6 +236,13 @@ def test_an_inactive_trail_is_hidden_but_kept(client, session):
     session.add(section)
     session.flush()
     assert len(names(client, "quarry")) == 2
+    steps = f"{API}/routes/{route.id}/sections"
+    assert len(client.get(steps).json()["sections"]) == 1
+    section.is_inactive = True
+    session.flush()
+    assert client.get(steps).json()["sections"] == []
+    section.is_inactive = None
+    session.flush()
     assert inactive_trails.hide_by_name(session) == [route]
     assert names(client, "quarry") == []
     assert session.get(CanonicalRoute, route.id)
@@ -223,6 +266,12 @@ def test_an_import_hides_disused_trails(session, before, after):
     osm.import_trails([element(OPEN, disused="yes")], None, session)
     session.refresh(route)
     assert route.is_inactive is after
+
+
+def test_a_hike_out_of_use_on_paths_in_use():
+    hike = element(OPEN)
+    hike["tags"]["abandoned"] = "yes"
+    assert is_inactive(hike)
 
 
 def test_an_old_road_is_not_hidden():

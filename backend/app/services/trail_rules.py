@@ -41,6 +41,7 @@ INACTIVE = re.compile(
     r"|\((abandoned|abandonnée?)\)|- ?abandoned\b|\bsentier abandonné",
     re.IGNORECASE,
 )
+VIA = re.compile(r"(?<=\w) via (?!ferrata\b)(?=.)", re.IGNORECASE)
 OLD = re.compile(r"\b(old|historic|former)\b")
 
 
@@ -134,14 +135,16 @@ def is_inactive(element: Dict[str, Any]) -> bool:
     Whether a trail is abandoned or closed for good. Faint ones aren't: many are routes
     that people hike. Nor are old roads, which are only out of use for cars.
     """
-    if is_inactive_name(element.get("tags", {}).get("name", "")):
+    tags = element.get("tags", {})
+    if is_inactive_name(tags.get("name", "")):
         return True
     ways = _main_ways(element)
     unused_m = sum(
         length
-        for length, _, tags in ways
-        if "yes" in (tags.get("disused"), tags.get("abandoned"))
-        and tags.get("highway") != "track"
+        for length, _, way in ways
+        if way.get("highway") != "track"
+        and "yes"
+        in [on.get(key) for on in (tags, way) for key in ("disused", "abandoned")]
     )
     return unused_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways)
 
@@ -173,7 +176,8 @@ def without_via(name: str) -> str:
     A trail's name without the way to it, which an admin's choice of start adds: "Half
     Dome Trail via John Muir Trail". A via ferrata keeps its name.
     """
-    return re.sub(r"(?<=\w) via (?!ferrata\b).+$", "", name, flags=re.IGNORECASE)
+    via = VIA.search(name)
+    return name[: via.start()] if via else name
 
 
 def name_via(name: str, way: dict) -> str:

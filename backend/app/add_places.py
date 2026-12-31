@@ -51,15 +51,19 @@ def look_up(lat: float, lon: float) -> tuple[str | None, str | None]:
 
 
 def place_nearby(
-    lat: float, lon: float, session: Session
+    lat: float, lon: float, session: Session, shared: set[int]
 ) -> tuple[str | None, str] | None:
-    """The town and state of a trail that starts close by, if one is known."""
+    """
+    The town and state of a trail that starts close by, if one is known. Not of the
+    `shared` ones, which have another's, or a town would spread from trail to trail.
+    """
     here = func.ST_SetSRID(func.ST_MakePoint(lon, lat), 4326)
     start = func.ST_StartPoint(CanonicalRoute.geometry)
     return session.exec(
         select(CanonicalRoute.town, CanonicalRoute.region)
         .where(
             CanonicalRoute.region.is_not(None),
+            CanonicalRoute.id.not_in(shared),
             CanonicalRoute.geometry.op("&&")(func.ST_Expand(here, SAME_TOWN)),
             func.ST_DWithin(start, here, SAME_TOWN),
         )
@@ -76,17 +80,18 @@ def add_places(session: Session) -> bool:
         .order_by(CanonicalRoute.id)
     ).all()
     print(f"{len(todo)} trails to do")
-    added = shared = failed = in_a_row = 0
+    added = failed = in_a_row = 0
+    shared: set[int] = set()
     for number, route_id in enumerate(todo, 1):
         route = session.get(CanonicalRoute, route_id)
         if not route:
             continue
         lon, lat = to_shape(route.geometry).coords[0]
-        if known := place_nearby(lat, lon, session):
+        if known := place_nearby(lat, lon, session, shared):
             route.town, route.region = known
             session.add(route)
             session.commit()
-            shared += 1
+            shared.add(route_id)
             continue
         session.commit()  # Holds nothing in the database while waiting
         try:
@@ -108,7 +113,7 @@ def add_places(session: Session) -> bool:
                 added += 1
             print(f"[{number}/{len(todo)}] {route_id}: {town}, {region}", flush=True)
         time.sleep(PAUSE_S)
-    print(f"Added {added}, {shared} as for a trail nearby, no answer for {failed}")
+    print(f"Added {added}, {len(shared)} as for a trail nearby, no answer for {failed}")
     return not failed
 
 

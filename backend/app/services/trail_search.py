@@ -41,6 +41,9 @@ ALIKE = 0.55
 LETTER_WRONG = 0.75
 LETTER_MISSED = 0.65
 MAX_WORDS = 6
+# Patterns for a mistake grow with the square of a word. No trail has a longer one
+MAX_FUZZY_LENGTH = 25
+MAX_QUERY_LENGTH = 100
 # Of the words that one mistyped word could be, the likeliest
 MAX_MEANT = 30
 # What someone's rating here is worth next to readers of an article a month. The
@@ -52,7 +55,7 @@ VIA_SHARE = 0.001
 
 def written_words(query: str) -> list[str]:
     """Without capitals, accents and apostrophes, as plain_text in the database."""
-    plain = unicodedata.normalize("NFKD", query.casefold())
+    plain = unicodedata.normalize("NFKD", query[:MAX_QUERY_LENGTH].casefold())
     plain = "".join(
         c for c in plain if not unicodedata.combining(c) and c not in NOT_WRITTEN
     )
@@ -108,7 +111,7 @@ def typed_words(query: str, session: Session) -> list[Typed]:
     typed = [Typed(word) for word in key_words(query)]
     known = TrailWord.word
     for each in typed:
-        if len(each.word) < MIN_FUZZY_LENGTH:
+        if not MIN_FUZZY_LENGTH <= len(each.word) <= MAX_FUZZY_LENGTH:
             continue
         wrong, missed = _one_off(each.word)
         likeness = func.word_similarity(each.word, known)
@@ -171,4 +174,7 @@ def likeness(text, typed: list[Typed]):
 def popularity(ratings_count):
     """Higher for trails that more people know. `ratings_count` is how many rated it."""
     known = TrailSearch.popularity + RATING_WORTH * func.coalesce(ratings_count, 0)
-    return known * case((TrailSearch.names.contains(" via "), VIA_SHARE), else_=1.0)
+    names = TrailSearch.names
+    is_via = names.contains(" via ") & ~names.contains(" via ferrata ")
+    # Also below a hike that nobody knows
+    return case((is_via, known * VIA_SHARE - 1), else_=known)

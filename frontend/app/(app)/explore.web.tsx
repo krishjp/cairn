@@ -44,13 +44,14 @@ export default function Explore() {
   const [view, setView] = useState<Bounds | null>(null);
   const [inView, setInView] = useState<{ total: number; trails: TrailResult[] } | null>(null);
   const [hasError, setHasError] = useState(false);
+  const [tries, setTries] = useState(0);
   const [hasNoMap, setHasNoMap] = useState(false);
   const [picked, setPicked] = useState<MapTrail[]>([]);
   const [hovered, setHovered] = useState<number | null>(null);
   const [choice, setChoice] = useState(FIRST_CHOICE);
 
   const load = useCallback(
-    async (bounds: Bounds, isCurrent: () => boolean = () => true) => {
+    async (bounds: Bounds, isCurrent: () => boolean) => {
       const [west, south, east, north] = bounds;
       try {
         const found = await api('/routes/in-view', { query: { west: Math.max(west, -180), south: Math.max(south, -90), east: Math.min(east, 180), north: Math.min(north, 90) } });
@@ -71,7 +72,7 @@ export default function Explore() {
       isCurrent = false;
       clearTimeout(timer);
     };
-  }, [view, load]);
+  }, [view, load, tries]);
 
   const goTo = (place: Place) => {
     search.clear();
@@ -113,7 +114,7 @@ export default function Explore() {
               {search.hasError && <LoadError message="Couldn't search." onRetry={() => search.search(search.query)} />}
             </>
           ) : hasError ? (
-            <LoadError message="Couldn't load the trails here." onRetry={() => view && load(view)} />
+            <LoadError message="Couldn't load the trails here." onRetry={() => setTries((n) => n + 1)} />
           ) : !inView ? (
             hasNoMap ? <Text style={styles.empty}>Search for a trail to open it.</Text> : <LoadingBar style={{ marginTop: 24 }} />
           ) : total === 0 ? (

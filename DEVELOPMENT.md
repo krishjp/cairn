@@ -214,7 +214,9 @@ docker compose exec backend python -m app.add_article_views
 docker compose exec backend python -m app.add_article_views --only-new
 ```
 
-Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. The server keeps places, trail starts and map tiles in memory for up to an hour, so an import takes that long to show everywhere.
+Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. The server keeps map tiles for up to an hour, so an import takes that long to show on the map of all trails. Searches find new trails at once.
+
+Searches read `trail_search`, which has a row for each trail that is shown, with its names and places written plainly (no capitals, accents or punctuation) and indexed by trigrams. A trigger on `canonical_routes` keeps it up to date, so never write to it. `trail_words` has every word in it: a mistyped word is compared with those few thousand, and the index then finds the trails that have the likely ones. What is typed goes through `plain_words` in `services/trail_search.py`, which must agree with `plain_text` in the database. To change either, add a migration that replaces `plain_text` and fills both tables again.
 
 ### Trails that are out of use
 Trails that their name or the map says are abandoned, unmaintained or closed for good aren't in search, trending or the leaderboard. Their pages, hikes and ratings stay. Imports hide new ones. `inactive_trails` hides those we have by name, and can hide or show any trail; one shown this way stays shown.

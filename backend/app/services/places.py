@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from app.models.models import TrailSearch
+from app.models.models import CanonicalRoute, TrailSearch
 from app.services.ranking_service import public_ratings_query
 from app.services.trail_search import (
     MIN_FUZZY_LENGTH,
@@ -150,6 +150,17 @@ def _groups(kind: str, names: list[str], session: Session) -> list[Group]:
 def starts_within(bounds: Sequence[float]):
     """Where clause: the trail starts in this part of the map."""
     return TrailSearch.start_at.op("&&")(func.ST_MakeEnvelope(*bounds, 4326))
+
+
+def passes(bounds: Sequence[float]):
+    """Where clause: some of the trail is there, though it may start far away."""
+    area = func.ST_MakeEnvelope(*bounds, 4326)
+    line = CanonicalRoute.geometry
+    return TrailSearch.route_id.in_(
+        select(CanonicalRoute.id).where(
+            line.op("&&")(area), func.ST_Intersects(line, area)
+        )
+    )
 
 
 def popular_within(

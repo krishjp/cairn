@@ -51,8 +51,10 @@ def fetch_ways(a, b) -> list[dict]:
     )
     kinds = "|".join(FOOTPATHS + ROADS)
     query = (
-        f'[out:json][timeout:25];way["highway"~"^({kinds})$"]'
-        f'["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({box});out geom;'
+        f'[out:json][timeout:25][bbox:{box}];(way["highway"~"^({kinds})$"]'
+        '["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"];'
+        f'way["highway"~"^({kinds})$"]["access"~"^(no|private)$"]'
+        '["foot"~"^(yes|designated)$"];);out geom;'
     )
     try:
         response = requests.post(
