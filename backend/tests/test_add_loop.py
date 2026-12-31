@@ -31,3 +31,19 @@ def test_a_gap_in_the_map_is_said(session, monkeypatch):
     monkeypatch.setattr(command, "find_path", lambda a, b, _: None)
     with pytest.raises(command.LoopError, match="point 1"):
         command.add_loop("Test Loop", VIA, session)
+
+
+def test_legs_that_dont_meet_are_no_loop(session, monkeypatch):
+    # The second leg starts on another way, about 80 m off
+    def find_path(a, b, _):
+        return [[a[0] + 0.001 * (a == VIA[1]), a[1]], list(b)]
+
+    monkeypatch.setattr(command, "find_path", find_path)
+    with pytest.raises(command.LoopError, match="point 2"):
+        command.add_loop("Test Loop", VIA, session)
+
+
+def test_points_on_one_spot_are_no_loop(session, monkeypatch):
+    monkeypatch.setattr(command, "find_path", lambda a, b, _: [[-100, 40], [-100, 40]])
+    with pytest.raises(command.LoopError, match="same spot"):
+        command.add_loop("Test Loop", VIA, session)

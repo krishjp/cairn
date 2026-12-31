@@ -32,7 +32,13 @@ from app.services.sections import (
     trail_length,
 )
 from app.services.trail_line import TrailLine
-from app.services.trail_search import has_words, key_words, likeness, popularity
+from app.services.trail_search import (
+    MAX_QUERY_LENGTH,
+    has_words,
+    key_words,
+    likeness,
+    popularity,
+)
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
 from geoalchemy2.shape import to_shape
@@ -97,7 +103,7 @@ def search_routes(
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
     """
-    q = q.strip()
+    q = q.strip()[:MAX_QUERY_LENGTH]
     # Aliases are one per line
     names = func.concat("\n", CanonicalRoute.name, "\n", CanonicalRoute.aliases, "\n")
     is_exact = names.icontains(f"\n{q}\n", autoescape=True)

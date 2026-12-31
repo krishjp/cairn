@@ -41,6 +41,7 @@ INACTIVE = re.compile(
     r"|\((abandoned|abandonnée?)\)|- ?abandoned\b|\bsentier abandonné",
     re.IGNORECASE,
 )
+VIA = re.compile(r"(?<=\w) via (?!ferrata\b)(?=.)", re.IGNORECASE)
 OLD = re.compile(r"\b(old|historic|former)\b")
 
 
@@ -173,7 +174,8 @@ def without_via(name: str) -> str:
     A trail's name without the way to it, which an admin's choice of start adds: "Half
     Dome Trail via John Muir Trail". A via ferrata keeps its name.
     """
-    return re.sub(r"(?<=\w) via (?!ferrata\b).+$", "", name, flags=re.IGNORECASE)
+    via = VIA.search(name)
+    return name[: via.start()] if via else name
 
 
 def name_via(name: str, way: dict) -> str:

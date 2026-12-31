@@ -36,6 +36,9 @@ ALIKE = 0.55
 LETTER_WRONG = 0.75
 LETTER_MISSED = 0.65
 MAX_WORDS = 6
+# Patterns for a mistake grow with the square of a word. No trail has a longer one
+MAX_FUZZY_LENGTH = 25
+MAX_QUERY_LENGTH = 100
 # What someone's rating here is worth next to readers of an article a month, and what
 # having a description or a photo is: only famous places get those
 RATING_WORTH = 200
@@ -47,7 +50,7 @@ VIA_SHARE = 0.001
 
 def plain_words(query: str) -> list[str]:
     """Without capitals, accents and apostrophes, and with short forms written out."""
-    plain = unicodedata.normalize("NFKD", query.casefold())
+    plain = unicodedata.normalize("NFKD", query[:MAX_QUERY_LENGTH].casefold())
     plain = "".join(c for c in plain if not unicodedata.combining(c))
     plain = plain.replace("'", "").replace("’", "")
     return [SHORT_FOR.get(w, w) for w in re.findall(r"[^\W_]+", plain)]
@@ -95,7 +98,7 @@ def has_words(text, words: list[str]):
                 *(plain.regexp_match(pattern) for pattern in _one_off(word)),
                 func.word_similarity(word, plain) >= ALIKE,
             )
-            if len(word) >= MIN_FUZZY_LENGTH
+            if MIN_FUZZY_LENGTH <= len(word) <= MAX_FUZZY_LENGTH
             else plain.contains(word, autoescape=True)
             for word in words
         )
@@ -108,7 +111,7 @@ def likeness(text, words: list[str]):
     total = 0
     for word in words:
         alike = func.word_similarity(word, plain)
-        if len(word) >= MIN_FUZZY_LENGTH:
+        if MIN_FUZZY_LENGTH <= len(word) <= MAX_FUZZY_LENGTH:
             wrong, missed = _one_off(word)
             one_off = case(
                 (plain.regexp_match(wrong), LETTER_WRONG),

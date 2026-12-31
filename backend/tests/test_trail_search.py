@@ -5,6 +5,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 
 from app.models.models import CanonicalRoute
+from app.services import trail_search
 from app.services.trail_search import key_words
 
 API = "/api/v1"
@@ -67,3 +68,15 @@ def test_a_name_with_its_park(client, trails):
 def test_something_else_is_not_found(client, trails):
     assert found(client, "zzzz") == []
     assert found(client, "%") == []
+
+
+def test_a_very_long_word_is_not_looked_into(client, trails, monkeypatch):
+    looked_into = []
+    one_off = trail_search._one_off
+    monkeypatch.setattr(
+        trail_search, "_one_off", lambda w: looked_into.append(w) or one_off(w)
+    )
+    assert found(client, "a" * 5000) == []
+    assert client.get(f"{API}/routes/places", params={"q": "a" * 5000}).json() == []
+    assert not looked_into
+    assert "Baldy" in found(client, "balby")[0] and looked_into

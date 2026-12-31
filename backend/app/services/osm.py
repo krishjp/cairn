@@ -96,11 +96,21 @@ MAX_SECTION_MOVE_M = 250.0
 PATHS = f'way["highway"~"^({"|".join(PATH_KINDS)})$"]["name"]'
 # Roads people can drive or be dropped off on
 _ROAD = f'way["highway"~"^({"|".join(ROAD_KINDS)})$"]'
-ROADS = _ROAD + "".join(f'["{tag}"!~"^(no|private)$"]' for tag in DRIVING_TAGS)
+# motorcar, the narrower tag, has the last word
+ROADS = [
+    f'{_ROAD}["motorcar"="yes"]',
+    _ROAD + "".join(f'["{tag}"!~"^(no|private)$"]' for tag in DRIVING_TAGS),
+]
 # Roads closed to drivers that can be walked, such as fire roads
 GATED = [
-    f'{_ROAD}["motor_vehicle"~"^(no|private)$"]["foot"!~"^(no|private)$"]',
-    f'{_ROAD}["access"~"^(no|private)$"]["foot"~"^(yes|designated)$"]',
+    *(
+        f'{_ROAD}["{tag}"~"^(no|private)$"]["motorcar"!="yes"]'
+        '["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]'
+        for tag in DRIVING_TAGS
+        if tag != "access"
+    ),
+    f'{_ROAD}["access"~"^(no|private)$"]["motorcar"!="yes"]'
+    '["foot"~"^(yes|designated)$"]',
 ]
 # How long to wait before asking a busy server again
 RETRY_WAITS_S = (5, 15)
@@ -255,7 +265,7 @@ def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
     relation["route"="hiking"]({bbox})->.r;
     (way(r.r)({bbox}); {PATHS}({bbox}); {"".join(f"{road}({bbox});" for road in GATED)})->.p;
     node(w.p)->.n;
-    {ROADS.replace("way", "way(bn.n)", 1)}->.roads;
+    ({"".join(road.replace("way", "way(bn.n)", 1) + ";" for road in ROADS)})->.roads;
     node(w.roads)->.m;
     node.n.m;
     out;

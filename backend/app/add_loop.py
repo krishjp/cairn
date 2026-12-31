@@ -26,6 +26,8 @@ from app.services.trail_line import TrailLine
 METERS_PER_MILE = 1609.344
 # Around the points, for a way that bends out past them
 MARGIN_DEGREES = 0.02
+# Each leg finds its own spot for a point, which may differ by a rounding
+SAME_SPOT_M = 1.0
 
 
 class LoopError(ValueError):
@@ -64,9 +66,18 @@ def loop_line(via: list[tuple[float, float]]) -> LineString:
                 f"No mapped way from point {number} to the next. Add a point between,"
                 " or move one onto a path."
             )
+        if line and TrailLine.of(LineString([line[-1], path[0]])).length > SAME_SPOT_M:
+            raise LoopError(
+                f"The ways to and from point {number} don't meet. Move it onto a path."
+            )
         line += path[1:] if line else path
+    if TrailLine.of(LineString([line[-1], line[0]])).length > SAME_SPOT_M:
+        raise LoopError("The ways to and from the start don't meet. Move it.")
     line[-1] = line[0]  # Closed, so that it counts as a loop
-    return LineString(line)
+    loop = LineString(line)
+    if TrailLine.of(loop).length <= SAME_SPOT_M:
+        raise LoopError("Those points are all on the same spot.")
+    return loop
 
 
 def add_loop(
