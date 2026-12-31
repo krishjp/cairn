@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from app.api.v1.endpoints.auth import _normalize_email
 from app.api.deps import get_current_user
 from app.core.config import Settings, settings
 from app.main import app
@@ -523,3 +524,20 @@ def test_a_weak_or_half_set_review_sign_in_is_unsafe(email, code):
         REVIEW_CODE=code,
     )
     assert len(settings.unsafe_settings()) == 1
+
+
+def test_what_is_an_address():
+    good = (
+        (" A.b+c@Sub.Example.co.uk ", "a.b+c@sub.example.co.uk"),
+        ("é@b.co", "é@b.co"),
+    )
+    for typed, address in good:
+        assert _normalize_email(typed) == address
+    bad = (
+        "a@b,a@b..c,a@b.c.,a@.b,@b.c,a b@c.de,a@b@c.de,a<b@c.de,a\nb@c.de,ab.de".split(
+            ","
+        )
+    )
+    for typed in [*bad, "a,b@c.de", f"{'a' * 250}@b.co", ""]:
+        with pytest.raises(ValueError):
+            _normalize_email(typed)
