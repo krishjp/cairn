@@ -37,6 +37,7 @@ from app.services.official import (
     shares,
     used_line,
 )
+from app.services.hiding import may_hide
 from app.services.osm_files import (
     DRIVING_TAGS,
     PATH_KINDS,
@@ -63,6 +64,7 @@ from app.services.trail_rules import (
     is_inactive,
     name_via,
     why_left_out,
+    why_not_a_walk,
 )
 from app.services.turning import turn_round
 
@@ -641,11 +643,11 @@ def import_trail(
             route.osm_id = osm_id
     # Before its line, which may have to stay as it was. Never shown again here, since
     # somebody may have hidden it
-    is_out_of_use = is_inactive(element)
-    if route and route.is_inactive is None and is_out_of_use:
+    why_hidden = "out of use" if is_inactive(element) else why_not_a_walk(element)
+    if route and why_hidden and may_hide(route, why_hidden != "out of use", session):
         route.is_inactive = True
         session.add(route)
-        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
+        logger.info(f"Hid {name} ({osm_id}), which is {why_hidden}.")
     line = used_line(route, session) or line
     if route and route.way_back:
         whole = with_way_back(line, route.way_back)
@@ -717,6 +719,7 @@ def import_trail(
             )
         )
 
+    is_new = route is None
     route = route or CanonicalRoute(osm_id=osm_id, name=name, geometry=None)
     aliases = _aliases(tags, name)
     # Where an admin picked the start, the name says which way it goes
@@ -730,9 +733,9 @@ def import_trail(
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
-    if route.is_inactive is None and is_out_of_use:
+    if is_new and why_hidden:
         route.is_inactive = True
-        logger.info(f"Hid {name} ({osm_id}), which is out of use.")
+        logger.info(f"Hid {name} ({osm_id}), which is {why_hidden}.")
     session.add(route)
     session.flush()
     if new_way:

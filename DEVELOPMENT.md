@@ -218,11 +218,14 @@ Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. 
 
 Searches read `trail_search`, which has a row for each trail that is shown, with its names and places written plainly (no capitals, accents or punctuation) and indexed by trigrams. A trigger on `canonical_routes` keeps it up to date, so never write to it. `trail_words` has every word in it: a mistyped word is compared with those few thousand, and the index then finds the trails that have the likely ones. What is typed goes through `plain_words` in `services/trail_search.py`, which must agree with `plain_text` in the database. To change either, add a migration that replaces `plain_text` and fills both tables again.
 
-### Trails that are out of use
+### Trails that are hidden
 Trails that their name or the map says are abandoned, unmaintained or closed for good aren't in search, trending or the leaderboard. Their pages, hikes and ratings stay. Imports hide new ones. `inactive_trails` hides those we have by name, and can hide or show any trail; one shown this way stays shown.
+
+Imports also hide trails that are mostly made for something else: downhill and one-way bike lines, hard trails designated for bikes, ski runs, and service roads (`why_not_a_walk` in `services/trail_rules.py`). They leave alone what the map says walkers may use, except by name, and trails with a photo, an article, a hike, a rating or a bookmark. `--bikes-and-skis` does the same for the trails we have, by the downloaded map files.
 
 ```bash
 docker compose exec backend python -m app.inactive_trails --dry-run
+docker compose exec backend python -m app.inactive_trails --bikes-and-skis --dry-run
 docker compose exec backend python -m app.inactive_trails --hide 123
 docker compose exec backend python -m app.inactive_trails --show 123
 ```
