@@ -9,6 +9,7 @@ import { Colors } from '../../constants/Colors';
 import { Radius } from '../../constants/Layout';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { listSaved, SavedTrail } from '../../lib/offline/saved';
+import { DEVICE } from '../../lib/device';
 
 /** The trails kept on this phone, which open without a connection. */
 export default function SavedTrailsScreen() {
@@ -18,7 +19,7 @@ export default function SavedTrailsScreen() {
 
   return (
     <Screen edges={SCROLL_EDGES}>
-      <PeopleHeader word="saved trails" definition="kept on this phone" />
+      <PeopleHeader word="saved trails" definition={`kept on this ${DEVICE}`} />
       <PageScroll contentContainerStyle={peopleStyles.scrollContent}>
         <ImportRoute />
         {trails.map((saved) => (

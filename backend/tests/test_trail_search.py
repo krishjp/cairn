@@ -58,9 +58,71 @@ def test_a_mistake_is_forgiven(client, trails):
     assert found(client, "devils backbnoe") == ["Devil's Backbone"]
 
 
+def test_no_guesses_when_the_words_are_there(client, session, trails):
+    line = from_shape(LineString([(-64, 48), (-64, 48.01)]), srid=4326)
+    session.add(CanonicalRoute(name="De Haldimand à home pool", geometry=line))
+    session.flush()
+    assert found(client, "half dome") == ["Half Dome Trail"]
+    assert found(client, "dome yosemite") == ["Half Dome Trail"]
+    # No trail has these, so they may be mistakes
+    assert "Half Dome Trail" in found(client, "half dmoe")
+
+
+def test_sections_that_are_not_found_do_not_stop_guesses(client, session):
+    line = from_shape(LineString([(-64, 48), (-64, 48.01)]), srid=4326)
+    closed = CanonicalRoute(name="Old Way", geometry=line, is_inactive=True)
+    whole = CanonicalRoute(name="Gorge Trail", geometry=line, area="Fern Park")
+    session.add_all([closed, whole, CanonicalRoute(name="Ferm Steps", geometry=line)])
+    session.flush()
+    # One of a trail out of use, and one that only has the words by its place
+    for name, parent in (("Fern Steps", closed), ("Upper Steps", whole)):
+        session.add(
+            CanonicalRoute(
+                name=name, area=parent.area, geometry=line, parent_id=parent.id
+            )
+        )
+    session.flush()
+    assert found(client, "fern steps") == ["Ferm Steps"]
+    assert found(client, "fernsteps") == []
+
+
 def test_one_wrong_letter_in_a_short_word(client, trails):
     for query in ("balby", "bldy", "abldy"):
         assert "Baldy" in found(client, query)[0], query
+
+
+def test_two_words_written_as_one(client, trails):
+    assert found(client, "halfdome") == ["Half Dome Trail"]
+    assert found(client, "halfdome yosemite") == ["Half Dome Trail"]
+    long = "best hikes near the halfdome in yosemite"
+    assert found(client, long) == ["Half Dome Trail"]
+    assert found(client, long.replace("yosemite", "angeles")) == []
+    # Both are words here, but no trail has them together
+    assert found(client, "domerock") == []
+
+
+def test_mountain_tells_two_places_apart(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, views in (
+        ("Echo Lake Trail", 900),
+        ("Old Echo Mountain Trail", 0),
+        ("Echo Peak Trail", 500),
+    ):
+        session.add(CanonicalRoute(name=name, geometry=line, article_views=views))
+    session.flush()
+    order = ["Old Echo Mountain Trail", "Echo Lake Trail", "Echo Peak Trail"]
+    assert found(client, "echo mountain") == found(client, "Echo Mtn") == order
+    assert found(client, "echo")[0] == "Echo Lake Trail"
+
+
+def test_results_say_where_they_are(client, session):
+    line = from_shape(LineString([(-100, 40), (-101, 40.5)]), srid=4326)
+    session.add(CanonicalRoute(name="Quarry", region="Kansas", geometry=line))
+    session.flush()
+    [trail] = client.get(f"{API}/routes/search", params={"q": "quarry"}).json()
+    assert trail["region"] == "Kansas" and trail["area"] is None
+    assert trail["start"] == [-100, 40]
+    assert trail["bounds"] == [-101, 40, -100, 40.5]
 
 
 def test_a_name_with_its_park(client, trails):

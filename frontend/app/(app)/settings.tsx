@@ -130,7 +130,7 @@ export default function Settings() {
   };
 
   const signOutEverywhere = async () => {
-    const message = 'Every phone and browser signed in to your account will be signed out, including this one.';
+    const message = 'Every device and browser signed in to your account will be signed out, including this one.';
     if (!(await confirm('Sign out everywhere?', message, 'Sign out everywhere'))) return;
     try {
       await api('/auth/sign-out-everywhere', { method: 'POST' });

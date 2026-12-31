@@ -214,7 +214,7 @@ docker compose exec backend python -m app.add_article_views
 docker compose exec backend python -m app.add_article_views --only-new
 ```
 
-Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. The server keeps map tiles for up to an hour, so an import takes that long to show on the map of all trails. Searches find new trails at once.
+Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. The server keeps map tiles for up to an hour, and browsers and phones for 10 minutes more, so an import can take that long to show on the map of all trails. Searches find new trails at once.
 
 Searches read `trail_search`, which has a row for each trail that is shown, with its names and places written plainly (no capitals, accents or punctuation) and indexed by trigrams. A trigger on `canonical_routes` keeps it up to date, so never write to it. `trail_words` has every word in it: a mistyped word is compared with those few thousand, and the index then finds the trails that have the likely ones. What is typed goes through `plain_words` in `services/trail_search.py`, which must agree with `plain_text` in the database. To change either, add a migration that replaces `plain_text` and fills both tables again.
 
@@ -259,9 +259,9 @@ To stop it, use `docker compose --env-file .env.production down`. That keeps the
 
 **Website hosted somewhere else:** set `API_URL` to the API's own address, point the tunnel at `http://web:8081`, which serves the API and no pages, and build the website with `EXPO_PUBLIC_API_URL` set to `API_URL`.
 
-To host those pages on Cloudflare, import the repository under **Workers & Pages** with root directory `frontend`, build command `npx expo export -p web --output-dir dist`, deploy command `npx wrangler deploy`, and `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SITE_URL` as build variables. `frontend/wrangler.jsonc` holds the site's address.
+To host those pages on Cloudflare, import the repository under **Workers & Pages** with root directory `frontend`, build command `npx expo export -p web --output-dir dist`, deploy command `npx wrangler deploy`, and `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SITE_URL` as build variables. `frontend/wrangler.jsonc` holds the site's addresses. Cloudflare then publishes the website on every merge to `main`. That doesn't update the server, so when a change needs both, update the server first.
 
-Run the same command to update, after a backup. The database is brought up to date before the new backend starts. The site is briefly unavailable.
+Run the command from step 3 to update the server, after a backup. The database is brought up to date before the new backend starts. The site is briefly unavailable.
 
 Building the website is the heaviest step. On a server with little memory, build the images elsewhere, for the same kind of processor.
 
@@ -347,14 +347,14 @@ npx expo start  # Scan QR code with Expo Go on your phone
 ### Trail map
 The map for choosing part of a trail uses MapLibre, with tiles from [OpenFreeMap](https://openfreemap.org). It needs no key or account, but has no uptime guarantee.
 
-*   On phones it needs its own build of the app. In Expo Go the step says the map can't be shown, and the list and typed miles still work.
+*   On phones it needs its own build of the app. In Expo Go the step says the map can't be shown, and the list and typed miles still work. Explore loads its map at once, so don't expect it to open in Expo Go.
 *   Without a connection the trail and its places are still drawn, without the background. Phones also leave out the names on the map; the list under it has them.
 *   Tiles must be credited to OpenMapTiles and OpenStreetMap. `TileCredit` does this.
 *   Keep `maplibre-gl` on version 5. Version 6 is only published as ES modules, which Metro's web bundles can't load.
 
-### Explore map (website)
+### Explore map
 
-`/explore` shows every trail from `/routes/tiles/{z}/{x}/{y}`. The map selector (`components/MapPicker.tsx`) changes the base map and layers. Satellite and Topo are from the USGS National Map, in detail for the US only. The visitor's browser loads them directly from its servers. Admins can also turn on Imports, which outlines the areas in `imported_areas`. Each import adds its own; sample and demo trails don't. An import leaves out trails that go on past the end of the map file, so those can be missing from an area.
+`/explore` shows every trail from `/routes/tiles/{z}/{x}/{y}`, on the website (`ExploreMap.web.tsx`) and in the phone app (`ExploreMap.tsx`). What both draw is in `lib/exploreStyle.ts`. Further out than `TRAILS_FROM`, about a few states across a phone, it asks the server for nothing. From there to `LINES_FROM` trails are dots, then lines. The list beside it is `/routes/in-view`, the popular trails that start in view. It opens where the visitor is, if they allow it. The map selector (`components/MapPicker.tsx`) changes the base map and layers. Satellite and Topo are from the USGS National Map, in detail for the US only. The browser or phone loads them directly from its servers. Admins can also turn on Imports, which outlines the areas in `imported_areas`. Each import adds its own; sample and demo trails don't. An import leaves out trails that go on past the end of the map file, so those can be missing from an area.
 
 ### Hike recorder
 The recorder needs its own build of the app; Expo Go can't run it. See [BATTERY_TEST.md](BATTERY_TEST.md) for building it and measuring its battery use. Its tests need Node 22.18 or newer:

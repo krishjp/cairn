@@ -31,6 +31,8 @@ export interface TrailSummary {
   section_count?: number;
   /** The park or forest it is in. Null when that isn't sure. */
   area?: string | null;
+  /** The state or province. */
+  region?: string | null;
   /** A closure notice is in force. */
   is_closed?: boolean;
   /** Only on the trail's page. */

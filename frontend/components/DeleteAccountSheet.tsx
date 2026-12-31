@@ -40,7 +40,7 @@ export function DeleteAccountSheet({ onClose, onDelete }: Props) {
         you{'\n'}• your bookmarks
       </Text>
       <Text style={styles.text}>
-        It can't be undone. Recordings saved on a phone stay on that phone until you delete them there.
+        It can't be undone. Recordings saved on a phone or iPad stay there until you delete them there.
       </Text>
       <Text style={sheetStyles.sub}>Type {WORD} to confirm.</Text>
       <TextInput

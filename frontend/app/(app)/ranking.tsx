@@ -24,6 +24,7 @@ import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HEADING_SCALE } from '../../constants/Layout';
 import { LoadingBar } from '../../components/LoadingBar';
+import { DEVICE, IS_IPAD } from '../../lib/device';
 
 type Step = 'loading' | 'bucket' | 'compare' | 'complete' | 'error' | 'kept';
 
@@ -357,8 +358,8 @@ export default function Ranking() {
       <Screen edges={SCROLL_EDGES}>
         <NavBar />
         <PageScroll contentContainerStyle={[styles.emptyState, bottomPadding]}>
-          <Ionicons name="phone-portrait-outline" size={64} color={Colors.primary} />
-          <Text style={styles.emptyTitle} accessibilityRole="header">saved on this phone</Text>
+          <Ionicons name={IS_IPAD ? 'tablet-portrait-outline' : 'phone-portrait-outline'} size={64} color={Colors.primary} />
+          <Text style={styles.emptyTitle} accessibilityRole="header">saved on this {DEVICE}</Text>
           <Text style={styles.emptySub}>Ometto sends your review once it can be reached, with the app open. You can rank it against your other hikes then.</Text>
           <DoneButton label="Done" onPress={goBack} />
         </PageScroll>
@@ -401,7 +402,7 @@ export default function Ranking() {
               {next ? (
                 <DoneButton label="Rank your next hike" onPress={() => router.replace(`/ranking?fixed_id=${next.id}`)} />
               ) : (
-                <DoneButton label="Log another hike" onPress={() => router.dismissTo('/dashboard')} />
+                <DoneButton label="Log another hike" onPress={() => router.dismissTo('/explore')} />
               )}
               <TouchableOpacity
                 style={styles.quietButton}

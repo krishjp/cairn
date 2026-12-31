@@ -7,9 +7,10 @@ from unittest.mock import Mock
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
+from sqlmodel import delete
 
 from app import add_article_views, add_places
-from app.models.models import CanonicalRoute
+from app.models.models import CanonicalRoute, TrailSearch
 from app.services import places
 
 API = "/api/v1/routes"
@@ -88,6 +89,12 @@ def test_places_are_found_by_part_of_a_name_and_with_a_mistake(client, zion):
     assert found_places(client, "") == []
 
 
+def test_a_trails_name_is_not_a_mistyped_place(client, session, zion):
+    assert ("park", ZION, None) in found_places(client, "zionn")
+    add(session, "Zionn Trail", area="Elsewhere")
+    assert ("park", ZION, None) not in found_places(client, "zionn")
+
+
 def test_the_town_with_trails_comes_before_larger_ones(client, zion):
     assert found_places(client, "springdale")[0] == ("town", "Springdale", "Utah")
 
@@ -111,12 +118,39 @@ def test_trails_in_view(client, zion):
     assert view(-200, 0, 1, 1).status_code == 422
 
 
+def test_a_section_out_of_use_does_not_hide_a_park(client, session, zion):
+    closed = add(session, "Old Way", is_inactive=True)
+    add(session, "Zionn Trail", parent_id=closed.id)
+    assert ("park", ZION, None) in found_places(client, "zionn")
+
+
+def test_a_town_in_one_word_is_not_taken_apart(client, session, zion):
+    add(session, "Spring Dale Loop", lon=-90.0, lat=40.0)
+    assert "Angels Landing Trail" in names(client, "springdale")
+
+
+def test_a_view_is_kept_for_others_nearby(client, session, zion, monkeypatch):
+    def total(west):
+        box = {"west": west, "south": 37.2, "east": west + 0.2, "north": 37.3}
+        return client.get(f"{API}/in-view", params=box).json()["total"]
+
+    assert total(-113.1) == 6
+    session.exec(delete(TrailSearch))
+    # A finger's width away is the same list, and another place is not
+    assert total(-113.1001) == 6
+    assert total(-112.5) == 0
+    monkeypatch.setattr(places.kept_views, "seconds", 0)
+    assert total(-113.1) == 0
+
+
 def test_map_tiles(client, zion):
     lines = client.get(f"{API}/tiles/8/47/99")
     assert lines.status_code == 200
     assert lines.headers["content-encoding"] == "gzip"
     assert b"Watchman Trail" in lines.content
     assert b"Old Zion Road" not in lines.content
+    both = client.get(f"{API}/tiles/7/23/49").content
+    assert b"Watchman Trail" in both and b"starts" in both
     dots = client.get(f"{API}/tiles/4/2/6").content
     assert b"starts" in dots and b"Watchman" not in dots
     assert client.get(f"{API}/tiles/8/0/0").content == b""

@@ -11,14 +11,19 @@ import { HEADING_SCALE } from '../constants/Layout';
 
 /** Shared building blocks for the followers, following, requests and find-hikers screens. */
 
-/** `compact` is one row, for screens that need the room. */
-export function PeopleHeader({ word, definition, compact }: { word: string; definition?: string; compact?: boolean }) {
+/**
+ * `compact` is one row, for screens that need the room, and with `isTab` for a page of the
+ * bar at the bottom, which has nothing to go back to.
+ */
+export function PeopleHeader({ word, definition, compact, isTab }: { word: string; definition?: string; compact?: boolean; isTab?: boolean }) {
   if (compact) {
     return (
       <View style={styles.headerRow}>
-        <TouchableOpacity onPress={goBack} style={styles.backButtonInRow} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={24} color={Colors.text} />
-        </TouchableOpacity>
+        {!isTab && (
+          <TouchableOpacity onPress={goBack} style={styles.backButtonInRow} accessibilityRole="button" accessibilityLabel="Go back">
+            <Ionicons name="arrow-back" size={24} color={Colors.text} />
+          </TouchableOpacity>
+        )}
         <Text style={styles.headerWordInRow} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{word}</Text>
       </View>
     );
@@ -34,10 +39,11 @@ export function PeopleHeader({ word, definition, compact }: { word: string; defi
   );
 }
 
-export function SearchField({ isSearching, ...inputProps }: TextInputProps & { isSearching?: boolean }) {
+/** `compact` leaves less room under it. */
+export function SearchField({ isSearching, compact, onFocus, onBlur, ...inputProps }: TextInputProps & { ref?: React.Ref<TextInput>; isSearching?: boolean; compact?: boolean }) {
   const { focusStyle, focusProps } = useFocusBorder(inputProps.autoFocus);
   return (
-    <View style={[styles.search, focusStyle]}>
+    <View style={[styles.search, compact && { marginBottom: 12 }, focusStyle]}>
       <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
       <TextInput
         style={[styles.searchInput, { outlineStyle: 'none' } as any]}
@@ -46,7 +52,14 @@ export function SearchField({ isSearching, ...inputProps }: TextInputProps & { i
         autoCapitalize="none"
         autoCorrect={false}
         selectionColor={Colors.primary}
-        {...focusProps}
+        onFocus={(event) => {
+          focusProps.onFocus();
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          focusProps.onBlur();
+          onBlur?.(event);
+        }}
         {...inputProps}
       />
       {isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
@@ -144,7 +157,7 @@ export const peopleStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   header: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 20 },
   backButton: { width: 44, height: 44, justifyContent: 'center', marginBottom: 8 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingTop: 4, paddingBottom: 8 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: Spacing.screen, paddingTop: 4, paddingBottom: 8 },
   backButtonInRow: { width: 44, height: 44, justifyContent: 'center' },
   headerWordInRow: { flex: 1, fontSize: 24, color: Colors.text, letterSpacing: -0.5, fontWeight: '300' },
   headerWord: { fontSize: 48, color: Colors.text, letterSpacing: -1, fontWeight: '300' },

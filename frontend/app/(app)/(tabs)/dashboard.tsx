@@ -1,44 +1,39 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, TextInput, Platform, Keyboard, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
-import { PageScroll } from '../../components/PageScroll';
+import { Animated, StyleSheet, Text, View, ScrollView, TouchableOpacity, Modal, Linking, ActivityIndicator, Platform, useWindowDimensions, RefreshControl, type NativeScrollEvent } from 'react-native';
+import { PageScroll } from '../../../components/PageScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '../../context/AuthContext';
-import { PlaceRow } from '../../components/PlaceRow';
-import { PendingReviews } from '../../components/PendingReviews';
-import { Colors } from '../../constants/Colors';
+import { useAuth } from '../../../context/AuthContext';
+import { PendingReviews } from '../../../components/PendingReviews';
+import { Colors } from '../../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityCard } from '../../components/ActivityCard';
-import { CairnLogo } from '../../components/CairnLogo';
-import { LoadError } from '../../components/LoadError';
-import { LogHikeSheet } from '../../components/LogHikeSheet';
-import { MatchSheet } from '../../components/MatchSheet';
-import { RecordingBanner } from '../../components/RecordingBanner';
-import { SegmentedControl } from '../../components/SegmentedControl';
-import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../components/Screen';
-import { StravaLogo } from '../../components/StravaLogo';
-import { TrailFacts } from '../../components/TrailFacts';
-import { useGpxUpload } from '../../hooks/useGpxUpload';
-import { useIsOffline } from '../../hooks/useIsOffline';
-import { useMatchActivity } from '../../hooks/useMatchActivity';
-import { useOneAtATime } from '../../hooks/useOneAtATime';
-import { useFadeIn } from '../../hooks/useSoftSwitch';
-import { useReloadWhenBack } from '../../hooks/useReloadWhenBack';
-import { useTrailSearch } from '../../hooks/useTrailSearch';
-import { notify } from '../../lib/dialogs';
-import type { AdminNotice } from '../../lib/notices';
-import { hiddenScoresText } from '../../lib/scores';
-import type { TrailSummary } from '../../lib/sections';
+import { ActivityCard } from '../../../components/ActivityCard';
+import { CairnLogo } from '../../../components/CairnLogo';
+import { MatchSheet } from '../../../components/MatchSheet';
+import { RecordingBanner } from '../../../components/RecordingBanner';
+import { SegmentedControl } from '../../../components/SegmentedControl';
+import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen, WIDE_CONTENT_WIDTH } from '../../../components/Screen';
+import { StravaLogo } from '../../../components/StravaLogo';
+import { UploadGpx } from '../../../components/UploadGpx';
+import { ACTIONS_HEIGHT } from '../../../components/TrailActions';
+import { useIsOffline } from '../../../hooks/useIsOffline';
+import { useMatchActivity } from '../../../hooks/useMatchActivity';
+import { useOneAtATime } from '../../../hooks/useOneAtATime';
+import { useFadeIn } from '../../../hooks/useSoftSwitch';
+import { useReloadWhenBack } from '../../../hooks/useReloadWhenBack';
+import { notify } from '../../../lib/dialogs';
+import type { AdminNotice } from '../../../lib/notices';
+import { hiddenScoresText } from '../../../lib/scores';
+import { useScrollToTop } from '@react-navigation/native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { BUTTON_TEXT, DISMISS_KEYBOARD, Radius, Spacing } from '../../constants/Layout';
-import { useFocusBorder } from '../../hooks/useFocusBorder';
-import { usePageTitle } from '../../hooks/usePageTitle';
-import { HEADING_SCALE } from '../../constants/Layout';
-import { LoadingBar } from '../../components/LoadingBar';
-import { Avatar } from '../../components/Avatar';
-import { useMyPicture } from '../../hooks/useMyPicture';
-import { takeFirstFeed } from '../../lib/firstFeed';
-import { keptName } from '../../lib/keptAnswers';
-import { readCached } from '../../lib/pageCache';
+import { DISMISS_KEYBOARD, Radius, Spacing } from '../../../constants/Layout';
+import { usePageTitle } from '../../../hooks/usePageTitle';
+import { HEADING_SCALE } from '../../../constants/Layout';
+import { LoadingBar } from '../../../components/LoadingBar';
+import { Avatar } from '../../../components/Avatar';
+import { useMyPicture } from '../../../hooks/useMyPicture';
+import { takeFirstFeed } from '../../../lib/firstFeed';
+import { keptName } from '../../../lib/keptAnswers';
+import { readCached } from '../../../lib/pageCache';
 
 type ViewMode = 'feed' | 'mylist';
 
@@ -64,12 +59,12 @@ export default function Dashboard() {
   const [showProfile, setShowProfile] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const scrollRef = useRef<ScrollView>(null);
+  useScrollToTop(scrollRef);
   const fade = useFadeIn(viewMode);
   usePageTitle(viewMode === 'feed' ? 'Feed' : 'My rankings');
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isWide = width >= WIDE_SCREEN;
-  const searchFocus = useFocusBorder();
   // The hike just hidden, while it can still be brought back
   const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -103,11 +98,6 @@ export default function Dashboard() {
   const [sentCount, setSentCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const [followersCount, setFollowersCount] = useState(0);
-  // Places open on the map, which only the website has
-  const trailSearch = useTrailSearch({ withPlaces: Platform.OS === 'web' });
-  const [loggingTrail, setLoggingTrail] = useState<TrailSummary | null>(null);
-  const { pickAndUpload, isUploading } = useGpxUpload();
-
   const [matchingActivity, setMatchingActivity] = useState<any>(null);
   const { acceptSection } = useMatchActivity();
   const { isBusy: isAccepting, run: runAccept } = useOneAtATime();
@@ -236,24 +226,6 @@ export default function Dashboard() {
       }
     });
 
-  const addGpx = async () => {
-    const upload = await pickAndUpload();
-    if (!upload) return;
-    if (upload.already_logged) {
-      setViewMode('mylist');
-      notify('Already added', 'This hike is already in your list.');
-      return;
-    }
-    if (upload.route_id) {
-      router.push(`/ranking?fixed_id=${upload.route_id}&activity_id=${upload.activity.id}&logged=1`);
-      return;
-    }
-    // No whole trail matched: it waits under "unranked", and the user can find its trail right away
-    setViewMode('mylist');
-    loadView('mylist');
-    setMatchingActivity({ ...upload.activity, suggestion: upload.suggestion });
-  };
-
   const ignoreActivity = async (activityId: string) => {
     try {
       await api('/strava/ignore', { method: 'POST', query: { activity_id: activityId } });
@@ -300,19 +272,6 @@ export default function Dashboard() {
             <CairnLogo size={32} color={Colors.primary} />
           </TouchableOpacity>
           <View style={styles.navRight}>
-            {Platform.OS === 'web' && (
-              <TouchableOpacity style={styles.explore} onPress={() => router.push('/explore')} accessibilityRole="link">
-                <Ionicons name="map-outline" size={16} color={Colors.primary} />
-                <Text style={styles.exploreText}>Explore</Text>
-              </TouchableOpacity>
-            )}
-            {/* The browser can't record */}
-            {Platform.OS !== 'web' && (
-              <TouchableOpacity style={styles.record} onPress={() => router.push('/record')} accessibilityRole="button" accessibilityLabel="Record a hike">
-                <Ionicons name="footsteps" size={16} color={Colors.onPrimary} />
-                <Text style={styles.recordText}>Record</Text>
-              </TouchableOpacity>
-            )}
             <TouchableOpacity
               onPress={() => setShowProfile(true)}
               style={styles.profileTrigger}
@@ -332,7 +291,7 @@ export default function Dashboard() {
           ref={scrollRef}
           onScroll={({ nativeEvent }) => loadOlder(nativeEvent)}
           scrollEventThrottle={200}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + ACTIONS_HEIGHT }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={DISMISS_KEYBOARD}
@@ -362,97 +321,20 @@ export default function Dashboard() {
             onChange={setViewMode}
           />
 
-          {/* Search */}
-          <View style={[styles.searchInputWrapper, searchFocus.focusStyle]}>
-            <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
-            <TextInput
-              style={[styles.searchInput, { outlineStyle: 'none' } as any]}
-              placeholder={Platform.OS === 'web' ? 'search trails, parks or towns...' : 'search trails or parks...'}
-              placeholderTextColor={Colors.textSecondary}
-              accessibilityLabel="Search trails"
-              value={trailSearch.query}
-              onChangeText={trailSearch.search}
-              {...searchFocus.focusProps}
-              autoCapitalize="none"
-              autoCorrect={false}
-              selectionColor={Colors.primary}
+          <View style={styles.upload}>
+            <UploadGpx
+              onAlreadyLogged={() => {
+                setViewMode('mylist');
+                notify('Already added', 'This hike is already in your list.');
+              }}
+              // It waits under "unranked", and its trail can be found right away
+              onUnmatched={(activity) => {
+                setViewMode('mylist');
+                loadView('mylist');
+                setMatchingActivity(activity);
+              }}
             />
-            {trailSearch.isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
-            {trailSearch.query ? (
-              <TouchableOpacity style={styles.clearSearch} onPress={trailSearch.clear} accessibilityRole="button" accessibilityLabel="Clear search">
-                <Ionicons name="close-circle" size={20} color={Colors.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
           </View>
-
-          {trailSearch.results.length + trailSearch.places.length > 0 && (
-            <View style={styles.searchResults}>
-              {trailSearch.places.map((place) => (
-                <PlaceRow
-                  key={`${place.kind} ${place.name} ${place.bounds}`}
-                  place={place}
-                  onPress={() => {
-                    trailSearch.clear();
-                    router.push({ pathname: '/explore', params: { place: place.name, bounds: place.bounds.join(',') } });
-                  }}
-                />
-              ))}
-              {trailSearch.results.map((result) => (
-                <View key={result.id} style={styles.searchResultItem}>
-                  <TouchableOpacity
-                    style={styles.searchResultLink}
-                    onPress={() => {
-                      // Or iOS focuses the search field again on the way back
-                      Keyboard.dismiss();
-                      trailSearch.clear();
-                      router.push(`/route/${result.id}`);
-                    }}
-                    accessibilityRole="link"
-                  >
-                    <Text style={styles.resultName}>{result.name}</Text>
-                    <TrailFacts trail={result} />
-                    {typeof result.rating === 'number' && <Text style={styles.resultRating}>{result.rating.toFixed(2)} rating</Text>}
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.logButton}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      trailSearch.clear();
-                      setLoggingTrail(result);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`I hiked ${result.name}`}
-                  >
-                    <Text style={styles.logButtonText}>I hiked this</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-          {trailSearch.hasNoResults && (
-            <Text style={styles.noResultsText}>No trails found matching "{trailSearch.query}"</Text>
-          )}
-
-          {trailSearch.hasError && (
-            <LoadError message="Couldn't search trails." onRetry={() => trailSearch.search(trailSearch.query)} />
-          )}
-
-          <TouchableOpacity
-            style={styles.gpxButton}
-            onPress={addGpx}
-            disabled={isUploading}
-            accessibilityRole="button"
-            accessibilityLabel={isUploading ? 'Adding your hike' : 'Upload a GPX file'}
-          >
-            {isUploading ? (
-              <ActivityIndicator size="small" color={Colors.primary} />
-            ) : (
-              <Ionicons name="cloud-upload-outline" size={18} color={Colors.primary} />
-            )}
-            <Text style={styles.gpxButtonText}>{isUploading ? 'Adding your hike...' : 'Upload a GPX file'}</Text>
-          </TouchableOpacity>
-
-          <View style={styles.divider} />
 
           <Animated.View style={{ opacity: fade }}>
           <PendingReviews />
@@ -469,7 +351,8 @@ export default function Dashboard() {
             activities.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyText}>No ranked hikes yet.</Text>
-                <Text style={styles.emptySub}>Search for a trail you've hiked and tap "I hiked this", or follow other hikers.</Text>
+                <Text style={styles.emptySub}>Find a trail you've hiked and tap "I hiked this", or follow other hikers.</Text>
+                <FindTrail />
                 <TouchableOpacity onPress={() => router.push('/find_friends')} style={styles.retryButton} accessibilityRole="button">
                   <Text style={styles.retryText}>Find hikers</Text>
                 </TouchableOpacity>
@@ -485,7 +368,8 @@ export default function Dashboard() {
             userRankings.length === 0 && unmatchedActivities.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyText}>No hikes found.</Text>
-                <Text style={styles.emptySub}>Search for a trail you've hiked and tap "I hiked this" to rank it.</Text>
+                <Text style={styles.emptySub}>Find a trail you've hiked and tap "I hiked this" to rank it.</Text>
+                <FindTrail />
               </View>
             ) : (
               <>
@@ -535,7 +419,7 @@ export default function Dashboard() {
           </Animated.View>
         </PageScroll>
         {hiddenId && (
-          <View style={[styles.undoBar, { marginBottom: insets.bottom + Spacing.gap }]} aria-live="polite">
+          <View style={[styles.undoBar, { marginBottom: insets.bottom + ACTIONS_HEIGHT }]} aria-live="polite">
             <Text style={styles.undoText}>Hike hidden.</Text>
             <TouchableOpacity style={styles.undoButton} onPress={undoHide} accessibilityRole="button">
               <Text style={styles.retryText}>Undo</Text>
@@ -543,8 +427,6 @@ export default function Dashboard() {
           </View>
         )}
       </Screen>
-
-      <LogHikeSheet trail={loggingTrail} onClose={() => setLoggingTrail(null)} />
 
       <MatchSheet
         activity={matchingActivity}
@@ -739,6 +621,15 @@ export default function Dashboard() {
   );
 }
 
+/** Opens the search, ready to type in. */
+function FindTrail() {
+  return (
+    <TouchableOpacity onPress={() => router.navigate('/explore?search=1')} style={styles.retryButton} accessibilityRole="button">
+      <Text style={styles.retryText}>Find a trail</Text>
+    </TouchableOpacity>
+  );
+}
+
 function ScoresHint({ remaining }: { remaining: number }) {
   return (
     <View style={styles.scoresHint}>
@@ -754,10 +645,6 @@ const styles = StyleSheet.create({
   navRight: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   profileTrigger: { padding: 6 },
   avatarMini: { width: 32, height: 32, borderRadius: Radius.control, backgroundColor: Colors.surfaceSecondary, borderWidth: 1, borderColor: Colors.border, justifyContent: 'center', alignItems: 'center', position: 'relative' },
-  explore: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary },
-  exploreText: { ...BUTTON_TEXT, color: Colors.primary },
-  record: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: Radius.control, backgroundColor: Colors.primary },
-  recordText: { ...BUTTON_TEXT, color: Colors.onPrimary },
   avatarTextMini: { color: Colors.text, fontSize: 14, fontWeight: '700' },
   notificationDot: {
     position: 'absolute',
@@ -771,29 +658,18 @@ const styles = StyleSheet.create({
     borderColor: Colors.background,
   },
   scrollContent: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 40 },
+  // The tabs above leave more room than the button needs
+  upload: { marginTop: -Spacing.gap, marginBottom: Spacing.gap },
   dictionaryHeader: { marginBottom: 20 },
   wordRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   headerWord: { fontSize: 48, fontWeight: '300', color: Colors.text, letterSpacing: -1 },
   headerPart: { fontSize: 14, color: Colors.primary, fontStyle: 'italic', marginTop: 4 },
   subheading: { color: Colors.textSecondary, fontWeight: '600' },
   headerDefinition: { fontSize: 16, color: Colors.textSecondary, marginTop: 12, lineHeight: 24, fontWeight: '300' },
-  searchInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, paddingHorizontal: 12, height: 48, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control, gap: 8, marginBottom: 12 },
-  searchInput: { flex: 1, minWidth: 0, color: Colors.text, fontSize: 16, fontWeight: '300' },
-  clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -12 },
-  searchResults: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.card, overflow: 'hidden', marginBottom: 12 },
-  searchResultItem: { flexDirection: 'row', alignItems: 'center', padding: Spacing.card, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  searchResultLink: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
-  logButton: { minHeight: 44, borderRadius: Radius.control, justifyContent: 'center', paddingHorizontal: 12, marginLeft: 12, borderWidth: 1, borderColor: Colors.primary },
-  logButtonText: { ...BUTTON_TEXT, color: Colors.primary },
-  gpxButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start' },
-  gpxButtonText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
-  resultName: { fontSize: 16, color: Colors.text, fontWeight: '600' },
-  resultRating: { fontSize: 12, color: Colors.textSecondary, marginTop: 4 },
   divider: { height: 1, backgroundColor: Colors.border, marginVertical: 12, opacity: 0.5 },
   groupHeader: { marginBottom: 12, marginTop: 8 },
   groupTitle: { fontSize: 24, fontWeight: '300', color: Colors.text, letterSpacing: -0.5 },
   groupSub: { fontSize: 12, color: Colors.textSecondary, fontStyle: 'italic', marginTop: 2 },
-  noResultsText: { textAlign: 'center', color: Colors.textSecondary, marginTop: 20, fontStyle: 'italic' },
   scoresHint: {
     flexDirection: 'row',
     alignItems: 'center',

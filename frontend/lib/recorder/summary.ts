@@ -70,10 +70,10 @@ export function statusText(session: SessionSummary, state: RecordingState | 'fin
   return gap;
 }
 
-export function saveProblemText(problem: { error: string | null; unsaved: number; dropped: number }): string {
+export function saveProblemText(problem: { error: string | null; unsaved: number; dropped: number }, device = 'phone'): string {
   const lost = problem.dropped > 0 ? ` ${pointCount(problem.dropped)} from earlier could not be kept.` : '';
   if (problem.error === null) return `Saving works again.${lost}`;
-  return `Can't save to this phone, which may be full. ${pointCount(problem.unsaved)} waiting in memory will be saved once there is space. Keep Ometto open until then.${lost}`;
+  return `Can't save to this ${device}, which may be full. ${pointCount(problem.unsaved)} waiting in memory will be saved once there is space. Keep Ometto open until then.${lost}`;
 }
 
 /** Whether the phone's latest word, after the last saved point, was that it can't find itself. */

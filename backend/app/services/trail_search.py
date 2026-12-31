@@ -8,8 +8,9 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from sqlalchemy import bindparam
+from sqlalchemy import bindparam, exists
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, Text, and_, case, func, or_, select
 
 from app.models.models import TrailSearch, TrailWord
@@ -18,6 +19,8 @@ from app.models.models import TrailSearch, TrailWord
 # "mt baldy trail" finds the Baldy Bowl and Mount Baldy Road.
 COMMON = {"mount", "mountain", "trail", "hike", "path", "the", "of", "to", "at", "in"}
 COMMON |= {"trails", "hikes", "hiking", "popular", "best", "top", "near", "around"}
+# Though this one tells Echo Mountain from Echo Lake, for which comes first
+TELLING = "mountain"
 # These two are also in the database's plain_text, which changes with a migration
 SHORT_FOR = {
     "mt": "mount",
@@ -41,6 +44,8 @@ ALIKE = 0.55
 LETTER_WRONG = 0.75
 LETTER_MISSED = 0.65
 MAX_WORDS = 6
+# The least of a name that a word written together may be made of, as in "halfdome"
+MIN_PART_LENGTH = 3
 # Patterns for a mistake grow with the square of a word. No trail has a longer one
 MAX_FUZZY_LENGTH = 25
 MAX_QUERY_LENGTH = 100
@@ -75,6 +80,56 @@ def key_words(query: str) -> list[str]:
     return ([w for w in words if w not in COMMON] or words)[:MAX_WORDS]
 
 
+def telling_phrases(query: str) -> list[str]:
+    """ "echo mountain" in what was typed, as names have it."""
+    words = plain_words(query)
+    return [
+        f" {before} {word} "
+        for before, word in zip(words, words[1:])
+        if word == TELLING and before not in COMMON
+    ]
+
+
+def is_shown():
+    """A trail out of use isn't in the index, but its sections are."""
+    parent = aliased(TrailSearch)
+    return or_(
+        TrailSearch.parent_id.is_(None),
+        exists().where(parent.route_id == TrailSearch.parent_id),
+    )
+
+
+def written_apart(query: str, session: Session) -> str:
+    """The query with "halfdome" as "half dome", where a trail has those two words."""
+    words = plain_words(query)
+    splits = {
+        word: [
+            (SHORT_FOR.get(word[:i], word[:i]), word[i:]) for i in range(2, len(word))
+        ]
+        for word in words[:MAX_WORDS]
+        if len(word) <= MAX_FUZZY_LENGTH
+    }
+    parts = {part for pairs in splits.values() for pair in pairs for part in pair}
+    known = set(
+        session.exec(
+            select(TrailWord.word).where(TrailWord.word.in_([*parts, *splits]))
+        )
+    )
+    for word, pairs in splits.items():
+        if word in known:
+            continue
+        for pair in pairs:
+            if min(map(len, pair)) < MIN_PART_LENGTH or not known.issuperset(pair):
+                continue
+            apart = " ".join(pair)
+            has_both = TrailSearch.names.contains(f" {apart} ")
+            if session.exec(
+                select(TrailSearch.route_id).where(is_shown(), has_both).limit(1)
+            ).first():
+                return " ".join(apart if each == word else each for each in words)
+    return query
+
+
 def _one_off(word: str) -> tuple[str, str]:
     """
     Two patterns: the word with a letter wrong or swapped with the next, and with one
@@ -105,12 +160,28 @@ class Typed:
         return self.wrong + self.missed + self.alike
 
 
+def _is_written(typed: list[Typed], session: Session) -> bool:
+    """
+    A trail has every word as typed, in its name or its place. A section only in its
+    name, since a place finds whole trails.
+    """
+    named = [TrailSearch.names.contains(f" {each.word} ") for each in typed]
+    placed = [TrailSearch.places.contains(f" {each.word} ") for each in typed]
+    in_either = and_(*(or_(*both) for both in zip(named, placed)))
+    has_all = or_(and_(*named), and_(TrailSearch.parent_id.is_(None), in_either))
+    found = select(TrailSearch.route_id).where(is_shown(), has_all).limit(1)
+    return session.exec(found).first() is not None
+
+
 def typed_words(query: str, session: Session) -> list[Typed]:
     """
     The key words of what was typed. Mistakes are looked for among the few thousand
-    words there are, since an index can then find the trails that have them.
+    words there are, since an index can then find the trails that have them. Not when a
+    trail has the words as typed, or "half dome" would find "Haldimand à home pool" too.
     """
     typed = [Typed(word) for word in key_words(query)]
+    if not typed or _is_written(typed, session):
+        return typed
     known = TrailWord.word
     for each in typed:
         if not MIN_FUZZY_LENGTH <= len(each.word) <= MAX_FUZZY_LENGTH:

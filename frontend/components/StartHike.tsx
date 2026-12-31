@@ -11,6 +11,7 @@ import { getStore } from '../lib/recorder/task';
 import type { TrailSections } from '../lib/sections';
 import { Sheet, SheetButton, sheetStyles } from './Sheet';
 import { TrailAction } from './TrailActions';
+import { DEVICE } from '../lib/device';
 
 interface Props {
   trail: any;
@@ -59,7 +60,7 @@ export function StartHike({ trail, drawn }: Props) {
     <>
       <TrailAction icon="footsteps" label="Start" isMain onPress={start} disabled={isBusy} />
       <Sheet visible={isAsking} title="save first?" onClose={() => setIsAsking(false)}>
-        <Text style={sheetStyles.sub}>Signal is often patchy on the trail. Downloading keeps {trail.name} and its map on this phone.</Text>
+        <Text style={sheetStyles.sub}>Signal is often patchy on the trail. Downloading keeps {trail.name} and its map on this {DEVICE}.</Text>
         <SheetButton label="Download and start" onPress={downloadAndStart} />
         <SheetButton label="Start without downloading" quiet onPress={open} />
       </Sheet>

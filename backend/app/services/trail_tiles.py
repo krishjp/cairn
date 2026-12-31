@@ -1,22 +1,23 @@
 """
 Vector tiles with every trail, for the map people explore. Far out a trail is smaller
 than a dot, so there tiles have points: one for each spot where trails start.
+Between the two, tiles have both.
 """
 
 import gzip
-import time
-from collections import OrderedDict
-from threading import Lock
 
 from sqlmodel import Session, text
 
-# From here in, trails are lines
-LINES_FROM = 8
+from app.services.kept import Kept
+
+LINES_FROM = 7
+POINTS_TO = 7
 # Imports add trails rarely, and one that shows an hour late is fine
 KEPT_S = 3600
 MAX_KEPT = 2000
 
-# `is_inactive` and sections, which lie on their trail, are left out of both
+# `is_inactive` and sections, which lie on their trail, are left out of both. Points come
+# from the search index: reading a line for its start takes seconds for half a country.
 LINES = text(
     """
     WITH square AS (SELECT ST_TileEnvelope(:z, :x, :y) AS box),
@@ -38,12 +39,12 @@ POINTS = text(
     """
     WITH square AS (SELECT ST_TileEnvelope(:z, :x, :y) AS box),
     starts AS (
-        SELECT ST_SnapToGrid(
-            ST_Transform(ST_StartPoint(r.geometry), 3857), :smallest
-        ) AS spot
-        FROM canonical_routes r, square
-        WHERE r.geometry && ST_Transform(square.box, 4326)
-            AND r.parent_id IS NULL AND r.is_inactive IS NOT TRUE
+        SELECT ST_SnapToGrid(ST_Transform(s.start_at, 3857), :smallest) AS spot
+        FROM trail_search s
+        WHERE s.parent_id IS NULL AND s.start_at && ST_Transform(
+            -- Dots beside the square reach into it
+            ST_TileEnvelope(:z, :x, :y, margin => 0.0625), 4326
+        )
     ),
     found AS (
         SELECT count(*)::int AS trails, ST_AsMVTGeom(spot, square.box) AS geom
@@ -56,32 +57,28 @@ WORLD_M = 40_075_016.68
 # On a screen a tile is 512 pixels wide
 TILE_PX = 512
 
-_kept: OrderedDict[tuple[int, int, int], tuple[float, bytes]] = OrderedDict()
-_lock = Lock()
-
-
-def forget_tiles() -> None:
-    with _lock:
-        _kept.clear()
+kept_tiles: Kept[bytes] = Kept(KEPT_S, MAX_KEPT)
 
 
 def tile(z: int, x: int, y: int, session: Session) -> bytes:
     """Gzipped. Kept for a while, since everyone starts from the same view."""
     key = (z, x, y)
-    with _lock:
-        made = _kept.get(key)
-        if made and time.monotonic() - made[0] < KEPT_S:
-            _kept.move_to_end(key)
-            return made[1]
+    made = kept_tiles.get(key)
+    if made is not None:
+        return made
     pixel = WORLD_M / 2**z / TILE_PX
-    is_lines = z >= LINES_FROM
-    data = session.execute(
-        LINES if is_lines else POINTS,
-        {"z": z, "x": x, "y": y, "smallest": pixel / 2 if is_lines else pixel * 2},
-    ).scalar()
-    packed = gzip.compress(bytes(data or b""), 6)
-    with _lock:
-        _kept[key] = (time.monotonic(), packed)
-        while len(_kept) > MAX_KEPT:
-            _kept.popitem(last=False)
+    layers = []
+    if z >= LINES_FROM:
+        # The furthest out has the most trails, and there a pixel is plenty
+        layers.append((LINES, pixel if z == LINES_FROM else pixel / 2))
+    if z <= POINTS_TO:
+        layers.append((POINTS, pixel * 2))
+    square = {"z": z, "x": x, "y": y}
+    # Layers are one tile when they follow each other
+    data = b"".join(
+        bytes(session.execute(query, {**square, "smallest": smallest}).scalar() or b"")
+        for query, smallest in layers
+    )
+    packed = gzip.compress(data, 6)
+    kept_tiles.keep(key, packed)
     return packed

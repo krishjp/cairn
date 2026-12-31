@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, and_, case, exists, false, func, or_, select
+from sqlmodel import Session, and_, case, false, func, or_, select
 from app.core.db import get_session
 from app.models.models import (
     Bookmark,
@@ -42,10 +42,13 @@ from app.services.sections import (
 from app.services.trail_line import TrailLine
 from app.services.trail_search import (
     has_words,
+    is_shown,
     likeness,
     plain_words,
     popularity,
+    telling_phrases,
     typed_words,
+    written_apart,
 )
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
@@ -113,6 +116,8 @@ def search_routes(
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
     """
+    asked = q
+    q = written_apart(q, session)
     typed = typed_words(q, session)
     if not typed:
         return []
@@ -124,12 +129,12 @@ def search_routes(
     # "zion" is the park, more than the trails that have it in their name
     parks, states = named_groups(q, session)
     in_known_place = or_(TrailSearch.area.in_(parks), TrailSearch.region.in_(states))
-    nearby = [passes(town.bounds) for town in towns_named(place_name(q))]
+    # As typed first, or a town written as one word could be taken apart
+    towns = towns_named(place_name(asked)) or towns_named(place_name(q))
+    nearby = [passes(town.bounds) for town in towns]
     is_near_town = or_(false(), *nearby)
+    is_told = [names.contains(each).desc() for each in telling_phrases(q)]
     is_whole = TrailSearch.parent_id.is_(None)
-    # A trail out of use isn't in the index, but its sections are
-    parent = aliased(TrailSearch)
-    is_shown = or_(is_whole, exists().where(parent.route_id == TrailSearch.parent_id))
     # Together, so that a state's name also finds the mountain's trails
     of_known_place = and_(is_whole, or_(in_known_place, is_named))
     if not parks and not states:
@@ -152,13 +157,14 @@ def search_routes(
     ids = session.exec(
         select(TrailSearch.route_id)
         .outerjoin(ratings, ratings.c.route_id == TrailSearch.route_id)
-        .where(is_shown, or_(is_named, is_alike, and_(in_place, is_whole)))
+        .where(is_shown(), or_(is_named, is_alike, and_(in_place, is_whole)))
         .order_by(
             group,
             # Trails found by a place, the popular ones first
             case((group.in_([1, 3, 5]), popular), else_=0).desc(),
             TrailSearch.parent_id.is_not(None),
             is_exact.desc(),
+            *is_told,
             likeness(names, typed).desc(),
             popular.desc(),
             names,
@@ -194,11 +200,19 @@ def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dic
     if current_user:
         ratings = public_ratings([r.id for r, _, _ in rows], session)
     closed = closed_routes([r for r, _, _ in rows], session)
+    # Where to show it on the map
+    lines = {r.id: TrailLine.of(r.geometry).vertices for r, _, _ in rows}
     return [
         {
             "id": r.id,
             "name": r.name,
             "area": r.area,
+            "region": r.region,
+            "start": lines[r.id][0].tolist(),
+            "bounds": [
+                *lines[r.id].min(axis=0).tolist(),
+                *lines[r.id].max(axis=0).tolist(),
+            ],
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "is_closed": r.id in closed,
             "length_m": r.length_m,
