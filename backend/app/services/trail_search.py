@@ -8,8 +8,9 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from sqlalchemy import bindparam
+from sqlalchemy import bindparam, exists
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, Text, and_, case, func, or_, select
 
 from app.models.models import TrailSearch, TrailWord
@@ -89,19 +90,30 @@ def telling_phrases(query: str) -> list[str]:
     ]
 
 
+def is_shown():
+    """A trail out of use isn't in the index, but its sections are."""
+    parent = aliased(TrailSearch)
+    return or_(
+        TrailSearch.parent_id.is_(None),
+        exists().where(parent.route_id == TrailSearch.parent_id),
+    )
+
+
 def written_apart(query: str, session: Session) -> str:
     """The query with "halfdome" as "half dome", where a trail has those two words."""
-    words = plain_words(query)[:MAX_WORDS]
+    words = plain_words(query)
     splits = {
         word: [
             (SHORT_FOR.get(word[:i], word[:i]), word[i:]) for i in range(2, len(word))
         ]
-        for word in words
+        for word in words[:MAX_WORDS]
         if len(word) <= MAX_FUZZY_LENGTH
     }
     parts = {part for pairs in splits.values() for pair in pairs for part in pair}
     known = set(
-        session.exec(select(TrailWord.word).where(TrailWord.word.in_([*parts, *words])))
+        session.exec(
+            select(TrailWord.word).where(TrailWord.word.in_([*parts, *splits]))
+        )
     )
     for word, pairs in splits.items():
         if word in known:
@@ -149,17 +161,16 @@ class Typed:
 
 
 def _is_written(typed: list[Typed], session: Session) -> bool:
-    """A trail has every word as typed, in its name or its place."""
-    in_either = (
-        or_(
-            TrailSearch.names.contains(f" {each.word} "),
-            TrailSearch.places.contains(f" {each.word} "),
-        )
-        for each in typed
-    )
-    return bool(
-        session.exec(select(TrailSearch.route_id).where(*in_either).limit(1)).first()
-    )
+    """
+    A trail has every word as typed, in its name or its place. A section only in its
+    name, since a place finds whole trails.
+    """
+    named = [TrailSearch.names.contains(f" {each.word} ") for each in typed]
+    placed = [TrailSearch.places.contains(f" {each.word} ") for each in typed]
+    in_either = and_(*(or_(*both) for both in zip(named, placed)))
+    has_all = or_(and_(*named), and_(TrailSearch.parent_id.is_(None), in_either))
+    found = select(TrailSearch.route_id).where(is_shown(), has_all).limit(1)
+    return session.exec(found).first() is not None
 
 
 def typed_words(query: str, session: Session) -> list[Typed]:

@@ -118,6 +118,12 @@ def test_trails_in_view(client, zion):
     assert view(-200, 0, 1, 1).status_code == 422
 
 
+def test_a_section_out_of_use_does_not_hide_a_park(client, session, zion):
+    closed = add(session, "Old Way", is_inactive=True)
+    add(session, "Zionn Trail", parent_id=closed.id)
+    assert ("park", ZION, None) in found_places(client, "zionn")
+
+
 def test_a_view_is_kept_for_others_nearby(client, session, zion, monkeypatch):
     def total(west):
         box = {"west": west, "south": 37.2, "east": west + 0.2, "north": 37.3}
@@ -139,7 +145,7 @@ def test_map_tiles(client, zion):
     assert b"Watchman Trail" in lines.content
     assert b"Old Zion Road" not in lines.content
     both = client.get(f"{API}/tiles/7/23/49").content
-    assert b"trails" in both and b"starts" in both
+    assert b"Watchman Trail" in both and b"starts" in both
     dots = client.get(f"{API}/tiles/4/2/6").content
     assert b"starts" in dots and b"Watchman" not in dots
     assert client.get(f"{API}/tiles/8/0/0").content == b""

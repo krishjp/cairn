@@ -20,6 +20,7 @@ from app.services.kept import Kept
 from app.services.ranking_service import public_ratings_query
 from app.services.trail_search import (
     MIN_FUZZY_LENGTH,
+    is_shown,
     key_words,
     plain_words,
     popularity,
@@ -268,7 +269,7 @@ def _town_answers(towns: list[Town], session: Session) -> list[dict]:
 
 def _is_trail_name(words: list[str], session: Session) -> bool:
     has_words = (TrailSearch.names.contains(f" {word} ") for word in words)
-    found = select(TrailSearch.route_id).where(*has_words).limit(1)
+    found = select(TrailSearch.route_id).where(is_shown(), *has_words).limit(1)
     return session.exec(found).first() is not None
 
 

@@ -124,9 +124,17 @@ export default function Explore() {
     setInView(null);
     setHasError(false);
   };
-  /** They have a place in mind already. */
-  const isElsewhere = useRef(false);
-  isElsewhere.current = !isFar || !!search.query;
+  /** They moved the map, or found something on it, so it stays there. */
+  const hasChosen = useRef(false);
+  const choose = () => {
+    hasChosen.current = true;
+  };
+  const show = (bounds: Bounds, underCard?: boolean) => {
+    choose();
+    if (map.current) map.current.show(bounds, underCard);
+    // Not on the page yet, so it opens there
+    else setStart((now) => now ?? bounds);
+  };
   useEffect(() => {
     if (start) return;
     let isCurrent = true;
@@ -136,7 +144,7 @@ export default function Explore() {
       if (!isCurrent) return;
       clearTimeout(timer);
       openAt(area ?? EVERYWHERE);
-      if (area && map.current && !isElsewhere.current) map.current.show(area);
+      if (area && !hasChosen.current) map.current?.show(area);
     });
     return () => {
       isCurrent = false;
@@ -163,7 +171,7 @@ export default function Explore() {
     const starts = shown.flatMap((trail) => (trail.start ? [trail.start] : []));
     if (!starts.length) return;
     const bounds = (shown.length === 1 && shown[0].bounds) || boundsAround(starts);
-    const timer = setTimeout(() => map.current?.show(bounds), SETTLE_MS);
+    const timer = setTimeout(() => show(bounds), SETTLE_MS);
     return () => clearTimeout(timer);
   }, [results]);
 
@@ -187,7 +195,7 @@ export default function Explore() {
   const showOnMap = (trail: TrailResult) => {
     keepSearch();
     setPicked([trail]);
-    if (trail.bounds) map.current?.show(trail.bounds, true);
+    if (trail.bounds) show(trail.bounds, true);
   };
 
   const goTo = (place: Place) => {
@@ -196,7 +204,7 @@ export default function Explore() {
     // Its trails are the results, which stay
     if (Math.max(east - west, north - south) < WIDE_PLACE) search.clear();
     setPicked([]);
-    map.current?.show(place.bounds);
+    show(place.bounds);
   };
 
   const trailRow = (trail: TrailResult) => (
@@ -307,7 +315,14 @@ export default function Explore() {
   );
   // Kept at its size while it is hidden, so that it can still move to the results
   const mapBox = (
-    <View key="map" style={isWide ? styles.map : { height: hidesMap ? 0 : mapHeight, overflow: 'hidden' }} accessibilityElementsHidden={hidesMap} importantForAccessibility={hidesMap ? 'no-hide-descendants' : 'auto'}>
+    <View
+      key="map"
+      style={isWide ? styles.map : { height: hidesMap ? 0 : mapHeight, overflow: 'hidden' }}
+      accessibilityElementsHidden={hidesMap}
+      importantForAccessibility={hidesMap ? 'no-hide-descendants' : 'auto'}
+      onTouchStart={choose}
+      {...({ onMouseDown: choose, onWheel: choose } as object)}
+    >
       <View style={isWide ? styles.map : { height: mapHeight }}>
         {hasNoMap ? (
           <Text style={styles.empty}>The map can't be shown here.</Text>

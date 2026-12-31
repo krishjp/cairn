@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, and_, case, exists, false, func, or_, select
+from sqlmodel import Session, and_, case, false, func, or_, select
 from app.core.db import get_session
 from app.models.models import (
     Bookmark,
@@ -42,6 +42,7 @@ from app.services.sections import (
 from app.services.trail_line import TrailLine
 from app.services.trail_search import (
     has_words,
+    is_shown,
     likeness,
     plain_words,
     popularity,
@@ -131,9 +132,6 @@ def search_routes(
     is_near_town = or_(false(), *nearby)
     is_told = [names.contains(each).desc() for each in telling_phrases(q)]
     is_whole = TrailSearch.parent_id.is_(None)
-    # A trail out of use isn't in the index, but its sections are
-    parent = aliased(TrailSearch)
-    is_shown = or_(is_whole, exists().where(parent.route_id == TrailSearch.parent_id))
     # Together, so that a state's name also finds the mountain's trails
     of_known_place = and_(is_whole, or_(in_known_place, is_named))
     if not parks and not states:
@@ -156,7 +154,7 @@ def search_routes(
     ids = session.exec(
         select(TrailSearch.route_id)
         .outerjoin(ratings, ratings.c.route_id == TrailSearch.route_id)
-        .where(is_shown, or_(is_named, is_alike, and_(in_place, is_whole)))
+        .where(is_shown(), or_(is_named, is_alike, and_(in_place, is_whole)))
         .order_by(
             group,
             # Trails found by a place, the popular ones first

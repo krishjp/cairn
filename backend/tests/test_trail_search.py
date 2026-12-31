@@ -68,6 +68,23 @@ def test_no_guesses_when_the_words_are_there(client, session, trails):
     assert "Half Dome Trail" in found(client, "half dmoe")
 
 
+def test_sections_that_are_not_found_do_not_stop_guesses(client, session):
+    line = from_shape(LineString([(-64, 48), (-64, 48.01)]), srid=4326)
+    closed = CanonicalRoute(name="Old Way", geometry=line, is_inactive=True)
+    whole = CanonicalRoute(name="Gorge Trail", geometry=line, area="Fern Park")
+    session.add_all([closed, whole, CanonicalRoute(name="Ferm Steps", geometry=line)])
+    session.flush()
+    # One of a trail out of use, and one that only has the words by its place
+    for name, parent in (("Fern Steps", closed), ("Upper Steps", whole)):
+        session.add(
+            CanonicalRoute(
+                name=name, area=parent.area, geometry=line, parent_id=parent.id
+            )
+        )
+    session.flush()
+    assert found(client, "fern steps") == ["Ferm Steps"]
+
+
 def test_one_wrong_letter_in_a_short_word(client, trails):
     for query in ("balby", "bldy", "abldy"):
         assert "Baldy" in found(client, query)[0], query
@@ -76,6 +93,9 @@ def test_one_wrong_letter_in_a_short_word(client, trails):
 def test_two_words_written_as_one(client, trails):
     assert found(client, "halfdome") == ["Half Dome Trail"]
     assert found(client, "halfdome yosemite") == ["Half Dome Trail"]
+    long = "best hikes near the halfdome in yosemite"
+    assert found(client, long) == ["Half Dome Trail"]
+    assert found(client, long.replace("yosemite", "angeles")) == []
     # Both are words here, but no trail has them together
     assert found(client, "domerock") == []
 
