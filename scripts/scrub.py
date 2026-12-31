@@ -24,6 +24,7 @@ KEPT = {
     "bookmarks",
     "closure_suggestions",
     "comparisons",
+    "imported_areas",
     "official_trails",
     "spatial_ref_sys",
     "trail_approaches",

@@ -399,6 +399,20 @@ class TrailWord(SQLModel, table=True):
     word: str = Field(sa_column=Column(Text, index=True, nullable=False))
 
 
+class ImportedArea(SQLModel, table=True):
+    """A box whose trails were imported, and when that last was."""
+
+    __tablename__ = "imported_areas"
+    south: float = Field(primary_key=True)
+    west: float = Field(primary_key=True)
+    north: float = Field(primary_key=True)
+    east: float = Field(primary_key=True)
+    imported_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
 class TrailPoint(SQLModel, table=True):
     """A named place along a trail. Replaced whenever the trail is imported again."""
 

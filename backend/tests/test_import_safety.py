@@ -20,6 +20,7 @@ from app.models.models import (
     Activity,
     CanonicalRoute,
     ClosureSuggestion,
+    ImportedArea,
     OfficialTrail,
     SectionSuggestion,
     TrailApproach,
@@ -195,6 +196,9 @@ def set_up() -> dict[str, int]:
 def trails():
     yield set_up()
     clear()
+    with Session(engine) as session:
+        session.exec(delete(ImportedArea).where(ImportedArea.south == 49.9))
+        session.commit()
 
 
 def state() -> list:

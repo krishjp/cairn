@@ -16,6 +16,7 @@ from sqlmodel import Session, delete, func, select
 from app.core.constants import DEFAULT_SEED_BBOX
 from app.models.models import (
     CanonicalRoute,
+    ImportedArea,
     SectionSuggestion,
     TrailApproach,
     TrailPoint,
@@ -957,7 +958,11 @@ def seed_canonical_routes(bbox: str = DEFAULT_SEED_BBOX) -> int:
     with changing_trails() as connection:
         data = fetch_map_data(bbox)
         with Session(connection) as session:
-            return import_map_data(data, session)
+            count = import_map_data(data, session)
+            south, west, north, east = (float(value) for value in bbox.split(","))
+            session.merge(ImportedArea(south=south, west=west, north=north, east=east))
+            session.commit()
+            return count
 
 
 def import_sample(session: Session) -> int:

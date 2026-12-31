@@ -4,9 +4,14 @@ export type BaseMap = 'standard' | 'satellite' | 'topo';
 export interface MapChoice {
   base: BaseMap;
   showsParks: boolean;
+  /** For admins only. */
+  showsImports: boolean;
 }
 
-export const FIRST_CHOICE: MapChoice = { base: 'standard', showsParks: true };
+export const FIRST_CHOICE: MapChoice = { base: 'standard', showsParks: true, showsImports: false };
+
+/** Imported areas: warm, as everything else on the map is green. */
+export const IMPORTS_COLOR = '#E0A458';
 
 const usgs = (service: string) => `https://basemap.nationalmap.gov/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`;
 

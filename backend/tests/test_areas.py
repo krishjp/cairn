@@ -3,10 +3,13 @@
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
-from sqlmodel import select
+from sqlmodel import Session, delete, select
 
 from app import add_areas as command
-from app.models.models import CanonicalRoute, OfficialTrail, User
+from app.api.deps import get_current_admin_user
+from app.core.db import engine
+from app.main import app
+from app.models.models import CanonicalRoute, ImportedArea, OfficialTrail, User
 from app.services import osm
 from app.services.areas import area_of, areas_query, read_areas, set_areas
 from app.services.sections import get_or_create_section
@@ -189,6 +192,11 @@ def test_an_import_stores_the_park(monkeypatch):
     monkeypatch.setattr(osm, "_overpass", lambda _: None)
     assert osm.seed_canonical_routes(BBOX) == 7
     assert calls == ["import"]
+    # Once, though it was imported twice
+    with Session(engine) as session:
+        here = delete(ImportedArea).where(ImportedArea.south == 0.9)
+        assert session.exec(here).rowcount == 1
+        session.commit()
 
 
 def test_hikers_see_and_search_the_park(client, session, add):
@@ -215,3 +223,13 @@ def test_hikers_see_and_search_the_park(client, session, add):
         ).one()
         is None
     )
+
+
+def test_admins_see_the_areas_imported(client, session):
+    session.add(ImportedArea(south=1.1, west=-3.2, north=1.6, east=-2.8))
+    session.flush()
+    url = f"{API}/admin/imported-areas"
+    as_admin = app.dependency_overrides.pop(get_current_admin_user)
+    assert client.get(url).status_code == 403
+    app.dependency_overrides[get_current_admin_user] = as_admin
+    assert [-3.2, 1.1, -2.8, 1.6] in client.get(url).json()
