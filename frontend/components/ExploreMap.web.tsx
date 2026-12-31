@@ -6,6 +6,7 @@ import { Colors } from '../constants/Colors';
 import { apiAddress } from '../lib/api';
 import { BASE_PHOTOS, IMPORTS_COLOR, type MapChoice, PHOTO_MAX_ZOOM } from '../lib/mapChoice';
 import { mapStyle, TILES_SOURCE } from '../lib/mapStyle';
+import { withoutPaint } from '../lib/photoTiles.web';
 import type { Bounds } from '../lib/trailMap';
 import { ZoomButtons } from './ZoomButtons';
 
@@ -64,7 +65,7 @@ const park: maplibregl.LayerSpecification = {
   paint: { 'fill-color': Colors.primary, 'fill-opacity': PARK_OPACITY },
 };
 const photos = Object.entries(BASE_PHOTOS).map(([id, tiles]) => ({
-  source: { type: 'raster', tiles: [tiles], tileSize: 256, maxzoom: PHOTO_MAX_ZOOM } as maplibregl.SourceSpecification,
+  source: { type: 'raster', tiles: [id === 'satellite' ? withoutPaint(tiles) : tiles], tileSize: 256, maxzoom: PHOTO_MAX_ZOOM } as maplibregl.SourceSpecification,
   layer: { id, type: 'raster', source: id, layout: { visibility: 'none' } } as maplibregl.LayerSpecification,
 }));
 const layers: maplibregl.LayerSpecification[] = [
