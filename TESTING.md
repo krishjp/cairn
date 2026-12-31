@@ -14,7 +14,7 @@ How to run the automated tests today is in [CONTRIBUTING.md](CONTRIBUTING.md#run
 
 ## Website previews
 
-PR previews (the "Workers Builds: cairn" check) fail because the preview build has no build variables. Set `EXPO_PUBLIC_API_URL` to the test API and `EXPO_PUBLIC_SITE_URL` in the preview build settings. Never point previews at production: unmerged code would write to real data.
+Each PR gets a preview of the website (the "Workers Builds: cairn" check). **For now previews use the production API**, since there is no test API yet: anything done in one while signed in is real. Once the test stack is up, set `EXPO_PUBLIC_API_URL` in the preview build settings to the test API, so that unmerged code can't write to real data.
 
 Still to work out: preview addresses change between builds, and the test API has to accept them (`ALLOWED_REDIRECT_ORIGINS`, CORS).
 
@@ -48,7 +48,7 @@ docker compose run --rm -v "$PWD/scripts:/scripts:ro" -e DATABASE_URL=postgresql
 | `user_avatars.data` | Generated pictures |
 | `users.display_name`, `username` | "Hiker 17", "hiker17" |
 | `auth_identities.subject` | `hiker17@example.test`, except the accounts listed in `.env.test`, so you can sign in as yourself |
-| `email_logins`, `strava_accounts`, `data_exports` | Emptied. `data_exports.data` is a copy of everything a person gave |
+| `email_logins`, `strava_accounts`, `data_exports`, `blocks`, `reports` | Emptied. `data_exports.data` is a copy of everything a person gave |
 | `hike_reviews.public_comment`, `user_route_ratings.public_comment` | Made-up sentences of about the same length, so layouts still behave |
 | `activities.name`, `notes` | Made up |
 | `activities.raw_polyline`, `track_times`, `track_breaks` | A hike matched to a trail gets that trail's line. An unmatched one gets a made-up line. Real tracks can show where someone lives |
@@ -64,7 +64,7 @@ Trail data that came from public sources, and admins' notices, stay as they are.
 - No email address outside `example.test` except the listed accounts.
 - No photo or avatar matches a production one (compare hashes).
 - No review, note or name matches a production value.
-- `email_logins`, `strava_accounts` and `data_exports` are empty.
+- `email_logins`, `strava_accounts`, `data_exports`, `blocks` and `reports` are empty.
 - **Every table and column is on the keep or scrub list.** A new one fails the refresh until someone decides what to do with it, so a later migration can't leak data by default.
 
 ## To build
@@ -73,5 +73,5 @@ Trail data that came from public sources, and admins' notices, stay as they are.
 - [x] `scripts/scrub.py`, which refuses a database not named `..._scrub`, and a table or column it has no rule for
 - [ ] `scripts/refresh-test.sh` to do the steps above, and a test of the scrub
 - [ ] Tunnel hostname, and Cloudflare Access if used
-- [ ] Preview build variables, and sign-in from preview addresses
+- [ ] Previews that use the test API, and sign-in from preview addresses
 - [ ] A way to point a build of the phone app at test

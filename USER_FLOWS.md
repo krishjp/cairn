@@ -25,17 +25,17 @@ What people do in Ometto, and what should happen in each state. Use it as a chec
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| B1 | Search a short trail, "I hiked this", today, 2 hr 30 min | Goes straight to ranking, and the time shows on its card in My Rankings. Without a time, the card shows none |
+| B1 | On Explore, search a short trail, "I hiked this", today, 2 hr 30 min | Goes straight to ranking, and the time shows on its card in My Rankings. Without a time, the card shows none |
 | B2 | Same, for an earlier day | The chosen day is saved; future days can't be picked |
 | B3 | Long trail, pick an existing section | Section is logged, not the whole trail |
 | B4 | Long trail, choose start and end from the list | New section with a sensible name and length |
 | B5 | Long trail, choose start and end on the map | Same result as B4 |
 | B6 | Long trail, the whole trail | Whole trail is logged |
-| B7 | Upload a GPX file of a whole trail | Matched, goes to ranking |
+| B7 | "Upload a GPX file" on Home, with one of a whole trail | Matched, goes to ranking |
 | B8 | Upload a GPX file of part of a trail | Section suggested; accept, change or decline |
 | B9 | Upload a file that isn't a GPX, or the same file twice | Clear error; no duplicate hike |
 | B10 | Search with no results | Says so |
-| B11 | Record a hike | App: recorder opens. Web: explains that it needs the app |
+| B11 | "Record" in the bar at the bottom | App: recorder opens. Web: the bar has no Record, and "Record a hike" on the welcome screen explains that it needs the app |
 | B12 | Connect Strava (mock) and sync | Hikes arrive; partial ones ask to be confirmed |
 | B13 | Hide a hike, then restore it from Settings | Leaves the staging area, then comes back |
 | B14 | Upload a hike that went along several trails, pick two | Each is ranked by itself, with its own distance and time; hiding the hike hides both |
@@ -165,7 +165,7 @@ The global average also drives the leaderboard, the trending list on the welcome
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| S1 | Open a trail and tap "Save" in the bar at the bottom | A progress bar, then the arrow in the circle fills in |
+| S1 | Open a trail and tap "Offline" in the bar at the bottom | A progress bar, then the arrow in the circle fills in and says "Saved" |
 | S2 | Leave the page, or put the app in the background, while it saves | The bar is where the download is on return, and it finishes |
 | S3 | Close the app while it saves, then open it | It carries on by itself from where it was |
 | S4 | Open a saved trail without a connection, from "saved trails" in the profile | Alerts, map with hill shading and named places, with the date saved |
@@ -174,6 +174,23 @@ The global average also drives the leaderboard, the trending list on the welcome
 | S7 | "Import a GPX route" under saved trails, with a track or a planned route | It shows on a map and can be saved for offline. Nothing is stored on the server |
 | S8 | Open the app without a connection after using it | The feed and rankings as last seen, for up to 7 days. Signing out removes them |
 | S9 | Look at the feed, then open the app without a connection | Photos and profile pictures already seen still show |
+
+## Explore
+
+| ID | Flow | Expected |
+| --- | --- | --- |
+| X1 | Open Explore for the first time and allow location | The map opens where you are, with the popular trails there listed |
+| X2 | Same, but don't allow it, or answer late | It opens on the whole US. A late yes moves it to you, unless you have moved the map |
+| X3 | Zoom out past a few states | Trails go, and the list says to zoom in. Nothing is asked of the server |
+| X4 | Zoom in from there | Dots, then lines, and the list follows the map |
+| X5 | Search for a trail, also misspelled, such as "halfdome" | It is found, and the map moves to the results |
+| X6 | Search for a park, state or town, then tap it | The map goes there, with its trails |
+| X7 | "best hikes in zion" | Zion's popular trails, the most popular first |
+| X8 | Tap a trail on the map, and its row in the card | The card names it, then its page opens. Trails that share a path are all listed |
+| X9 | The layers button: satellite, topo and parks | The map changes. Places without photos show the standard map, not white. Imports is there only for admins |
+| X10 | Leave Explore for Home and come back, or open a trail and go back | The map and list are as they were |
+| X11 | On a phone, tap the search field | The results have the room of the map while the keyboard is up. Recent searches show before typing |
+| X12 | Explore in a window 1280 wide | The list is beside the map, with the bar under the list |
 
 ## Trail names (admin)
 

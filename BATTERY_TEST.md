@@ -47,7 +47,7 @@ Android, connected by cable with USB debugging on:
 npx expo run:android --device --variant release
 ```
 
-Open the recorder with "Record a hike" on the first screen, which needs no account, or from the profile menu once signed in. On iPhone, choose "Allow While Using App", then "Change to Always Allow" if asked, and leave Precise Location on.
+Open the recorder with "Record a hike" on the first screen, which needs no account, or with "Record" in the bar at the bottom once signed in. On iPhone, choose "Allow While Using App", then "Change to Always Allow" if asked, and leave Precise Location on.
 
 ## 2. Check that it records (15 minutes, once per phone)
 

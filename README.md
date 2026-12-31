@@ -5,7 +5,7 @@ Ometto is a social platform for hikers to log hikes (by hand, with the phone rec
 ---
 
 ### Documentation
-[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md) • [Specification](spec.md) • [How Scores Work](RANKING.md) • [User Flows](USER_FLOWS.md) • [Battery Test](BATTERY_TEST.md) • [Current Status](handoff.md)
+[Overview](README.md) • [Development Setup](DEVELOPMENT.md) • [Contributing](CONTRIBUTING.md) • [Specification](spec.md) • [How Scores Work](RANKING.md) • [User Flows](USER_FLOWS.md) • [Battery Test](BATTERY_TEST.md) • [Test Environment](TESTING.md) • [Current Status](handoff.md)
 
 ---
 
@@ -20,7 +20,7 @@ Ometto is a social platform for hikers to log hikes (by hand, with the phone rec
 *   **Email:** Any SMTP provider, for sign-in links and codes
 *   **Integration (optional):** Strava API (OAuth2 + Webhooks)
 *   **Map Data:** OpenStreetMap (OSM), from the Overpass API or a downloaded file, checked against USGS trail data
-*   **Map Display:** MapLibre with OpenFreeMap tiles
+*   **Map Display:** MapLibre with OpenFreeMap tiles, and satellite and topo maps from the USGS National Map on Explore
 
 ## System Architecture
 
@@ -56,7 +56,7 @@ graph LR
     API --> DB
     M --> DB
     API -->|sign-in email| SMTP[SMTP provider]
-    P -->|map tiles| OFM[OpenFreeMap]
+    P -->|map tiles| OFM[OpenFreeMap<br/>and USGS]
     W -->|map tiles| OFM
 ```
 
@@ -136,7 +136,13 @@ Trails are ranked using a **TrueSkill Bayesian model** that handles sparse 1v1 c
 *   **Second Thoughts:** A hike can be ranked again at any time, and a trail hiked as often as you like.
 *   **Buckets**: Hikes are labelled **Peak** (7.0 - 10.0), **Another Hike** (4.0 - 6.9) or **A Hill** (0.0 - 3.9) from your own score.
 
-### 3. Social Feed & Engagement
+### 3. Explore
+Every trail on one map, on the website and in the phone app, with search beside it.
+
+*   **Search:** By trail, park, state or town, also misspelled. "best hikes in zion" finds Zion's popular trails.
+*   **Map:** Opens where you are, if you allow it, and lists the popular trails in view. It asks for nothing until it shows a few states or less. Standard, satellite or topo, with parks.
+
+### 4. Social Feed & Engagement
 The **Mountain Circle** feed aggregates hiking activities from the user and their followed friends, ordered by **recency of ranking/calibration**.
 
 *   **Hike Detail Page**: A minimalist, dictionary-style overview for every trail, listing each of your own hikes of it.
@@ -147,6 +153,7 @@ The **Mountain Circle** feed aggregates hiking activities from the user and thei
 Ometto follows a premium **"Dictionary-Style"** aesthetic:
 *   **Architectural Layouts:** Sharp lines and nature-inspired dark mode.
 *   **Dual Viewports:** Seamlessly toggle between social feeds and personal rankings.
+*   **One Bar:** Home, Explore and, in the app, Record, in the style of the bar on trails and reviews.
 *   **Contextual Splash:** Loading screens that define the platform's philosophy.
 
 ---

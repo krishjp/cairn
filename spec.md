@@ -10,7 +10,7 @@ A social platform for hikers to connect, log hikes by hand, with the phone recor
 - **Data Ingestion:** Manual logs, the phone recorder, GPX uploads and, optionally, the Strava API (OAuth2 + Webhooks).
 - **Adding without a connection:** A finished hike that can't be sent waits on the phone, and is added by itself the next time Ometto can be reached with the app open.
 - **Map Data:** OpenStreetMap (OSM) via Overpass API or a [Geofabrik](https://download.geofabrik.de/) file, checked against the USGS National Digital Trails data. Heights from the USGS 3D Elevation Program.
-- **Map Display:** MapLibre with OpenFreeMap tiles.
+- **Map Display:** MapLibre with OpenFreeMap tiles. Explore also has satellite and topo maps from the USGS National Map.
 
 ## 3. Core Modules & Logic
 
@@ -79,6 +79,8 @@ Unlike restaurants, hikes are lines, not points.
 - **Battery**: Three presets, a point every 1, 3 or 5 m, trade detail for battery. Nothing may be claimed about battery use until `BATTERY_TEST.md` has results.
 
 ### E. Immersive Trail Discovery
+- **Explore** (website and phone): Every trail on one map, with the popular ones in view listed and search for trails, parks, states and towns. It opens where the hiker is, if they allow it. Zoomed out past a few states it shows no trails and asks the server for nothing. Trails that share a path can be told apart by tapping it. Admins can outline the areas that were imported.
+- **Getting around**: A bar at the bottom of the main pages has Home (the feed and My Rankings) and Explore, and Record in the phone app. Each keeps its place when switching. Anything opened from them covers the bar.
 - **Route Detail Page**: Rich dictionary-inspired view for every trail. "Your hikes" lists each of the hiker's own, reviewed or not.
 - **Hikers' Photos**: Up to 10 on a review and 500 per hiker. The app shrinks them to 1600 px at most before sending, and the server makes each anew from its pixels, so nothing a camera writes into a file is kept. Lists show a smaller copy first, which the phone keeps (up to 300 photos and profile pictures, removed on sign-out). Their addresses are signed, expire, and are only given to those who may see the review. A post in the feed or My Rankings shows the photos from all of that hiker's hikes of the trail.
 - **Trail Photos**: The trail page's header shows a cover chosen from publicly shared hikers' photos, then free photos of landmarks the trail passes, from Wikidata and Wikimedia Commons, each with its author and licence. A trail without either has no photo space.
@@ -88,8 +90,8 @@ Unlike restaurants, hikes are lines, not points.
 - **Wide screens** (900 px and up): The feed, trail, hike and profile pages use one column up to 1200 px. Photos and maps grow with the window, and several photos show together: one large, two beside it and a count of the rest. Tapping one opens the same full view as on a phone. Forms stay narrow. In a browser a page scrolls from the space beside its column too, with the bar at the edge of the window.
 
 ## 4. Security & Identity
-- **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search, the public leaderboard and trending list, and Strava's callback and webhook work without one.
-- **Caching**: API answers are sent with `Cache-Control: no-store`, so browsers and proxies keep none of them.
+- **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search and the Explore map's data, the public leaderboard and trending list, and Strava's callback and webhook work without one. Photos open by their signed addresses.
+- **Caching**: API answers are sent with `Cache-Control: no-store`, so browsers and proxies keep none of them. Two kinds differ: map tiles, which are the same for everyone, may be kept for 10 minutes, and photos for a day, by the viewer's own browser only.
 - **Sign-in**: By an emailed link or six-digit code, or with Strava. Codes last 5 minutes and work only where they were asked for.
 - **Hike Pages**: Each ranked hike has its own page, opened from a review or the feed. Whoever may see the ranking sees the review, date, distance, time and a map. The map shows just the part on the trail and side trips up to 100 m from it, so the way there and back stays private. A review shows a small map icon when its hike has a map the viewer may see. Hikes from Strava show only their review to others, as Strava's terms require.
 - **Privacy Controls**: Strava notes and unranked activities are private. The hiker chooses who can see each ranking, with its review and hike: everyone, or friends only. Friends are followers of a private account, and for a public account, which anyone can follow, the followers its owner follows back. The choice starts as the account is set, and can be changed later. When an account goes private, followers its owner doesn't follow back become requests, since nobody approved them. Lists give others no more about a hike than its page does.
@@ -102,9 +104,11 @@ Unlike restaurants, hikes are lines, not points.
 | `users` | Name, unique username, `is_private`, `is_admin`, and `token_version`, which signs out every device when raised |
 | `auth_identities` | Ways to sign in to an account, such as an email address |
 | `email_logins` | Sign-in links and codes, stored as hashes |
-| `strava_accounts` | The Strava connection and its tokens, for those who have one |
+| `strava_accounts` | The Strava connection and its tokens, encrypted, for those who have one |
 | `follows` | Who follows whom, `pending` or `accepted` |
 | `canonical_routes` | Trails and their sections. A section has a `parent_id`, `start_m` and `end_m`. `osm_id` is negative for a trail joined from paths with the same name. `area` is the park or forest it is in, empty when that isn't sure. `images` holds photos with their credits. The three `rating_` columns are unused: public averages come from `user_route_ratings` |
+| `trail_search`, `trail_words` | What searches look through, kept up to date by the database. Never written to by hand |
+| `imported_areas` | The boxes whose trails were imported, and when |
 | `trail_points` | Named places along a trail, replaced on every seeding |
 | `activities` | Hikes. `source` is `manual`, `gpx` or `strava`, and only `manual` may have no track. `track_breaks` marks gaps in the recording, and `track_times` holds the moving time up to each of its points. `on_trail_m` and `on_trail_s` are the part of a longer recording that was on its trail. `is_off_trail` is set while a ranked hike, trimmed off its trail, waits for its hiker's answer. `part_of_id` links the extra trails of one recording to the first. `recording_id` is the phone's id for a recording, unique per hiker and not in any API answer |
 | `section_suggestions` | The part of a trail an unmatched hike covers. No `route_id` means it was checked and nothing was found |
@@ -121,7 +125,9 @@ Unlike restaurants, hikes are lines, not points.
 | `data_exports` | A hiker's requests for a copy of their data |
 | `user_route_ratings` | One rating per hiker and trail: score, $\mu$, $\sigma$, comment, `is_private` for friends only, and when it was last ranked |
 | `comparisons` | Each choice between two trails |
-| `bookmarks` | Saved trails |
+| `bookmarks` | Trails a hiker wants to hike |
+| `blocks` | Who blocked whom |
+| `reports` | Reviews, hikes and profiles that hikers reported, for an admin |
 
 ## 6. Development Roadmap
 
@@ -150,7 +156,8 @@ Unlike restaurants, hikes are lines, not points.
 - [x] Sections of long trails, hikes on several trails, and routes named by hikers.
 - [x] Rerank a hike, and log a trail again.
 - [ ] Build global leaderboard visualization with Mountain Circle graph.
-- [ ] Add Activity Detail view with PostGIS-rendered maps.
+- [x] A page with a map for each hike.
+- [x] Explore map and search by place, on the website and the phone.
 
 ### Phase 5: Recording on the Phone (Active)
 - [x] Record in the background, pause, resume after the app is closed, and trim.
