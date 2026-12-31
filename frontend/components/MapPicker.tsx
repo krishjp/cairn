@@ -82,7 +82,7 @@ export function MapPicker({ choice, onChange, isAdmin }: { choice: MapChoice; on
             </Choice>
           )}
         </View>
-        {isAdmin && choice.showsImports && <Text style={styles.note}>Areas we have imported. Where one is empty, OpenStreetMap has no trails we can use. Only admins see this.</Text>}
+        {isAdmin && choice.showsImports && <Text style={styles.note}>Areas we have imported. Trails that go on past the edge of a downloaded map, such as a state's, can be missing from them. Only admins see this.</Text>}
       </ScrollView>
     </View>
   );

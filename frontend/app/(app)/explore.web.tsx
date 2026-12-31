@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -51,6 +51,8 @@ export default function Explore() {
   const [choice, setChoice] = useState(FIRST_CHOICE);
   const [imports, setImports] = useState<Bounds[]>([]);
   const wantsImports = !!user?.isAdmin && choice.showsImports;
+  // Someone who is no longer an admin couldn't turn them off
+  const shown = useMemo(() => ({ ...choice, showsImports: wantsImports }), [choice, wantsImports]);
   useEffect(() => {
     if (!wantsImports) return;
     let isCurrent = true;
@@ -148,7 +150,7 @@ export default function Explore() {
         {hasNoMap ? (
           <Text style={styles.empty}>This browser can't show the map.</Text>
         ) : (
-          <ExploreMap ref={map} bounds={start} choice={choice} imports={imports} marked={hovered ?? picked[0]?.id ?? null} onMove={setView} onPick={setPicked} onFail={() => setHasNoMap(true)} />
+          <ExploreMap ref={map} bounds={start} choice={shown} imports={imports} marked={hovered ?? picked[0]?.id ?? null} onMove={setView} onPick={setPicked} onFail={() => setHasNoMap(true)} />
         )}
         {picked.length > 0 && (
           <View style={styles.card}>
