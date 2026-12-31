@@ -1,6 +1,6 @@
 # User Flows
 
-What people do in Cairn, and what should happen in each state. Use it as a checklist when testing the web and the app.
+What people do in Ometto, and what should happen in each state. Use it as a checklist when testing the web and the app.
 
 "Follow" is one-way: Ana sees Ben's hikes when Ana follows Ben, whether or not Ben follows back. A hiker's "circle" is themselves in the feed and everyone they follow. Scores stay hidden until someone has ranked 5 hikes.
 
@@ -16,9 +16,9 @@ What people do in Cairn, and what should happen in each state. Use it as a check
 | A6 | Saved session is no longer valid | Signed out cleanly, never stuck on a blank or loading screen |
 | A7 | Open the app, signed in, with a good signal and a slow one | The intro stays with a loading bar, at least 2.5 seconds, then the feed is there already. With a slow signal it goes on after 8 seconds without the feed, which keeps loading |
 | A8 | Tap the intro | It goes on as soon as the feed is there |
-| A9 | Open the app while Cairn can't be reached, or doesn't answer | The intro is not held up, an "Offline" label shows within 2 seconds, and you are still signed in. A refused connection shows "Try again" at once; silence does after about 8 seconds |
+| A9 | Open the app while Ometto can't be reached, or doesn't answer | The intro is not held up, an "Offline" label shows within 2 seconds, and you are still signed in. A refused connection shows "Try again" at once; silence does after about 8 seconds |
 | A10 | Lose the connection or stop the server while using the app, then get it back | What had loaded stays, with the "Offline" label. Within about 15 seconds of coming back, the label goes, and whatever had failed to load does so by itself: the feed, rankings, a trail or a hike, lists of people, a search, hidden activities, parts of a trail. What you were typing stays |
-| A11 | Use the app on a very slow signal, where Cairn takes a few seconds to answer | "Offline" can show while you wait, and goes when the answer comes. Pages still load, each given up to 20 seconds |
+| A11 | Use the app on a very slow signal, where Ometto takes a few seconds to answer | "Offline" can show while you wait, and goes when the answer comes. Pages still load, each given up to 20 seconds |
 | A12 | On a slow signal, sign out or switch account while something is still loading | Nothing that arrives for the earlier sign-in signs you out, signs that hiker in again, or shows what was theirs |
 
 ## B. Logging a hike

@@ -1,6 +1,6 @@
 # Development Guide
 
-This document covers the setup, installation, and internal tools for developing on Cairn.
+This document covers the setup, installation, and internal tools for developing on Ometto.
 
 ## Setup and Installation
 
@@ -36,7 +36,7 @@ The database, the API and the ngrok dashboard listen on this machine only.
 > ```
 
 ### 3. Database Migrations (Alembic)
-Cairn uses Alembic for database migrations, providing a workflow similar to Django:
+Ometto uses Alembic for database migrations, providing a workflow similar to Django:
 
 *   **Create a migration** (after changing `models.py`):
     ```bash

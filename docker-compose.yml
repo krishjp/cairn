@@ -1,3 +1,6 @@
+# Pinned so the dev database volume (cairn_postgres_data) survives a folder rename.
+name: cairn
+
 services:
   db:
     image: kartoza/postgis:18-3.6--v2026.03.24

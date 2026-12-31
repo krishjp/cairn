@@ -2,7 +2,7 @@
 
 This protocol compares the recorder's presets with each other and with AllTrails, on one phone.
 
-**No results exist yet.** Until the table at the end is filled in, don't claim that Cairn uses less battery than anything. AllTrails' help page says "tracking apps typically use 10-15% of your phone's battery per hour" ([source](https://support.alltrails.com/hc/en-us/articles/360019244951), checked 2026-12-23). That is a rule of thumb for tracking apps in general, not a measurement of AllTrails, so it can't stand in for the AllTrails runs below.
+**No results exist yet.** Until the table at the end is filled in, don't claim that Ometto uses less battery than anything. AllTrails' help page says "tracking apps typically use 10-15% of your phone's battery per hour" ([source](https://support.alltrails.com/hc/en-us/articles/360019244951), checked 2026-12-23). That is a rule of thumb for tracking apps in general, not a measurement of AllTrails, so it can't stand in for the AllTrails runs below.
 
 ## Presets
 
@@ -60,7 +60,7 @@ Open the recorder with "Record a hike" on the first screen, which needs no accou
 
 Recording has to work with no signal, so check it that way too:
 
-1. Turn on airplane mode, with Wi-Fi off. Swipe Cairn away and open it again.
+1. Turn on airplane mode, with Wi-Fi off. Swipe Ometto away and open it again.
 2. Open the recorder, record a 5-minute walk with the phone locked, then finish it.
 3. Export and choose "Save to Files" (iPhone) or a local folder or file app (Android). All of it should work before you turn airplane mode off.
 
@@ -96,10 +96,10 @@ Change the order between rounds (for example Idle, Detailed, Saver, AllTrails, t
 
 ### Each run
 
-1. Read the battery % **from the status bar**. For Cairn, open **Battery test** under the Start button and type it in before pressing **Start recording**. For Idle and AllTrails, write it down with the time.
+1. Read the battery % **from the status bar**. For Ometto, open **Battery test** under the Start button and type it in before pressing **Start recording**. For Idle and AllTrails, write it down with the time.
 2. Start, lock the phone, walk. Don't pause: a paused recorder has location turned off.
-3. At the end, unlock and read the battery % first, then stop (**Finish** in Cairn).
-4. For Cairn, open **Battery test** on the finished recording, type in the end %, then **Export** and save the zip. For AllTrails, export the GPX too.
+3. At the end, unlock and read the battery % first, then stop (**Finish** in Ometto).
+4. For Ometto, open **Battery test** on the finished recording, type in the end %, then **Export** and save the zip. For AllTrails, export the GPX too.
 5. Note anything odd: a call, screen use, rain, a different pace. Leave out a run where the screen was on for more than about a minute, and say why.
 
 Use the status bar number because iOS 17 and later gives apps a battery level rounded to about 5% ([Apple forum thread](https://developer.apple.com/forums/thread/732903)). `battery.csv` is still useful for the shape of the drain, and for checking that the phone wasn't charging or in Low Power Mode.
