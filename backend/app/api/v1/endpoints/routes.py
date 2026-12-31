@@ -116,6 +116,7 @@ def search_routes(
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
     """
+    asked = q
     q = written_apart(q, session)
     typed = typed_words(q, session)
     if not typed:
@@ -128,7 +129,9 @@ def search_routes(
     # "zion" is the park, more than the trails that have it in their name
     parks, states = named_groups(q, session)
     in_known_place = or_(TrailSearch.area.in_(parks), TrailSearch.region.in_(states))
-    nearby = [passes(town.bounds) for town in towns_named(place_name(q))]
+    # As typed first, or a town written as one word could be taken apart
+    towns = towns_named(place_name(asked)) or towns_named(place_name(q))
+    nearby = [passes(town.bounds) for town in towns]
     is_near_town = or_(false(), *nearby)
     is_told = [names.contains(each).desc() for each in telling_phrases(q)]
     is_whole = TrailSearch.parent_id.is_(None)

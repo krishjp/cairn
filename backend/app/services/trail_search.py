@@ -124,7 +124,7 @@ def written_apart(query: str, session: Session) -> str:
             apart = " ".join(pair)
             has_both = TrailSearch.names.contains(f" {apart} ")
             if session.exec(
-                select(TrailSearch.route_id).where(has_both).limit(1)
+                select(TrailSearch.route_id).where(is_shown(), has_both).limit(1)
             ).first():
                 return " ".join(apart if each == word else each for each in words)
     return query

@@ -83,6 +83,7 @@ def test_sections_that_are_not_found_do_not_stop_guesses(client, session):
         )
     session.flush()
     assert found(client, "fern steps") == ["Ferm Steps"]
+    assert found(client, "fernsteps") == []
 
 
 def test_one_wrong_letter_in_a_short_word(client, trails):

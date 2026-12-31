@@ -124,6 +124,11 @@ def test_a_section_out_of_use_does_not_hide_a_park(client, session, zion):
     assert ("park", ZION, None) in found_places(client, "zionn")
 
 
+def test_a_town_in_one_word_is_not_taken_apart(client, session, zion):
+    add(session, "Spring Dale Loop", lon=-90.0, lat=40.0)
+    assert "Angels Landing Trail" in names(client, "springdale")
+
+
 def test_a_view_is_kept_for_others_nearby(client, session, zion, monkeypatch):
     def total(west):
         box = {"west": west, "south": 37.2, "east": west + 0.2, "north": 37.3}

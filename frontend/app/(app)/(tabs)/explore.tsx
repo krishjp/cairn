@@ -126,7 +126,10 @@ export default function Explore() {
   };
   /** They moved the map, or found something on it, so it stays there. */
   const hasChosen = useRef(false);
+  /** The move to new results, unless they choose a view before it. */
+  const toResults = useRef<ReturnType<typeof setTimeout>>(undefined);
   const choose = () => {
+    clearTimeout(toResults.current);
     hasChosen.current = true;
   };
   const show = (bounds: Bounds, underCard?: boolean) => {
@@ -171,8 +174,8 @@ export default function Explore() {
     const starts = shown.flatMap((trail) => (trail.start ? [trail.start] : []));
     if (!starts.length) return;
     const bounds = (shown.length === 1 && shown[0].bounds) || boundsAround(starts);
-    const timer = setTimeout(() => show(bounds), SETTLE_MS);
-    return () => clearTimeout(timer);
+    toResults.current = setTimeout(() => show(bounds), SETTLE_MS);
+    return () => clearTimeout(toResults.current);
   }, [results]);
 
   /** Done typing: worth offering again. */
@@ -321,7 +324,7 @@ export default function Explore() {
       accessibilityElementsHidden={hidesMap}
       importantForAccessibility={hidesMap ? 'no-hide-descendants' : 'auto'}
       onTouchStart={choose}
-      {...({ onMouseDown: choose, onWheel: choose } as object)}
+      {...({ onMouseDown: choose, onWheel: choose, onKeyDown: ({ key }: { key: string }) => key !== 'Tab' && choose() } as object)}
     >
       <View style={isWide ? styles.map : { height: mapHeight }}>
         {hasNoMap ? (
