@@ -187,26 +187,35 @@ def map_date(map_file: Path) -> Optional[datetime]:
     return datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ") if at else None
 
 
-def named_ways(path: Path, names: Collection[str]) -> Iterator[Element]:
-    """The ways in a file that have one of the names, as members of a trail."""
+def paths_named(
+    path: Path, names: Collection[str]
+) -> tuple[List[Element], List[Element]]:
+    """
+    The paths in a file that have one of the names, which are in lower case, and the
+    hiking routes with the ids of their ways. For named_trails.
+    """
+    ways, routes = [], []
+    # Named objects only. Nodes give the ways their places without being named.
     named = osmium.filter.KeyFilter("name")
-    ways = osmium.FileProcessor(str(path), osmium.osm.NODE | osmium.osm.WAY)
-    for way in ways.with_locations().with_filter(named):
-        if way.is_node() or way.tags.get("name") not in names:
-            continue
-        geometry = [
-            {"lon": node.location.lon, "lat": node.location.lat}
-            for node in way.nodes
-            if node.location.valid()
-        ]
-        if len(geometry) > 1:
-            yield {
-                "type": "way",
-                "ref": way.id,
-                "role": "",
-                "tags": dict(way.tags),
-                "geometry": geometry,
-            }
+    for found in osmium.FileProcessor(str(path)).with_locations().with_filter(named):
+        tags = found.tags
+        if found.is_relation():
+            if tags.get("route") == "hiking":
+                members = [{"ref": m.ref} for m in found.members if m.type == "w"]
+                routes.append({"tags": dict(tags), "members": members})
+        elif (
+            found.is_way()
+            and tags.get("highway") in PATH_KINDS
+            and tags["name"].strip().casefold() in names
+        ):
+            geometry = [
+                {"lon": node.lon, "lat": node.lat}
+                for node in found.nodes
+                if node.location.valid()
+            ]
+            way = {"type": "way", "id": found.id, "tags": dict(tags)}
+            ways.append({**way, "geometry": geometry})
+    return ways, routes
 
 
 def _load(path: Path) -> _Map:

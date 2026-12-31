@@ -5,7 +5,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 
 from app import inactive_trails
-from app.models.models import Bookmark, CanonicalRoute, User
+from app.models.models import Bookmark, CanonicalRoute, OfficialTrail, User
 from app.services import hiding, osm, osm_files
 from app.services.trail_rules import why_not_a_walk
 
@@ -36,6 +36,7 @@ def trail(*members, id=-901, name="Canyon Trail"):
         ("Canyon", {"oneway": "yes", "highway": "track"}, None),
         ("Canyon", {**ONE_WAY, "foot": "designated"}, None),
         ("Canyon", {**ONE_WAY, "sac_scale": "hiking"}, None),
+        ("Canyon", {**ONE_WAY, "route": "hiking"}, None),
         ("Canyon", {"mtb:scale:imba": "3"}, "a hard bike trail"),
         ("Canyon", {"mtb:scale:imba": "3", "foot": "yes"}, None),
         ("Canyon", {"mtb:scale:imba": "3", "bicycle": "yes"}, None),
@@ -102,6 +103,7 @@ def test_an_import_hides_a_new_one(session):
         ({}, True),
         ({"is_inactive": False}, False),  # Shown by somebody
         ({"article_views": 12}, None),
+        ({"description_source": "https://example.com/Canyon"}, None),
         ({"images": [{"url": "a.jpg"}]}, None),
     ],
 )
@@ -112,33 +114,73 @@ def test_an_import_hides_one_we_have_unless_it_is_known(session, fields, after):
     assert route.is_inactive is after
 
 
+FAR = [(7.0, y) for _, y in LINE]
+
+
+def path(line, id, name="Canyon Trail", **tags):
+    found = member(line, id, name=name, **tags)
+    return {"type": "way", "id": id, **{k: found[k] for k in ("tags", "geometry")}}
+
+
 @pytest.fixture
 def downloaded(monkeypatch):
-    """A map file with one bike trail, whose ways are read as the file has them."""
+    """A map file with one bike trail. Add to its paths and hiking routes."""
     osm_files.MAPS.mkdir()
     (osm_files.MAPS / "test.osm.pbf").write_bytes(b"")
-    ways = [
-        member(LINE[:3], 901, name="Canyon Trail", **ONE_WAY),
-        member(LINE[2:], 902, name="Canyon Trail"),
+    paths = [
+        path(LINE[:3], 901, **ONE_WAY),
+        path(LINE[2:], 902),
         # Of the same name somewhere else, which would tip the balance
-        member([(7.0, y) for _, y in LINE], 950, name="Canyon Trail"),
+        path(FAR, 950),
     ]
-    monkeypatch.setattr(osm_files, "named_ways", lambda path, names: iter(ways))
+    routes = []
+    monkeypatch.setattr(osm_files, "paths_named", lambda *_: (paths, routes))
+    return paths, routes
 
 
 def test_finds_those_we_have_with_the_other_ways_to_them(session, downloaded):
     route = add(session, osm_id=-901)
     start = [(6.02, 50.0), *LINE]
     other = add(session, "Canyon Trail via Mill Road", start)
-    add(session, "Canyon Trail via Far Road", [(7.0, y) for _, y in LINE])
-    add(session, "Canyon Trail", [(7.0, y) for _, y in LINE], osm_id=-950)
+    add(session, "Canyon Trail via Far Road", FAR)
+    add(session, "Canyon Trail", FAR, osm_id=-950)
     known = add(session, "Canyon Trail via Lake", start, article_views=5)
+    # From the same place, but another trail
+    add(session, "Canyon Trail via Creek", [LINE[0], (6.05, 50.0)])
+    official = add(session, "Canyon Trail", start)
+    row = OfficialTrail(
+        source="usfs",
+        name="Canyon Trail",
+        line=start,
+        length_m=100,
+        route_id=official.id,
+    )
+    session.add(row)
+    session.flush()
 
     found = hiding.bikes_and_skis(session)
 
     assert {r.id for r, _ in found} == {route.id, other.id}
     assert {why for _, why in found} == {"one-way for bikes"}
     assert known.is_inactive is None and route.is_inactive is None
+
+
+def test_puts_trails_together_as_imports_do(session, downloaded):
+    paths, routes = downloaded
+    route = add(session, osm_id=-901)
+    assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
+    # The rest of it, written another way
+    longer = path([LINE[3], (6.0, 50.06)], 903, "canyon trail ")
+    paths.append(longer)
+    assert hiding.bikes_and_skis(session) == []
+    # Closed parts, and a trail beside it, aren't in it
+    longer["tags"]["foot"] = "no"
+    assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
+    paths[-1] = path([(x + 0.0015, y) for x, y in LINE], 904)
+    assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
+    # Mapped as a hike since we have it
+    routes.append({"tags": {"name": "Canyon Trail"}, "members": [{"ref": 902}]})
+    assert hiding.bikes_and_skis(session) == []
 
 
 def test_leaves_what_somebody_showed_or_likes(session, downloaded):
@@ -153,6 +195,17 @@ def test_one_somebody_hiked_rated_or_saved_is_liked(session):
     session.add(user)
     session.flush()
     session.add(Bookmark(user_id=user.id, canonical_route_id=route.id))
+    session.flush()
+    assert hiding.is_liked(route, session)
+
+
+def test_one_somebody_hiked_a_part_of_is_liked(session):
+    route = add(session, osm_id=-901)
+    part = add(session, "Steps", parent_id=route.id, start_m=0, end_m=900)
+    user = User(username="walker")
+    session.add(user)
+    session.flush()
+    session.add(Bookmark(user_id=user.id, canonical_route_id=part.id))
     session.flush()
     assert hiding.is_liked(route, session)
 

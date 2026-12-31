@@ -129,13 +129,15 @@ def test_reads_what_the_server_would_answer(map_file):
     assert lake["center"] == pytest.approx({"lat": 50.031, "lon": 6.001})
 
 
-def test_reads_the_ways_of_a_name(map_file):
-    (way,) = osm_files.named_ways(map_file, {"Lake Trail"})
-    assert (way["ref"], way["tags"]["highway"]) == (101, "path")
+def test_reads_the_paths_of_a_name_and_the_routes(map_file):
+    (way,), routes = osm_files.paths_named(map_file, {"lake trail", "main road"})
+    assert (way["id"], way["tags"]["highway"]) == (101, "path")  # Not the road
     assert way["geometry"] == [
         pytest.approx({"lon": 6.0, "lat": 50.0}),
         pytest.approx({"lon": 6.0, "lat": 50.05}),
     ]
+    ways = {r["tags"]["name"]: [m["ref"] for m in r["members"]] for r in routes}
+    assert ways["Long Walk"] == [101, 102]
 
 
 def test_finds_where_a_trail_can_be_reached(map_file):

@@ -169,6 +169,7 @@ def _is_for_bikes_or_skis(name: str, tags: Mapping[str, str]) -> Optional[str]:
     if (
         "sac_scale" in tags
         or tags.get("hiking") in ALLOWED
+        or tags.get("route") == "hiking"
         or tags.get("bicycle") == "no"
     ):
         return None
