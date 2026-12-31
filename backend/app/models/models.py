@@ -5,6 +5,7 @@ from sqlmodel import SQLModel, Field, Relationship, Column
 from geoalchemy2 import Geometry
 from geoalchemy2.shape import to_shape
 from sqlalchemy import (
+    event,
     LargeBinary,
     BigInteger,
     Boolean,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Uuid,
 )
 from app.core.secret_text import SecretText
+from app.services.trail_line import TrailLine
 
 # Where an activity came from. Only a manual log may have no track.
 SOURCE_MANUAL = "manual"
@@ -268,6 +270,8 @@ class CanonicalRoute(SQLModel, table=True):
         ),
     )
     id: Optional[int] = Field(default=None, primary_key=True)
+    # "loop", "lollipop" or "out_and_back". Set from the line whenever that is saved.
+    shape: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     # An OSM relation or way. Negative for a trail put together from ways with the same
     # name: minus the lowest way's id.
     osm_id: Optional[int] = Field(
@@ -319,6 +323,13 @@ class CanonicalRoute(SQLModel, table=True):
     user_ratings: List["UserRouteRating"] = Relationship(
         back_populates="canonical_route"
     )
+
+
+@event.listens_for(CanonicalRoute, "before_insert")
+@event.listens_for(CanonicalRoute, "before_update")
+def _set_shape(_mapper, _connection, route: CanonicalRoute) -> None:
+    if route.geometry is not None:
+        route.shape = TrailLine.of(route.geometry).shape
 
 
 class TrailPoint(SQLModel, table=True):

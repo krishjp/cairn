@@ -850,4 +850,9 @@ def test_a_section_is_one_way_even_with_a_loop_in_it(session):
     session.flush()
     assert line_facts(trail)["loop_m"]
     section, _ = get_or_create_section(trail.id, 600, 6000, None, session)
-    assert line_facts(section) == {"is_one_way": True, "loop_m": None}
+    assert trail.shape == "lollipop"
+    assert line_facts(section) == {
+        "is_one_way": True,
+        "loop_m": None,
+        "shape": "out_and_back",
+    }

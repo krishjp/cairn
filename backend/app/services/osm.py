@@ -32,6 +32,7 @@ from app.services.official import (
     used_line,
 )
 from app.services.osm_files import (
+    DRIVING_TAGS,
     PATH_KINDS,
     ROAD_KINDS,
     MapFileError,
@@ -88,7 +89,13 @@ MAX_SECTION_MOVE_M = 250.0
 # Paths people hike on that need no more than a name to be a trail
 PATHS = f'way["highway"~"^({"|".join(PATH_KINDS)})$"]["name"]'
 # Roads people can drive or be dropped off on
-ROADS = f'way["highway"~"^({"|".join(ROAD_KINDS)})$"]["access"!~"^(no|private)$"]'
+_ROAD = f'way["highway"~"^({"|".join(ROAD_KINDS)})$"]'
+ROADS = _ROAD + "".join(f'["{tag}"!~"^(no|private)$"]' for tag in DRIVING_TAGS)
+# Roads closed to drivers that can be walked, such as fire roads
+GATED = [
+    f'{_ROAD}["motor_vehicle"~"^(no|private)$"]["foot"!~"^(no|private)$"]',
+    f'{_ROAD}["access"~"^(no|private)$"]["foot"~"^(yes|designated)$"]',
+]
 # How long to wait before asking a busy server again
 RETRY_WAITS_S = (5, 15)
 # Named paths are fetched this far past the area, so those at its edge are whole
@@ -240,7 +247,7 @@ def fetch_access(bbox: str) -> Optional[List[Dict[str, Any]]]:
     query = f"""
     [out:json][timeout:180];
     relation["route"="hiking"]({bbox})->.r;
-    (way(r.r)({bbox}); {PATHS}({bbox});)->.p;
+    (way(r.r)({bbox}); {PATHS}({bbox}); {"".join(f"{road}({bbox});" for road in GATED)})->.p;
     node(w.p)->.n;
     {ROADS.replace("way", "way(bn.n)", 1)}->.roads;
     node(w.roads)->.m;
@@ -262,10 +269,11 @@ def fetch_links(bbox: str) -> Optional[List[Dict[str, Any]]]:
     go along them. None if that failed: without them, ways there go the long way round.
     """
     kinds = "|".join((*PATH_KINDS, "pedestrian"))
+    gated = "".join(f"{road}({bbox});" for road in GATED)
     query = f"""
     [out:json][timeout:180];
-    way["highway"~"^({kinds})$"][!"name"]
-      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});
+    (way["highway"~"^({kinds})$"][!"name"]
+      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});{gated});
     out geom;
     """
     return _overpass(query)

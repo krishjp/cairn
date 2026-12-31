@@ -62,7 +62,11 @@ def line_facts(route: CanonicalRoute) -> dict:
     """
     line = TrailLine.of(route.geometry)
     loop = line.end_loop if route.parent_id is None else None
-    return {"is_one_way": line.is_one_way, "loop_m": loop and loop[1] - loop[0]}
+    return {
+        "is_one_way": line.is_one_way,
+        "loop_m": loop and loop[1] - loop[0],
+        "shape": line.shape,
+    }
 
 
 def trail_length(route: CanonicalRoute) -> float:

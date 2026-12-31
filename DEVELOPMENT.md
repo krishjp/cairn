@@ -190,6 +190,14 @@ A section is a `canonical_routes` row with a `parent_id` and its `start_m` and `
 
 ---
 
+### Loops
+
+A popular loop that OpenStreetMap has no one entry for, such as up one trail and down another, can be added by hand. Give the start first, then points in the order walked (latitude,longitude), check the length with `--dry-run`, and get its climb afterwards. Where a trail has no mapped way within the detour limit between two points, add a point between them.
+
+```bash
+docker compose exec backend python -m app.add_loop "Name Loop" --via=34.1,-117.6 --via=34.2,-117.6 --via=34.2,-117.5 --dry-run
+```
+
 ## Production
 `docker-compose.prod.yml` runs the database, the backend, the website and, when asked, a [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/). It has its own containers and data, so it can run beside the development setup. Only the tunnel lets visitors in: no port is open to the network.
 

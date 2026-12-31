@@ -54,6 +54,9 @@ MAX_STARTS = 6
 MAX_ON_ONE_ROAD = 2
 # A way there that adds less than this much of the trail's length isn't worth asking about
 MIN_MISSING_SHARE = 0.25
+# A way there this long is, whatever the trail's length: a kilometre of fire road to
+# the start of a long climb is part of the hike
+WORTH_M = 1_000.0
 # A place is called after a trailhead, parking or stop this near
 NAME_REACH_M = 250.0
 # A second full hike to a trail is another route only if it starts this far from the
@@ -133,6 +136,7 @@ class PathNetwork:
 
         self.roads: dict[tuple, str] = {}
         self.named, stops = [], []
+        self.parkings = []  # Trailheads and parking, named or not
         road_at = {
             node: element["tags"]["name"]
             for element in access
@@ -147,6 +151,8 @@ class PathNetwork:
             tags, at = element.get("tags", {}), element.get("center", element)
             place = (at["lon"], at["lat"])
             kind = tags.get("highway") or tags.get("amenity")
+            if kind in ("trailhead", "parking"):
+                self.parkings.append(place)
             if tags.get("name"):
                 rank = {"trailhead": 0, "parking": 1}.get(kind, 2)
                 self.named.append((rank, tags["name"].strip(), place))
@@ -279,10 +285,10 @@ class PathNetwork:
         }
 
     def _is_parking(self, place: tuple) -> bool:
-        """Whether a named parking area or trailhead is here."""
+        """Whether a parking area or trailhead is here."""
         return any(
-            rank < 2 and geodesic_length([place, other]) <= NAME_REACH_M
-            for rank, _, other in self.named
+            geodesic_length([place, other]) <= NAME_REACH_M
+            for other in self.parkings
             if abs(place[1] - other[1]) < 0.005 and abs(place[0] - other[0]) < 0.01
         )
 
@@ -312,7 +318,8 @@ def suggest_approach(
         ways = network.ways_to(line)
     missing = ways[0]["length_m"] if ways else 0.0
     share = missing / TrailLine.of(line).length
-    if missing >= MIN_WAY_M and share >= MIN_MISSING_SHARE:
+    is_worth_it = missing >= WORTH_M or share >= MIN_MISSING_SHARE
+    if missing >= MIN_WAY_M and is_worth_it:
         known = known or TrailApproach(route_id=route.id, missing_share=share)
         known.ways, known.missing_share = ways, share
         session.add(known)
@@ -589,7 +596,9 @@ def is_same_route(way: list, other: list) -> bool:
 def _has_hike_from(way: dict, route: CanonicalRoute, session: Session) -> bool:
     """Whether a full hike by this route was added before."""
     named = select(CanonicalRoute).where(
-        CanonicalRoute.name.startswith(f"{without_via(route.name)} via ", autoescape=True),
+        CanonicalRoute.name.startswith(
+            f"{without_via(route.name)} via ", autoescape=True
+        ),
         CanonicalRoute.area == route.area,
     )
     for other in session.exec(named).all():

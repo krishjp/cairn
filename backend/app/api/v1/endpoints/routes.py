@@ -20,6 +20,7 @@ from app.services.sections import (
     trail_length,
 )
 from app.services.trail_line import TrailLine
+from app.services.trail_search import has_words, key_words, likeness
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
 from geoalchemy2.shape import to_shape
@@ -76,8 +77,8 @@ def search_routes(
     current_user: Optional[User] = Depends(get_optional_user),
 ):
     """
-    Search trails and sections by name or alias, then trails by the park they are in.
-    Trails come before sections.
+    Search trails and sections by name or alias, then trails by their park or town.
+    The words needn't be exact. Closer matches come first, and trails before sections.
     """
     q = q.strip()
     parent, section = aliased(CanonicalRoute), aliased(CanonicalRoute)
@@ -92,14 +93,29 @@ def search_routes(
     is_exact = names.icontains(f"\n{q}\n", autoescape=True)
     is_named = names.icontains(q, autoescape=True)
     in_park = CanonicalRoute.area.icontains(q, autoescape=True)
+    # What was typed may name the park or town too, as in "baldy angeles"
+    place = func.concat_ws(" ", names, CanonicalRoute.area, CanonicalRoute.town)
+    words = key_words(q)
+    # Without a word in it, as "%", only what was typed is looked for
+    named_alike = [has_words(names, words)] if words else []
+    placed_alike = [has_words(place, words)] if words else []
+    closest = [likeness(names, words).desc()] if words else []
     stmt = (
         select(CanonicalRoute, parent.name, section_count)
         .outerjoin(parent, parent.id == CanonicalRoute.parent_id)
-        .where(or_(is_named, and_(in_park, CanonicalRoute.parent_id.is_(None))))
+        .where(
+            or_(
+                is_named,
+                *named_alike,
+                and_(or_(in_park, *placed_alike), CanonicalRoute.parent_id.is_(None)),
+            )
+        )
         .order_by(
             is_named.desc(),
+            *(alike.desc() for alike in named_alike),
             CanonicalRoute.parent_id.is_not(None),
             is_exact.desc(),
+            *closest,
             CanonicalRoute.name,
             CanonicalRoute.id,
         )
@@ -223,9 +239,7 @@ def get_sections(
             "length_m": trail_length(trail),
             **line_facts(trail),
         },
-        "sections": [
-            section_summary(s, ratings) for s in sorted(sections, key=rank)
-        ],
+        "sections": [section_summary(s, ratings) for s in sorted(sections, key=rank)],
         "points": [
             p.model_dump(include={"id", "name", "kind", "distance_m"}) for p in points
         ],

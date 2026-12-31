@@ -92,7 +92,7 @@ class TrailLine:
         was set to until the row is loaded from the database.
         """
         if isinstance(geometry, str):
-            geometry = wkt.loads(geometry)
+            geometry = wkt.loads(geometry.split(";")[-1])  # After any "SRID=4326;"
         elif not isinstance(geometry, LineString):
             geometry = to_shape(geometry)
         return cls(geometry.coords, breaks)
@@ -110,6 +110,16 @@ class TrailLine:
         """Whether it ends somewhere else than it starts, so its length is one way."""
         ends = [*self.points[0], *self.points[-1]]
         return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
+
+    @property
+    def shape(self) -> str:
+        """
+        "loop" if it ends where it starts, "lollipop" for a path to a loop, and
+        otherwise "out_and_back", as it is hiked there and back.
+        """
+        if not self.is_one_way:
+            return "loop"
+        return "lollipop" if self.end_loop else "out_and_back"
 
     @cached_property
     def end_loop(self) -> Optional[tuple[float, float]]:
