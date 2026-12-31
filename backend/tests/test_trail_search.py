@@ -63,6 +63,37 @@ def test_one_wrong_letter_in_a_short_word(client, trails):
         assert "Baldy" in found(client, query)[0], query
 
 
+def test_two_words_written_as_one(client, trails):
+    assert found(client, "halfdome") == ["Half Dome Trail"]
+    assert found(client, "halfdome yosemite") == ["Half Dome Trail"]
+    # Both are words here, but no trail has them together
+    assert found(client, "domerock") == []
+
+
+def test_mountain_tells_two_places_apart(client, session):
+    line = from_shape(LineString([(-100, 40), (-100, 40.01)]), srid=4326)
+    for name, views in (
+        ("Echo Lake Trail", 900),
+        ("Old Echo Mountain Trail", 0),
+        ("Echo Peak Trail", 500),
+    ):
+        session.add(CanonicalRoute(name=name, geometry=line, article_views=views))
+    session.flush()
+    order = ["Old Echo Mountain Trail", "Echo Lake Trail", "Echo Peak Trail"]
+    assert found(client, "echo mountain") == found(client, "Echo Mtn") == order
+    assert found(client, "echo")[0] == "Echo Lake Trail"
+
+
+def test_results_say_where_they_are(client, session):
+    line = from_shape(LineString([(-100, 40), (-101, 40.5)]), srid=4326)
+    session.add(CanonicalRoute(name="Quarry", region="Kansas", geometry=line))
+    session.flush()
+    [trail] = client.get(f"{API}/routes/search", params={"q": "quarry"}).json()
+    assert trail["region"] == "Kansas" and trail["area"] is None
+    assert trail["start"] == [-100, 40]
+    assert trail["bounds"] == [-101, 40, -100, 40.5]
+
+
 def test_a_name_with_its_park(client, trails):
     assert found(client, "baldy angeles") == ["Baldy Bowl Trail"]
 

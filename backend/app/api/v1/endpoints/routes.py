@@ -45,7 +45,9 @@ from app.services.trail_search import (
     likeness,
     plain_words,
     popularity,
+    telling_phrases,
     typed_words,
+    written_apart,
 )
 from app.services.gpx import GpxError, parse_planned, write_gpx
 from app.api.v1.endpoints.activities import GPX_UPLOAD_BODY, GpxUpload, _read_gpx_upload
@@ -113,6 +115,7 @@ def search_routes(
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
     """
+    q = written_apart(q, session)
     typed = typed_words(q, session)
     if not typed:
         return []
@@ -126,6 +129,7 @@ def search_routes(
     in_known_place = or_(TrailSearch.area.in_(parks), TrailSearch.region.in_(states))
     nearby = [passes(town.bounds) for town in towns_named(place_name(q))]
     is_near_town = or_(false(), *nearby)
+    is_told = [names.contains(each).desc() for each in telling_phrases(q)]
     is_whole = TrailSearch.parent_id.is_(None)
     # A trail out of use isn't in the index, but its sections are
     parent = aliased(TrailSearch)
@@ -159,6 +163,7 @@ def search_routes(
             case((group.in_([1, 3, 5]), popular), else_=0).desc(),
             TrailSearch.parent_id.is_not(None),
             is_exact.desc(),
+            *is_told,
             likeness(names, typed).desc(),
             popular.desc(),
             names,
@@ -194,11 +199,16 @@ def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dic
     if current_user:
         ratings = public_ratings([r.id for r, _, _ in rows], session)
     closed = closed_routes([r for r, _, _ in rows], session)
+    # Where to show it on the map
+    lines = {r.id: to_shape(r.geometry) for r, _, _ in rows}
     return [
         {
             "id": r.id,
             "name": r.name,
             "area": r.area,
+            "region": r.region,
+            "start": lines[r.id].coords[0][:2],
+            "bounds": lines[r.id].bounds,
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "is_closed": r.id in closed,
             "length_m": r.length_m,

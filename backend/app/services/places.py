@@ -241,6 +241,12 @@ def _town_answers(towns: list[Town], session: Session) -> list[dict]:
     ]
 
 
+def _is_trail_name(words: list[str], session: Session) -> bool:
+    has_words = (TrailSearch.names.contains(f" {word} ") for word in words)
+    found = select(TrailSearch.route_id).where(*has_words).limit(1)
+    return session.exec(found).first() is not None
+
+
 def find_places(query: str, session: Session) -> list[dict]:
     """Places to look around, the likeliest first."""
     words, name = key_words(query), place_name(query)
@@ -250,10 +256,11 @@ def find_places(query: str, session: Session) -> list[dict]:
     named = towns_named(name)
     parks = _names(PARKS, session)
     # A mistake is only looked for when nothing has the name: "zion" isn't a "Zone"
-    parks = [p for p in parks if _has(p, words)] or [
-        p for p in parks if not named and _has(p, words, mistyped=True)
-    ]
-    parks = _groups("park", parks, session)
+    # Nor when trails do: "mt baldy" isn't Morro Bay
+    alike = [p for p in parks if _has(p, words)]
+    if not alike and not named and not _is_trail_name(words, session):
+        alike = [p for p in parks if _has(p, words, mistyped=True)]
+    parks = _groups("park", alike, session)
     known = [g.answer() for g in parks if is_known_as(g.name, query)]
     others = [g.answer() for g in parks if not is_known_as(g.name, query)]
     # Of many Springdales, the one by Zion. Else the largest: the sort keeps their order

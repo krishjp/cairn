@@ -88,6 +88,12 @@ def test_places_are_found_by_part_of_a_name_and_with_a_mistake(client, zion):
     assert found_places(client, "") == []
 
 
+def test_a_trails_name_is_not_a_mistyped_place(client, session, zion):
+    assert ("park", ZION, None) in found_places(client, "zionn")
+    add(session, "Zionn Trail", area="Elsewhere")
+    assert ("park", ZION, None) not in found_places(client, "zionn")
+
+
 def test_the_town_with_trails_comes_before_larger_ones(client, zion):
     assert found_places(client, "springdale")[0] == ("town", "Springdale", "Utah")
 

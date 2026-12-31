@@ -18,6 +18,8 @@ from app.models.models import TrailSearch, TrailWord
 # "mt baldy trail" finds the Baldy Bowl and Mount Baldy Road.
 COMMON = {"mount", "mountain", "trail", "hike", "path", "the", "of", "to", "at", "in"}
 COMMON |= {"trails", "hikes", "hiking", "popular", "best", "top", "near", "around"}
+# Though this one tells Echo Mountain from Echo Lake, for which comes first
+TELLING = "mountain"
 # These two are also in the database's plain_text, which changes with a migration
 SHORT_FOR = {
     "mt": "mount",
@@ -41,6 +43,8 @@ ALIKE = 0.55
 LETTER_WRONG = 0.75
 LETTER_MISSED = 0.65
 MAX_WORDS = 6
+# The least of a name that a word written together may be made of, as in "halfdome"
+MIN_PART_LENGTH = 3
 # Patterns for a mistake grow with the square of a word. No trail has a longer one
 MAX_FUZZY_LENGTH = 25
 MAX_QUERY_LENGTH = 100
@@ -73,6 +77,45 @@ def key_words(query: str) -> list[str]:
     """The words a trail has to have, or one like each."""
     words = plain_words(query)
     return ([w for w in words if w not in COMMON] or words)[:MAX_WORDS]
+
+
+def telling_phrases(query: str) -> list[str]:
+    """ "echo mountain" in what was typed, as names have it."""
+    words = plain_words(query)
+    return [
+        f" {before} {word} "
+        for before, word in zip(words, words[1:])
+        if word == TELLING and before not in COMMON
+    ]
+
+
+def written_apart(query: str, session: Session) -> str:
+    """The query with "halfdome" as "half dome", where a trail has those two words."""
+    words = plain_words(query)[:MAX_WORDS]
+    splits = {
+        word: [
+            (SHORT_FOR.get(word[:i], word[:i]), word[i:]) for i in range(2, len(word))
+        ]
+        for word in words
+        if len(word) <= MAX_FUZZY_LENGTH
+    }
+    parts = {part for pairs in splits.values() for pair in pairs for part in pair}
+    known = set(
+        session.exec(select(TrailWord.word).where(TrailWord.word.in_([*parts, *words])))
+    )
+    for word, pairs in splits.items():
+        if word in known:
+            continue
+        for pair in pairs:
+            if min(map(len, pair)) < MIN_PART_LENGTH or not known.issuperset(pair):
+                continue
+            apart = " ".join(pair)
+            has_both = TrailSearch.names.contains(f" {apart} ")
+            if session.exec(
+                select(TrailSearch.route_id).where(has_both).limit(1)
+            ).first():
+                return " ".join(apart if each == word else each for each in words)
+    return query
 
 
 def _one_off(word: str) -> tuple[str, str]:
