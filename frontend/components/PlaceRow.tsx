@@ -24,7 +24,7 @@ export function PlaceRow({ place, onPress }: { place: Place; onPress: () => void
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, padding: Spacing.card, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: Spacing.card, paddingHorizontal: Spacing.screen, borderBottomWidth: 1, borderBottomColor: Colors.border },
   words: { flex: 1, minWidth: 0 },
   name: { fontSize: 16, color: Colors.text, fontWeight: '600' },
   facts: { fontSize: 13, color: Colors.textSecondary, marginTop: 2 },

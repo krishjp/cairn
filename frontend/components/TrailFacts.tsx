@@ -5,7 +5,7 @@ import { trailDistance, type TrailSummary } from '../lib/sections';
 
 /**
  * "3.4 mi one way • part of John Muir Trail", so a section isn't mistaken for the whole trail.
- * Under it the park, which tells trails with the same name apart.
+ * Under it the park and state, which tell trails with the same name apart.
  */
 export function TrailFacts({ trail }: { trail: TrailSummary }) {
   const count = trail.section_count ?? 0;
@@ -15,10 +15,11 @@ export function TrailFacts({ trail }: { trail: TrailSummary }) {
     trail.parent ? `part of ${trail.parent.name}` : null,
     count > 0 ? `${count} ${count === 1 ? 'section' : 'sections'}` : null,
   ].filter(Boolean);
+  const place = [trail.area, trail.region].filter(Boolean).join(', ');
   return (
     <>
       {facts.length > 0 && <Text style={styles.facts}>{facts.join(' • ')}</Text>}
-      {trail.area && <Text style={styles.facts}>{trail.area}</Text>}
+      {!!place && <Text style={styles.facts}>{place}</Text>}
     </>
   );
 }

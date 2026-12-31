@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boundsOf, coordinateAt, findTapped, placesIn, trailFeatures } from './trailMap.ts';
+import { boundsAround, closestResults, boundsOf, coordinateAt, findTapped, placesIn, trailFeatures } from './trailMap.ts';
 
 // East along the equator, where a degree is about 111 km: 0 to 3 km
 const DEGREE = 111_320;
@@ -111,4 +111,18 @@ test("a recording's corners are rounded off, and its ends stay put", () => {
   assert.deepEqual([smoothed[0], smoothed.at(-1)], [[0, 0], [0.001, 0.001]]);
   assert.ok(!smoothed.some(([lon, lat]) => lon === 0.001 && lat === 0));
   assert.equal(drawnLine(undefined).length, 3);
+});
+
+test('a box holds every place in it', () => {
+  assert.deepEqual(boundsAround([[-113, 37], [-118.5, 34], [-112, 36]]), [-118.5, 34, -112, 37]);
+  assert.deepEqual(boundsAround([[-113, 37]]), [-113, 37, -113, 37]);
+});
+
+test('the map moves to the results with the words typed', () => {
+  const half = { name: 'Half Dome Trail', area: 'Yosemite National Park' };
+  const loose = { name: 'De Haldimand à home pool', region: 'Quebec' };
+  assert.deepEqual(closestResults([half, loose], 'half dome'), [half]);
+  assert.deepEqual(closestResults([half, loose], 'Yosemite '), [half]);
+  assert.deepEqual(closestResults([half, loose], 'québec'), [loose]);
+  assert.deepEqual(closestResults([half, loose], 'halfdmoe'), [half, loose]);
 });

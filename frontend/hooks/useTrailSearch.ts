@@ -1,9 +1,16 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import type { TrailSummary } from '../lib/sections';
+import type { Bounds, LngLat } from '../lib/trailMap';
 import { useReloadWhenBack } from './useReloadWhenBack';
 
-export type TrailResult = TrailSummary & { rating?: number | null };
+export type TrailResult = TrailSummary & {
+  rating?: number | null;
+  /** Where to show it on the map. */
+  /** Missing from a server older than the app, which then can't show it on the map. */
+  start?: LngLat;
+  bounds?: Bounds;
+};
 
 /** A park, state or town to look around. */
 export interface Place {
@@ -13,10 +20,10 @@ export interface Place {
   detail: string | null;
   trail_count: number;
   /** West, south, east, north. */
-  bounds: [number, number, number, number];
+  bounds: Bounds;
 }
 
-const MIN_QUERY_LENGTH = 3;
+export const MIN_QUERY_LENGTH = 3;
 
 /** Search-as-you-type over the trail database, and with `withPlaces` over places too. */
 export function useTrailSearch({ withPlaces = false } = {}) {
@@ -51,7 +58,8 @@ export function useTrailSearch({ withPlaces = false } = {}) {
       ]);
       if (latestQuery.current !== q) return; // A newer search has replaced this one
       setResults(data);
-      setPlaces(found);
+      // A town without trails is only in the way of some
+      setPlaces(data.length ? found.filter((place) => place.trail_count) : found);
       setHasNoResults(data.length + found.length === 0);
     } catch (err) {
       console.error('Trail search failed:', err);

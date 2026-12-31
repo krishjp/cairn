@@ -99,7 +99,7 @@ function checkCairn(): Check {
   return check;
 }
 
-/** The whole address of `/api/v1{path}`, for what fetches by itself, as a map does. In browsers only. */
+/** The whole address of `/api/v1{path}`, for what fetches by itself, as a map does. */
 export const apiAddress = (path: string) => `${API_URL || window.location.origin}/api/v1${path}`;
 
 /** Whether Ometto says it is there within `checkMs`. */

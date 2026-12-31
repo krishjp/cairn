@@ -200,15 +200,18 @@ def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dic
         ratings = public_ratings([r.id for r, _, _ in rows], session)
     closed = closed_routes([r for r, _, _ in rows], session)
     # Where to show it on the map
-    lines = {r.id: to_shape(r.geometry) for r, _, _ in rows}
+    lines = {r.id: TrailLine.of(r.geometry).vertices for r, _, _ in rows}
     return [
         {
             "id": r.id,
             "name": r.name,
             "area": r.area,
             "region": r.region,
-            "start": lines[r.id].coords[0][:2],
-            "bounds": lines[r.id].bounds,
+            "start": lines[r.id][0].tolist(),
+            "bounds": [
+                *lines[r.id].min(axis=0).tolist(),
+                *lines[r.id].max(axis=0).tolist(),
+            ],
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "is_closed": r.id in closed,
             "length_m": r.length_m,

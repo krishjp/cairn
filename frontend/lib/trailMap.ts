@@ -170,6 +170,29 @@ function rounded(piece: LngLat[]): LngLat[] {
   return [piece[0], ...cut.slice(1, -1), piece[piece.length - 1]];
 }
 
+/** The smallest box with all of these places in it. */
+export function boundsAround(places: LngLat[]): Bounds {
+  const lngs = places.map(([lng]) => lng);
+  const lats = places.map(([, lat]) => lat);
+  return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
+}
+
+/** Lowercase and without accents. */
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * The results the map moves to: those with every word typed in their name or place, as a
+ * loose match can be a continent away. All of them when none has.
+ */
+export function closestResults<T extends { name: string; area?: string | null; region?: string | null }>(results: T[], query: string): T[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const exact = results.filter(({ name, area, region }) => {
+    const text = plain([name, area, region].join(' '));
+    return words.every((word) => text.includes(word));
+  });
+  return exact.length ? exact : results;
+}
+
 /** What the map should show first: the chosen stretch if there is one, else the whole trail. */
 export function boundsOf(line: LinePoint[], start: number | null, end: number | null, routes?: MapRoute[]): Bounds {
   const shown = routes?.length ? routes.flatMap((route) => route.line) : start !== null && end !== null ? between(line, start, end) : line;

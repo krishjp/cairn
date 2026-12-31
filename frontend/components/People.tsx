@@ -34,10 +34,11 @@ export function PeopleHeader({ word, definition, compact }: { word: string; defi
   );
 }
 
-export function SearchField({ isSearching, ...inputProps }: TextInputProps & { isSearching?: boolean }) {
+/** `compact` leaves less room under it. */
+export function SearchField({ isSearching, compact, onFocus, onBlur, ...inputProps }: TextInputProps & { isSearching?: boolean; compact?: boolean }) {
   const { focusStyle, focusProps } = useFocusBorder(inputProps.autoFocus);
   return (
-    <View style={[styles.search, focusStyle]}>
+    <View style={[styles.search, compact && { marginBottom: 12 }, focusStyle]}>
       <Ionicons name="search-outline" size={20} color={Colors.textSecondary} />
       <TextInput
         style={[styles.searchInput, { outlineStyle: 'none' } as any]}
@@ -46,7 +47,14 @@ export function SearchField({ isSearching, ...inputProps }: TextInputProps & { i
         autoCapitalize="none"
         autoCorrect={false}
         selectionColor={Colors.primary}
-        {...focusProps}
+        onFocus={(event) => {
+          focusProps.onFocus();
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          focusProps.onBlur();
+          onBlur?.(event);
+        }}
         {...inputProps}
       />
       {isSearching && <ActivityIndicator size="small" color={Colors.primary} />}
