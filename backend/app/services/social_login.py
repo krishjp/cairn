@@ -55,7 +55,8 @@ CONNECT_PURPOSE = "social-connect"
 STATE_MINUTES = 15  # For choosing an account and typing a password
 HANDOFF_MINUTES = 5
 SIGNUP_MINUTES = 15
-CONNECT_MINUTES = 15  # As long as the link in an email
+# An hour of asking for new emails, and then as long as the link in the last one
+CONNECT_MINUTES = 60 + 15
 KEYS_LAST_SECONDS = 3600
 KEYS_WAIT_SECONDS = 60  # Between two looks for a key that wasn't there
 

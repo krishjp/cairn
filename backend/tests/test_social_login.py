@@ -482,6 +482,17 @@ def test_a_bad_connect_token_only_signs_in_by_email(
     assert set(identities(session, made["user"]["id"])) == {"email"}
 
 
+def test_a_code_asked_for_much_later_still_connects(anon, provider):
+    sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    fernet = secret_text._fernet()
+    older = fernet.encrypt_at_time(
+        fernet.decrypt(asked["connect"]), int(time.time()) - 70 * 60
+    )
+    joined = prove(anon, asked, older.decode())
+    assert joined["user"]["sign_in_methods"] == ["email", "google"]
+
+
 def test_the_connect_token_makes_no_account_by_itself(anon, provider):
     asked = enter(anon, provider, **ELSEWHERE)
     body = {"signup_token": asked["connect"], "display_name": "Eve"}
