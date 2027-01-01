@@ -125,15 +125,26 @@ def grades_of(element: dict[str, Any], coords) -> dict[str, float]:
 
 
 def read_ways(path: Path) -> Iterable[Way]:
-    """The paths of a map file that have a grade."""
-    graded = osmium.filter.KeyFilter("sac_scale").enable_for(osmium.osm.WAY)
-    entities = osmium.osm.NODE | osmium.osm.WAY
-    ways = osmium.FileProcessor(str(path), entities).with_locations()
-    for way in ways.with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)).with_filter(
-        graded
-    ):
-        coords = [(n.lon, n.lat) for n in way.nodes if n.location.valid()]
-        yield coords, way.tags["sac_scale"]
+    """
+    The paths of a map file that have a grade. Reads it twice, to keep the places of
+    their points only: those of a whole region take a gigabyte.
+    """
+    graded = osmium.filter.KeyFilter("sac_scale")
+    ways = [
+        (np.array([node.ref for node in way.nodes], dtype=np.int64), grade)
+        for way in osmium.FileProcessor(str(path), osmium.osm.WAY).with_filter(graded)
+        if (grade := way.tags["sac_scale"]) in GRADES
+    ]
+    if not ways:
+        return
+    ids = np.unique(np.concatenate([refs for refs, _ in ways]))
+    places = np.full((len(ids), 2), np.nan)
+    nodes = osmium.FileProcessor(str(path), osmium.osm.NODE)
+    for node in nodes.with_filter(osmium.filter.IdFilter(ids.tolist())):
+        places[np.searchsorted(ids, node.id)] = node.location.lon, node.location.lat
+    for refs, grade in ways:
+        coords = places[np.searchsorted(ids, refs)]
+        yield coords[~np.isnan(coords[:, 0])], grade
 
 
 def add_grades(
