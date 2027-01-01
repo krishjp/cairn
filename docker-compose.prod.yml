@@ -102,7 +102,10 @@ services:
   # The website, which also passes /api on to the backend
   web:
     <<: *defaults
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        EXPO_PUBLIC_APPLE_LOGO:
     image: cairn-prod-web
     ports:
       # This machine only: visitors come through the tunnel

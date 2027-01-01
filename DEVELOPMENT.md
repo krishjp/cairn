@@ -349,7 +349,7 @@ To try either one on your computer, set `PUBLIC_API_URL` to the address that you
 ```bash
 echo "EXPO_PUBLIC_APPLE_LOGO=$(base64 -i '/Volumes/Logo-Sign-in-with-Apple/Sign in with Apple - Left Aligned/SVG/Logo - SIWA - Left-aligned - White - Medium.svg')" >> frontend/.env.local
 ```
-For the website on Cloudflare, add the same name and value as a build variable.
+For the website, add the same line to `.env.production` if your server builds it, or the same name and value as a build variable on Cloudflare.
 
 The key is also used when an account is deleted, to end Apple's access, which Apple requires. So keep it while anyone signs in with Apple. Changing `SECRET_KEY` loses the stored tokens for that.
 
