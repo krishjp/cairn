@@ -13,6 +13,7 @@ be one, and sets the shapes that the distances shown depend on. Running it again
 import argparse
 import sys
 from collections import Counter
+from itertools import groupby
 from pathlib import Path
 from typing import Optional
 
@@ -123,10 +124,12 @@ def correct(
         if has_references(d.drop.id, session):
             raise RuntimeError(f"Something still points at trail {d.drop.id}.")
         session.commit()
-    for p in joined:
-        join(p, session)
-        if has_references(p.drop.id, session):
-            raise RuntimeError(f"Something still points at trail {p.drop.id}.")
+    # A trail with all of its pieces at once: its hikes only fit the whole line
+    for _, pieces_of_one in groupby(joined, key=lambda p: p.keep.id):
+        for p in pieces_of_one:
+            join(p, session)
+            if has_references(p.drop.id, session):
+                raise RuntimeError(f"Something still points at trail {p.drop.id}.")
         session.commit()
     session.exec(
         update(CanonicalRoute)

@@ -206,18 +206,20 @@ def test_pieces_spelled_another_way_go_on_as_one_trail():
     assert not any(len(trail["members"]) == 3 for trail in found)
 
 
-def test_spellings_stay_apart_if_a_branch_would_take_over():
-    def between(a, b):
-        points = [{"lon": p[0], "lat": p[1]} for p in (a, b)]
-        return {"geometry": points}
-
-    # The longest way through all of it would go along the branch, and lose the end
+def test_spellings_stay_apart_if_the_whole_would_miss_an_end():
+    # A longer way round goes through both, but without the last 500 m of the second
+    a, junction, b, c, d = P(-10), P(0), P(0, 9), P(8), P(13)
     ways = [
-        path(1, "Elk Pass", W(0, 2000)),
-        {**path(2, "Elk Pass", []), **between(P(2000), P(2000, 900))},
-        {**path(3, "Elk Pass Trail", []), **between(P(2000, 0.5), P(2000, 901))},
+        path(1, "Creek", [a, junction]),
+        path(2, "Creek", [junction, b]),
+        path(3, "Creek", [junction, c]),
+        path(4, "Creek Trail", [b, c, d]),
     ]
-    lengths = [
-        geodesic_length(join_ways(main_ways(trail))) for trail in named_trails(ways, [])
-    ]
-    assert sum(lengths) > 2890
+    found = named_trails(ways, [])
+    assert sorted(len(trail["members"]) for trail in found) == [1, 3]
+
+
+def test_a_short_piece_goes_on_from_its_trail():
+    ways = [path(1, "Creek Trail", W(0, 3.5)), path(2, "Creek", W(3.5, 4.5))]
+    (trail,) = named_trails(ways, [])
+    assert geodesic_length(join_ways(main_ways(trail))) == pytest.approx(450, abs=5)

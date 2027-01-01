@@ -5,7 +5,7 @@ import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, box
 
-from app.models.models import CanonicalRoute
+from app.models.models import CanonicalRoute, OfficialTrail, TrailApproach
 from app.services.osm import import_trails
 from app.services.sac_scale import Graded, add_grades, grades_of, read_ways
 
@@ -105,3 +105,44 @@ def test_those_we_have_get_it_from_a_map_file(session, tmp_path):
     session.refresh(other)
     assert route.sac_scale == {"hiking": pytest.approx(1491, abs=5)}
     assert other.sac_scale == {}
+
+
+def test_what_was_added_to_a_trail_is_left_out_as_in_imports(session):
+    way = [(-123.80, 48.05), START[0]]
+    graded = Graded([(way, "alpine_hiking"), (START, "hiking"), (END, "hiking")])
+    area = box(-124, 48, -123, 49)
+
+    def add(osm_id, **fields):
+        line = from_shape(LineString([way[0], *WHOLE]), srid=4326)
+        route = CanonicalRoute(name="Peak", osm_id=osm_id, geometry=line, **fields)
+        session.add(route)
+        session.flush()
+        ways = [{"line": way}]
+        session.add(
+            TrailApproach(
+                route_id=route.id, status="joined", ways=ways, missing_share=0
+            )
+        )
+        session.flush()
+        return route.id
+
+    mapped, full_hike, official = add(5), add(None), add(6, sac_scale={"hiking": 1.0})
+    session.add(
+        OfficialTrail(
+            route_id=official,
+            status="used",
+            line=WHOLE,
+            name="Peak",
+            source="NPS",
+            length_m=1.0,
+        )
+    )
+    session.flush()
+    add_grades(session, graded, area)
+    found = {
+        id: session.get(CanonicalRoute, id, populate_existing=True).sac_scale
+        for id in (mapped, full_hike, official)
+    }
+    assert list(found[mapped]) == ["hiking"]
+    assert list(found[full_hike]) == ["hiking", "alpine_hiking"]
+    assert found[official] == {"hiking": 1.0}

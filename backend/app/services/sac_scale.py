@@ -14,7 +14,7 @@ from geoalchemy2.shape import to_shape
 from shapely.geometry.base import BaseGeometry
 from sqlmodel import Session, select, update
 
-from app.models.models import CanonicalRoute
+from app.models.models import CanonicalRoute, OfficialTrail, TrailApproach
 from app.services.osm_lines import main_ways
 from app.services.trail_line import GEOD, geodesic_length
 
@@ -147,6 +147,25 @@ def read_ways(path: Path) -> Iterable[Way]:
         yield coords[~np.isnan(coords[:, 0])], grade
 
 
+def _as_mapped(
+    route: CanonicalRoute, approach: Optional[TrailApproach], coords: list
+) -> list:
+    """
+    The part of a trail's line that imports grade: without the way there and the way
+    back that were added. A full hike has no entry on the map, so all of it counts.
+    """
+    if route.osm_id is None:
+        return coords
+    added = [tuple(point[:2]) for point in route.way_back or []][1:-1]
+    if added and [point[:2] for point in coords[-len(added) - 1 : -1]] == added:
+        coords = coords[: -len(added) - 1]
+    if approach and approach.status == "joined":
+        way = {tuple(point[:2]) for point in approach.ways[0]["line"]}
+        on_trail = (i for i, point in enumerate(coords) if point[:2] not in way)
+        coords = coords[max(next(on_trail, 1) - 1, 0) :]
+    return coords
+
+
 def add_grades(
     session: Session, graded: Graded, area: BaseGeometry, dry_run: bool = False
 ) -> dict:
@@ -155,20 +174,29 @@ def add_grades(
     have each grade.
     """
     shapely.prepare(area)
-    full = CanonicalRoute.parent_id.is_(None)
-    ids = session.exec(select(CanonicalRoute.id).where(full)).all()
+    # An agency's line isn't on the paths of the map, so imports have to tell for those
+    official = select(OfficialTrail.route_id).where(
+        OfficialTrail.status == "used", OfficialTrail.route_id.is_not(None)
+    )
+    ids = session.exec(
+        select(CanonicalRoute.id).where(
+            CanonicalRoute.parent_id.is_(None), CanonicalRoute.id.not_in(official)
+        )
+    ).all()
     counts: dict[Optional[str], int] = dict.fromkeys((*GRADES, None), 0)
     for start in range(0, len(ids), BATCH):
         rows = session.exec(
-            select(CanonicalRoute.id, CanonicalRoute.geometry, CanonicalRoute.sac_scale)
+            select(CanonicalRoute, TrailApproach)
+            .outerjoin(TrailApproach, TrailApproach.route_id == CanonicalRoute.id)
             .where(CanonicalRoute.id.in_(ids[start : start + BATCH]))
             .order_by(CanonicalRoute.id)
         ).all()
-        for id, geometry, old in rows:
-            line = to_shape(geometry)
+        for route, approach in rows:
+            id, old = route.id, route.sac_scale
+            line = to_shape(route.geometry)
             if not area.covers(line):
                 continue
-            found = graded.along(line.coords)
+            found = graded.along(_as_mapped(route, approach, list(line.coords)))
             counts[max(found, key=GRADES.index, default=None)] += 1
             if found != old and not dry_run:
                 session.exec(

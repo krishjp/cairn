@@ -57,6 +57,8 @@ MAX_AWAY_M = 300.0
 TIMES_AS_LONG = 2
 # Named places move with the line. It is the same one, so they are on it
 POINT_AWAY_M = 300.0
+# As imports have it: further apart, two places can have one name
+SAME_POINT_M = 500.0
 
 
 @dataclass
@@ -100,7 +102,10 @@ def find_pieces(
         numbers = numbered_aliases([route.id for route in mapped], session)
         found = _join_up(mapped, lines, numbers)
         taken = {id for p in found for id in (p.drop.id, p.keep.id)}
-        found += _short_ones(mapped, taken, lines, numbers)
+        gone = {p.drop.id for p in found}
+        whole = {**lines, **{p.keep.id: p.line for p in found}}
+        stay = [route for route in mapped if route.id not in gone]
+        found += _short_ones(stay, taken, whole, numbers)
         walks = [route for route in group if route.osm_id is None]
         for piece in found:
             piece.doubt = _doubt(piece, walks, lines, session, piece.drop.id in also)
@@ -131,13 +136,14 @@ def _plan_hikes(
         if not piece.doubt:
             of_trail[piece.keep.id, piece.line is None].append(piece)
     for (keep_id, is_hidden), pieces in of_trail.items():
-        ours = {keep_id} if not is_hidden else set()
+        ours = not is_hidden
         plans: dict[int, Optional[LineString]] = {}
         for hike in walks:
-            line = lines[hike.id]
-            is_ours = any(_ends_with(line, lines[id]) for id in ours)
+            is_ours = any(
+                _is_hike_of(hike, piece.keep, lines) for piece in pieces if ours
+            )
             if not is_ours and not any(
-                _ends_with(line, lines[piece.drop.id]) for piece in pieces
+                _is_hike_of(hike, piece.drop, lines) for piece in pieces
             ):
                 continue
             approach = session.get(TrailApproach, hike.id)
@@ -160,6 +166,12 @@ def _plan_hikes(
         pieces[-1].hikes = list(plans.items())
 
 
+def _is_hike_of(hike: Entry, trail: Entry, lines: dict[int, LineString]) -> bool:
+    return have_same_name(hike.map_name, trail.map_name) and _ends_with(
+        lines[hike.id], lines[trail.id]
+    )
+
+
 def _is_same_walk(a: LineString, b: LineString) -> bool:
     return min(shares(a, b, REACH_M)) >= SAME_FULL_HIKE_SHARE
 
@@ -177,7 +189,8 @@ def _join_up(
             other = left[i]
             whole = None
             if line.distance(lines[other.id]) * METERS_PER_DEGREE < MAX_AWAY_M:
-                if is_one_name([*names, other.map_name]):
+                theirs = [other.map_name, *numbers[other.id]]
+                if is_one_name([*names, *theirs]):
                     whole = join_pieces(
                         [c[:2] for c in line.coords],
                         [c[:2] for c in lines[other.id].coords],
@@ -185,7 +198,7 @@ def _join_up(
             if whole:
                 away = _metres_between(line, lines[other.id])
                 line, i = facing(LineString(whole), lines[keep.id]), 0
-                names.append(other.map_name)
+                names += theirs
                 found.append(Piece(keep, other, line, away))
                 left.remove(other)
             else:
@@ -212,8 +225,9 @@ def _short_ones(
             away = _metres_between(lines[short.id], lines[keep.id])
             if away > MAX_AWAY_M or any(p.drop.id == keep.id for p in found):
                 continue
-            if is_one_name([*names[keep.id], short.map_name]):
-                names[keep.id].append(short.map_name)
+            theirs = [short.map_name, *numbers[short.id]]
+            if is_one_name([*names[keep.id], *theirs]):
+                names[keep.id] += theirs
                 found.append(Piece(keep, short, None, away))
             break
     return found
@@ -237,7 +251,7 @@ def _doubt(
         if not is_approved and is_liked(route, session):
             return "people hiked, rated or saved it, or it is known elsewhere"
         for hike in hikes:
-            if _ends_with(lines[hike.id], lines[entry.id]) and (
+            if _is_hike_of(hike, entry, lines) and (
                 is_liked(session.get(CanonicalRoute, hike.id), session)
                 or _has_sections(hike.id, session)
             ):
@@ -292,16 +306,17 @@ def join(piece: Piece, session: Session) -> None:
     new = TrailLine.of(piece.line)
     for route in (keep, drop):
         move_points(route, TrailLine.of(route.geometry), new, POINT_AWAY_M, session)
-    places = {
-        (point.name, point.kind)
-        for point in session.exec(
-            select(TrailPoint).where(TrailPoint.route_id == keep.id)
-        )
-    }
+    places = session.exec(
+        select(TrailPoint).where(TrailPoint.route_id == keep.id)
+    ).all()
     for point in session.exec(
         select(TrailPoint).where(TrailPoint.route_id == drop.id)
     ).all():
-        if (point.name, point.kind) in places:
+        if any(
+            (place.name, place.kind) == (point.name, point.kind)
+            and abs(place.distance_m - point.distance_m) < SAME_POINT_M
+            for place in places
+        ):
             session.delete(point)
         else:
             point.route_id = keep.id

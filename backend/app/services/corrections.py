@@ -16,7 +16,7 @@ import shapely
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString
 from sqlalchemy import update
-from sqlmodel import Session, delete, or_, select
+from sqlmodel import Session, delete, func, or_, select
 
 from app.models.models import (
     Activity,
@@ -234,15 +234,21 @@ def find_duplicates(session: Session, also: Collection[int] = ()) -> list[Duplic
 
 
 def numbered_aliases(ids: Iterable[int], session: Session) -> dict[int, list[str]]:
-    """The other names of trails with a number, such as of one that went into it."""
+    """The same names of trails with a number, such as of one that went into it."""
     rows = session.exec(
-        select(CanonicalRoute.id, CanonicalRoute.aliases).where(
-            CanonicalRoute.id.in_(list(ids))
-        )
+        select(
+            CanonicalRoute.id,
+            func.coalesce(CanonicalRoute.map_name, CanonicalRoute.name),
+            CanonicalRoute.aliases,
+        ).where(CanonicalRoute.id.in_(list(ids)))
     )
     return {
-        id: [name for name in (aliases or "").split("\n") if trail_number(name)]
-        for id, aliases in rows
+        id: [
+            alias
+            for alias in (aliases or "").split("\n")
+            if trail_number(alias) and name_key(alias) == name_key(name)
+        ]
+        for id, name, aliases in rows
     }
 
 
@@ -257,9 +263,7 @@ def _doubt_two_numbers(
     aliases = numbered_aliases(into, session)
     for keep_id, group in into.items():
         names = [each.drop.map_name for each in group]
-        # Only what may be this trail: others it is known by can have any number
-        key = name_key(group[0].keep.map_name)
-        names += [name for name in aliases[keep_id] if name_key(name) == key]
+        names += aliases[keep_id]
         for each in group:
             is_one = all(have_same_name(each.drop.map_name, name) for name in names)
             if not is_one and each.drop.id not in also:

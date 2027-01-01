@@ -25,6 +25,8 @@ MAX_SEARCH_STEPS = 50_000
 SAME_TRAIL_DEGREES = 0.001
 # Pieces that are this much beside each other don't go on from one another
 MAX_BESIDE_SHARE = 0.5
+# About a metre
+ON_LINE_DEGREES = 0.00001
 # Named paths shorter than this aren't worth a page of their own
 MIN_TRAIL_M = 400.0
 
@@ -230,13 +232,25 @@ def join_pieces(line: Line, other: Line) -> Optional[Line]:
     Two pieces of a trail as one line, if one goes on where the other ends. None if they
     branch, or run beside each other, so that a part of one would be lost or hiked twice.
     """
-    near = shapely.LineString(line).buffer(SAME_TRAIL_DEGREES)
+    # Flat at its ends, where the other one goes on
+    near = shapely.LineString(line).buffer(SAME_TRAIL_DEGREES, cap_style="flat")
     beside = shapely.LineString(other)
     if beside.intersection(near).length > MAX_BESIDE_SHARE * beside.length:
         return None
     whole = join_ways([line, other])
-    lengths = geodesic_length(line) + geodesic_length(other)
-    return whole if geodesic_length(whole) >= lengths - 1 else None
+    return whole if _has_all(whole, [line, other]) else None
+
+
+def _has_all(whole: Line, parts: list[Line]) -> bool:
+    """Whether lines are in a longer one, which can be long and still miss an end."""
+    near = shapely.LineString(whole).buffer(ON_LINE_DEGREES)
+    return (
+        all(
+            shapely.LineString(part).difference(near).length <= ON_LINE_DEGREES
+            for part in parts
+        )
+        and geodesic_length(whole) >= sum(map(geodesic_length, parts)) - 1
+    )
 
 
 def is_one_name(names: list[str]) -> bool:
@@ -341,7 +355,7 @@ def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
         pieces.sort(key=lambda piece: -geodesic_length(piece[0]))
         while pieces:
             line, ways = pieces.pop(0)
-            names, i = [ways[0]["tags"]["name"]], 0
+            names, parts, i = [ways[0]["tags"]["name"]], [line], 0
             ways = list(ways)
             while i < len(pieces):
                 other, more = pieces[i]
@@ -350,10 +364,11 @@ def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
                 if whole:  # Their branches can make another way through the longest
                     by_id = sorted([*ways, *more], key=lambda way: way["id"])
                     every = join_ways([_points(way) for way in by_id])
-                    if geodesic_length(every) < geodesic_length(whole) - 1:
+                    if not _has_all(every, [*parts, other]):
                         whole = None
                 if whole:
                     line, i = whole, 0
+                    parts.append(other)
                     ways += more
                     names.append(name)
                     pieces.remove((other, more))

@@ -118,3 +118,46 @@ def test_full_hikes_go_on_to_the_new_end(session, stewart, add):  # noqa: F811
     assert (line.coords[0][1], line.coords[-1][1]) == (47.99, 48.026)
     assert other.is_inactive and not ours.is_inactive
     assert again.is_inactive
+
+
+def test_a_short_piece_goes_to_the_trail_that_stays(session, add, people):  # noqa: F811
+    keep = add("Rim Trail", north(48.0, 48.02), -50)
+    middle = add("Rim Trail", north(48.02, 48.03), -51)
+    short = add("Rim Trail", north(48.032, 48.037), -52)
+    activity = hike(session, people[0], short)
+    correct(session, dry_run=False, also={short.id})
+    session.refresh(middle)
+    session.refresh(short)
+    assert middle.is_inactive and short.is_inactive
+    assert session.get(Activity, activity.id).canonical_route_id == keep.id
+
+
+def test_numbers_it_is_known_by_count(session, add):  # noqa: F811
+    add("Peak Trail #1", north(48.0, 48.02), -50)
+    add("Peak Trail", north(48.02, 48.03), -51, aliases="Peak Trail #2")
+    assert find_pieces(session) == []
+
+
+def test_places_of_one_name_far_apart_both_stay(session, stewart):
+    for route, at in zip(stewart, (100.0, 600.0)):
+        point = dict(name="Fire Road", kind="junction", distance_m=at)
+        session.add(TrailPoint(route_id=route.id, **point))
+    session.flush()
+    correct(session, dry_run=False)
+    of_keep = select(TrailPoint).where(TrailPoint.route_id == stewart[0].id)
+    assert len(session.exec(of_keep).all()) == 2
+
+
+def test_a_run_that_stops_leaves_whole_trails(session, stewart, add, monkeypatch):  # noqa: F811
+    from app import correct_trails
+
+    add("The Stewart Trail", north(47.99, 48.0), -60)
+    done, commits = [], []
+    real = correct_trails.join
+    monkeypatch.setattr(correct_trails, "join", lambda *a: (real(*a), done.append(1)))
+    commit = session.commit
+    monkeypatch.setattr(
+        session, "commit", lambda: (commits.append(len(done)), commit())
+    )
+    correct(session, dry_run=False)
+    assert len(done) == 2 and 1 not in commits
