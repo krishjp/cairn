@@ -25,6 +25,8 @@ from app.models.models import (
 )
 from app.services.approaches import join_way
 from app.services.corrections import (
+    REACH_M,
+    SAME_FULL_HIKE_SHARE,
     Duplicate,
     Entry,
     _ends_with,
@@ -37,6 +39,7 @@ from app.services.corrections import (
     why_not_merged,
 )
 from app.services.hiding import is_liked
+from app.services.official import shares
 from app.services.osm_lines import is_one_name, join_pieces
 from app.services.sections import move_points
 from app.services.trail_line import (
@@ -121,7 +124,7 @@ def _plan_hikes(
 ) -> None:
     """
     Full hikes go on to the new end of their trail. Those of a piece that don't start at
-    an end of the whole trail go with it.
+    an end of the whole trail go with it, and so do those that are the same walk now.
     """
     of_trail = defaultdict(list)
     for piece in found:
@@ -143,7 +146,22 @@ def _plan_hikes(
                 whole = join_way(approach.ways[0]["line"], pieces[-1].line)
             if whole or not is_ours:
                 plans[hike.id] = whole
+        walked = [] if is_hidden else [pieces[-1].line]
+        # Those of the trail that stays come first, which has the older name
+        by_trail = sorted(
+            plans, key=lambda id: not _ends_with(lines[id], lines[keep_id])
+        )
+        for id in by_trail:
+            whole = plans[id]
+            if whole and any(_is_same_walk(whole, other) for other in walked):
+                plans[id] = None
+            elif whole:
+                walked.append(whole)
         pieces[-1].hikes = list(plans.items())
+
+
+def _is_same_walk(a: LineString, b: LineString) -> bool:
+    return min(shares(a, b, REACH_M)) >= SAME_FULL_HIKE_SHARE
 
 
 def _join_up(

@@ -108,9 +108,13 @@ def test_full_hikes_go_on_to_the_new_end(session, stewart, add):  # noqa: F811
     # To the place where the two met, which is halfway now
     side = [(-123.81, 48.02), (-123.8, 48.02)]
     other = full_hike(side, [side[0], *north(48.02, 48.026)], "Stewart")
+    # From the same place to the piece, so the same walk as ours now
+    along = north(47.99, 48.02)
+    again = full_hike(along, [*along, (-123.8, 48.026)], "Stewart")
     correct(session, dry_run=False)
-    session.refresh(ours)
-    session.refresh(other)
+    for route in (ours, other, again):
+        session.refresh(route)
     line = to_shape(ours.geometry)
     assert (line.coords[0][1], line.coords[-1][1]) == (47.99, 48.026)
     assert other.is_inactive and not ours.is_inactive
+    assert again.is_inactive
