@@ -39,6 +39,8 @@ export interface TrailSummary {
   region?: string | null;
   /** A closure notice is in force. */
   is_closed?: boolean;
+  /** Only in search: the peak, viewpoint, waterfall or pass along it that it was found by. */
+  matched_place?: string | null;
   /** Only on the trail's page. */
   elevation?: Elevation | null;
 }

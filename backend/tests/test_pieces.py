@@ -6,7 +6,7 @@ from sqlmodel import select
 from test_corrections import add, hike, people  # noqa: F401
 
 from app.correct_trails import correct
-from app.models.models import Activity, TrailApproach, TrailPoint
+from app.models.models import Activity, TrailApproach, TrailPoint, TrailSearch
 from app.services.pieces import find_pieces
 
 
@@ -171,3 +171,48 @@ def test_a_piece_in_doubt_brings_no_other_nearer(session, add, people):  # noqa:
     correct(session, dry_run=False)
     session.refresh(short)
     assert not short.is_inactive
+
+
+def test_searches_find_the_whole_trail_by_places_of_its_pieces(
+    client,
+    session,
+    stewart,
+    add,  # noqa: F811
+):
+    def found(place):
+        res = client.get("/api/v1/routes/search", params={"q": place}).json()
+        return [(r["id"], r["matched_place"]) for r in res]
+
+    keep, drop = stewart
+    # Too far to be joined, so it is only hidden
+    short = add("Stewart", north(48.0275, 48.03), -30)
+    points = [
+        TrailPoint(route_id=route.id, name=name, kind=kind, distance_m=at)
+        for route, name, kind, at in (
+            (keep, "Zebra Lookout", "viewpoint", 100.0),
+            (keep, "Gnu Falls", "waterfall", 2200.0),
+            (drop, "Gnu Falls", "waterfall", 50.0),
+            (drop, "Yak Junction", "junction", 300.0),
+            (drop, "Okapi Peak", "peak", 600.0),
+            (short, "Ibex Pass", "pass", 100.0),
+        )
+    ]
+    session.add_all(points)
+    session.flush()
+    peak_id = points[4].id
+    assert found("okapi peak") == [(drop.id, "Okapi Peak")]
+    assert found("ibex pass") == [(short.id, "Ibex Pass")]
+    correct(session, dry_run=False)
+    for route in (keep, drop, short):
+        session.refresh(route)
+    assert drop.is_inactive and short.is_inactive and not keep.is_inactive
+    # The same row, which has another trail now
+    session.expire_all()
+    assert session.get(TrailPoint, peak_id).route_id == keep.id
+    for place in ("Zebra Lookout", "Gnu Falls", "Okapi Peak"):
+        assert found(place) == [(keep.id, place)]
+    assert found("yak junction") == found("ibex pass") == []
+    (kept,) = session.exec(select(TrailSearch)).all()
+    assert kept.route_id == keep.id
+    passed = [" zebra lookout ", " gnu falls ", " okapi peak "]
+    assert kept.points.split("\n") == ["", *passed, ""]
