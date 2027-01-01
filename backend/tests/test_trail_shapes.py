@@ -98,3 +98,14 @@ def test_a_loop_that_is_half_mapped():
     assert line(*half, name="Farley Lake Loop Trail").is_open_loop
     assert not line(*half, name="Farley Lake Trail").is_open_loop
     assert not line(*circle(4000, 0.1), name="Farley Lake Loop Trail").is_open_loop
+
+
+def test_a_first_point_listed_twice_is_no_loop():
+    trail = line((0, 0), (0, 0), (900, 0), name="Cedar Loop")
+    assert trail.shape == "out_and_back" and trail.is_open_loop
+
+
+def test_a_small_loop_at_the_start_counts_beside_a_longer_one():
+    first = [(0, 0), (0, 300), (-300, 300), (-300, 0), (0, 0)]
+    trail = line(*first, *SQUARE, (1000, 0), (1000, -900))
+    assert trail.inner_loop[0] > 0 and trail.starts_with_loop

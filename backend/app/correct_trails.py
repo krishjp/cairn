@@ -30,6 +30,7 @@ from app.services.corrections import (
     merge,
     why_not_merged,
 )
+from app.services.hiding import is_liked
 from app.services.trail_lock import TrailsBusy, changing_trails
 
 METERS_PER_MILE = 1609.344
@@ -51,20 +52,25 @@ def correct(
 ) -> list[str]:
     """Does it all, and returns what it did, or would do, as Markdown."""
     skip, also = skip or set(), also or set()
-    found = [d for d in find_duplicates(session) if d.drop.id not in skip]
-    for duplicate in found:
-        if duplicate.drop.id in also:
-            duplicate.doubt = ""
+    found = [d for d in find_duplicates(session, also) if d.drop.id not in skip]
     sure: list[Duplicate] = []
     for duplicate in found:
         if not duplicate.doubt:
-            duplicate.doubt = why_not_merged(duplicate, session) or ""
+            is_approved = duplicate.drop.id in also
+            why = why_not_merged(duplicate, session, is_approved)
+            duplicate.doubt = why or ""
         if not duplicate.doubt:
             sure.append(duplicate)
     asked = [d for d in found if d.doubt]
     stubs = [r for r in find_stubs(session, found) if r.id not in skip]
-    asked_ids = {d.drop.id for d in asked}
-    stubs = [route for route in stubs if route.id not in asked_ids]
+    # Nor one that gets somebody's hikes now
+    liked = {
+        d.keep.id
+        for d in sure
+        if is_liked(session.get(CanonicalRoute, d.drop.id), session)
+    }
+    stays = liked | {d.drop.id for d in asked}
+    stubs = [route for route in stubs if route.id not in stays]
 
     lines = [f"## Merged into the same trail: {len(sure)}", ""]
     for d in sure:

@@ -75,3 +75,11 @@ test('a loop along the way is walked once, and what is past it twice', () => {
   const turned = walkOf(line, { ...there, loop_m: 300, loop_start_m: 200 }, true).points.slice(line.length);
   assert.deepEqual(turned.map(([, , along]) => along), [1000, 1100, 1200, 1200, 1300, 1400, 1500, 1600, 1700]);
 });
+
+test('the way back goes through the ends of a loop that the line has no point at', () => {
+  // The first and last of these points are 250 m from where the loop starts and stops
+  const sparse = line.filter(([, , along]) => along % 500 === 0);
+  const walk = walkOf(sparse, { ...there, loop_m: 500, loop_start_m: 250 });
+  const home = walk.points.slice(sparse.length).map(([, lat, along]) => [Math.round((lat - 37) / M), Math.round(along)]);
+  assert.deepEqual(home, [[1000, 1000], [750, 1250], [250, 1250], [0, 1500]]);
+});

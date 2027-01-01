@@ -42,6 +42,16 @@ const ROUNDING_M = 1;
 /** Places this much further than the nearest are as good as it. */
 const AS_NEAR_M = 12;
 
+/** The line with a point this far along it, unless it has one there. */
+function withPointAt(line: LinePoint[], at: number): LinePoint[] {
+  const next = line.findIndex((point) => point[2] >= at);
+  if (next < 1 || line[next][2] - at < ROUNDING_M || at - line[next - 1][2] < ROUNDING_M) return line;
+  const [a, b] = [line[next - 1], line[next]];
+  const share = (at - a[2]) / (b[2] - a[2]);
+  const point: LinePoint = [a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1]), at];
+  return [...line.slice(0, next), point, ...line.slice(next)];
+}
+
 export function walkOf(line: LinePoint[], trail: Parameters<typeof howHiked>[0] & Pick<TrailSummary, 'loop_start_m'>, isReversed = false): Walk {
   const length = line[line.length - 1][2];
   const out: LinePoint[] = isReversed ? [...line].reverse().map(([lon, lat, at]) => [lon, lat, length - at]) : line;
@@ -53,7 +63,9 @@ export function walkOf(line: LinePoint[], trail: Parameters<typeof howHiked>[0] 
   const start = trail.loop_start_m ?? back;
   const loopStart = isReversed ? length - start - loop : start;
   const home: LinePoint[] = [];
-  for (const [lon, lat, at] of [...out].reverse()) {
+  // Simplifying the line can have taken out the points where the loop starts and stops
+  const whole = loop ? withPointAt(withPointAt(out, loopStart), loopStart + loop) : out;
+  for (const [lon, lat, at] of [...whole].reverse()) {
     if (at >= loopStart + loop - ROUNDING_M) home.push([lon, lat, length + (length - at)]);
     else if (at <= loopStart + ROUNDING_M) home.push([lon, lat, length + (back - at)]);
   }

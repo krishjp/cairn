@@ -238,8 +238,7 @@ class PathNetwork:
         first, last = (self._walk_to(end) for end in ends)
         if last is None or first is None:
             return last is not None
-        starts_with_loop = trail.inner_loop is not None and trail.inner_loop[0] == 0
-        return starts_with_loop and last < first
+        return trail.starts_with_loop and last < first
 
     def starts_of(self, line: LineString) -> list[dict]:
         """The ends of a line that people can reach, and what is there if it has a name."""

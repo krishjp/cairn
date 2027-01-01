@@ -184,6 +184,11 @@ class TrailLine:
         """
         return self._longest_loop if self.is_one_way else None
 
+    @property
+    def starts_with_loop(self) -> bool:
+        """Whether its first point is on a loop, even if a longer one comes later."""
+        return self.is_one_way and self._loop_from(0) is not None
+
     @cached_property
     def _longest_loop(self) -> Optional[tuple[float, float]]:
         at_ends = [self._loop_from(0), self._loop_from(len(self.points) - 1)]
@@ -194,7 +199,7 @@ class TrailLine:
         """The loop at the first or last point: where it is on the line again."""
         place, here = self.points[end], self.at[end]
         passes = self.at[(self.points == place).all(axis=1)]
-        if len(passes) > 1:
+        if passes[-1] > passes[0]:  # Not only a point that is listed twice
             return float(passes[0]), float(passes[-1])
         away, position = self._nearest_on_segments(*place)
         away[np.abs(position - here) < self._min_loop_m] = np.inf

@@ -325,7 +325,12 @@ def with_named_trails(
     trails = named_trails(paths, routes) + named_trails(paths, routes, closed=True)
     trails = [trail for trail in trails if _is_inside(trail, bbox)]
     parts = {path["id"] for path in paths}
-    parts |= {m.get("ref") for route in routes for m in route.get("members", [])}
+    parts |= {
+        member.get("ref")
+        for route in routes
+        for member in route.get("members", [])
+        if member.get("type") == "way"  # Nodes have numbers of their own
+    }
 
     def is_trail(element: Dict[str, Any]) -> bool:
         if element["type"] != "way":

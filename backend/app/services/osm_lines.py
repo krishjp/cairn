@@ -77,7 +77,7 @@ def _join_in_order(ways: list[Line]) -> Optional[Line]:
             if min(to_start, to_end) > MAX_GAP_M:
                 break
             way = way if to_start <= to_end else way[::-1]
-            if way[0] != line[-1] and (way[0] in passed or way[-1] in passed):
+            if way[0] != line[-1] and way[0] in passed:
                 break
             passed.update(way)
             line.extend(way[1:] if way[0] == line[-1] else way)

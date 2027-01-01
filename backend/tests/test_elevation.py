@@ -248,3 +248,22 @@ def test_a_path_to_a_loop_is_charted_as_it_is_walked(session):
     assert profile[0] == pytest.approx(100, abs=3)
     assert profile[-1] == pytest.approx(profile[0], abs=0.2)
     assert profile[len(profile) // 2] == pytest.approx(100 + path / 10, abs=3)
+
+
+def test_a_long_path_with_a_loop_is_charted_one_way(session):
+    # 20 km, round a square, and the app shows it one way
+    corners = [(-119, 37), (-118.78, 37), (-118.77, 37), (-118.77, 37.01),
+               (-118.78, 37.01), (-118.78, 37)]  # fmt: skip
+    route = CanonicalRoute(
+        name="Long", geometry=from_shape(LineString(corners), srid=4326)
+    )
+    session.add(route)
+    session.flush()
+    line = TrailLine.of(route.geometry)
+    heights = [100.0] * (int(line.length // elevation.STEP_M) + 2)
+    session.add(
+        TrailElevation(route_id=route.id, **elevation.elevation_from(line, heights))
+    )
+    session.flush()
+    _, at = elevation.elevation_profile(route, None, session)
+    assert at[0] == 0 and at[-1] == pytest.approx(line.length, abs=0.1)

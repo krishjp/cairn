@@ -7,7 +7,7 @@ did on it moves to the trail that stays.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Optional
 
@@ -188,13 +188,18 @@ def _choose(
     return found
 
 
-def find_duplicates(session: Session) -> list[Duplicate]:
-    """One for each entry to drop, with the longest trail that it is part of."""
+def find_duplicates(session: Session, also: Collection[int] = ()) -> list[Duplicate]:
+    """
+    One for each entry to drop, with the longest trail that it is part of. Somebody has
+    looked at those in `also`, so there is no doubt about them.
+    """
     shown = _shown(session)
     mapped = [route for route in shown if route.osm_id is not None]
     best: dict[int, Duplicate] = {}
     for pair in _pairs(mapped, session):
         found = _choose(*pair)
+        if found.drop.id in also:
+            found.doubt = ""
         known = best.get(found.drop.id)
         rank = (not found.doubt, found.keep.length_m)
         if not known or rank > (not known.doubt, known.keep.length_m):
@@ -205,9 +210,8 @@ def find_duplicates(session: Session) -> list[Duplicate]:
         while found.keep.id in best and found.keep.id not in seen:
             after = best[found.keep.id]
             seen.add(found.keep.id)
-            if after.doubt:
+            if after.doubt or not _keep_instead(found, after.keep, session):
                 break
-            _keep_instead(found, after.keep, session)
     hikes = [route for route in shown if _is_full_hike(route)]
     repeats = _hikes_of_the_same_trail(mapped, hikes, session)
     for found in repeats.values():
@@ -219,13 +223,21 @@ def find_duplicates(session: Session) -> list[Duplicate]:
     return sorted(best.values(), key=lambda found: (bool(found.doubt), found.drop.id))
 
 
-def _keep_instead(found: Duplicate, keep: Entry, session: Session) -> None:
-    """Into another trail, since the one it was to go into goes itself."""
+def _keep_instead(
+    found: Duplicate, keep: Entry, session: Session, both: float = 0.0
+) -> bool:
+    """
+    Into another trail, since the one it was to go into goes itself. Left for a person if
+    it isn't that trail, such as #1 and #2 that are both like one without a number.
+    `both` is how much of each has to be along the other.
+    """
     lines = _lines((found.drop.id, keep.id), session)
-    found.keep = keep
-    found.drop_share, found.keep_share = shares(
-        lines[found.drop.id], lines[keep.id], REACH_M
-    )
+    drop_share, keep_share = shares(lines[found.drop.id], lines[keep.id], REACH_M)
+    found.keep, found.drop_share, found.keep_share = keep, drop_share, keep_share
+    is_same = have_same_name(found.drop.map_name, keep.map_name)
+    if not is_same or drop_share < PART_SHARE or min(drop_share, keep_share) < both:
+        found.doubt = "it is like a third trail that goes into this one"
+    return not found.doubt
 
 
 def _hikes_of_the_same_trail(
@@ -255,8 +267,10 @@ def _same_full_hikes(hikes: list[Entry], session: Session) -> dict[int, Duplicat
             found[short.id] = Duplicate(long, short, short_share, long_share, why)
     # Into the last one, not into one that goes itself
     for each in found.values():
-        while each.keep.id in found:
-            each.keep = found[each.keep.id].keep
+        while each.keep.id in found and not found[each.keep.id].doubt:
+            after = found[each.keep.id].keep
+            if not _keep_instead(each, after, session, SAME_FULL_HIKE_SHARE):
+                break
     return found
 
 
@@ -314,8 +328,13 @@ def find_new_shapes(session: Session) -> list[tuple[Entry, str, str]]:
     return found
 
 
-def why_not_merged(found: Duplicate, session: Session) -> Optional[str]:
-    """What only a person can decide about an entry before it goes."""
+def why_not_merged(
+    found: Duplicate, session: Session, is_approved: bool = False
+) -> Optional[str]:
+    """
+    What only a person can decide about an entry before it goes. Once that `is_approved`,
+    only what merging can't move is left.
+    """
     drop = found.drop
     has = {
         "it has sections": select(CanonicalRoute.id).where(
@@ -328,11 +347,13 @@ def why_not_merged(found: Duplicate, session: Session) -> Optional[str]:
             TrailEnd.route_id == drop.id, TrailEnd.status == "ended"
         ),
     }
-    if drop.osm_id is not None:  # Each full hike has one, from when it was made
+    if is_approved:
+        has = {"it has sections": has["it has sections"]}
+    elif drop.osm_id is not None:  # Each full hike has one, from when it was made
         has["an admin chose its start"] = select(TrailApproach.route_id).where(
             TrailApproach.route_id == drop.id, TrailApproach.status == "joined"
         )
-    if found.keep_share < SAME_HIKE_SHARE:
+    if found.keep_share < SAME_HIKE_SHARE and not is_approved:
         # They were on a part of the trail, which isn't a hike of it
         why = "people hiked, rated or saved this part, or it has a notice"
         for column in (
@@ -381,8 +402,8 @@ def merge(found: Duplicate, session: Session) -> None:
         session.exec(
             delete(model).where(model.route_id == drop.id, model.status == "pending")
         )
-    for model in (ClosureSuggestion, SectionSuggestion):
-        session.exec(delete(model).where(model.route_id == drop.id))
+    _move_closures(keep.id, drop.id, session)
+    session.exec(delete(SectionSuggestion).where(SectionSuggestion.route_id == drop.id))
 
     names = [*(keep.aliases or "").split("\n"), drop.map_name or drop.name]
     names += (drop.aliases or "").split("\n")
@@ -395,6 +416,33 @@ def merge(found: Duplicate, session: Session) -> None:
     keep.article_views = keep.article_views or drop.article_views
     drop.is_inactive = True
     session.add_all([keep, drop])
+    session.flush()
+
+
+def _move_closures(keep_id: int, drop_id: int, session: Session) -> None:
+    """
+    What a park said of a closure that has a notice, so that a check knows the notice
+    again. Its parts were measured on the other line, and the next check finds them.
+    """
+    rows = session.exec(
+        select(ClosureSuggestion).where(
+            ClosureSuggestion.route_id.in_([keep_id, drop_id])
+        )
+    ).all()
+    ours = {row.source: row for row in rows if row.route_id == keep_id}
+    for row in rows:
+        if row.route_id == keep_id:
+            continue
+        known = ours.get(row.source)
+        if row.notice_id and not known:
+            row.route_id, row.parts = keep_id, []
+            row.version += 1
+            session.add(row)
+            continue
+        if row.notice_id and not known.notice_id:
+            known.notice_id = row.notice_id
+            session.add(known)
+        session.delete(row)
     session.flush()
 
 

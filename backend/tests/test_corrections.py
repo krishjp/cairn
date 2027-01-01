@@ -11,6 +11,7 @@ from app.models.models import (
     Activity,
     Bookmark,
     CanonicalRoute,
+    ClosureSuggestion,
     Comparison,
     HikeReview,
     OfficialTrail,
@@ -279,3 +280,76 @@ def test_a_hiked_full_hike_of_a_piece_is_left_for_a_person(session, add, people)
     hike(session, people[0], full)
     correct(session, dry_run=False)
     assert hidden(session, piece) and not hidden(session, full)
+
+
+def test_a_hiked_piece_goes_once_somebody_approves(session, add, people):
+    trail = add("Howell Trail", osm_id=5)
+    piece = add("Howell Trail", [(-123.8, 48.0), (-123.8, 48.01)], osm_id=90_000_000)
+    hiked = hike(session, people[0], piece)
+    correct(session, dry_run=False, also={piece.id})
+    session.refresh(hiked)
+    assert hidden(session, piece) and hiked.canonical_route_id == trail.id
+
+
+def test_approved_ones_in_a_row_all_go_into_the_last(session, add, people):
+    names = ["Ross Lake Trail"] * 3
+    first, second, last = (
+        add(name, [(-123.8, 48.0), (-123.8, 48.0 + 0.01 * size)], osm_id=-size)
+        for size, name in enumerate(names, 1)
+    )
+    hiked = hike(session, people[0], first)
+    correct(session, dry_run=False, also={first.id, second.id})
+    session.refresh(hiked)
+    assert hiked.canonical_route_id == last.id
+    assert hidden(session, first) and hidden(session, second)
+
+
+def test_two_numbers_are_never_merged_by_way_of_a_third(session, add):
+    one = [(-123.8, 48.0), (-123.8, 48.045)]
+    first = add("Peak Trail #1", one, osm_id=90_000_001)
+    add("Peak Trail", [(-123.8, 48.0), (-123.8, 48.048)], osm_id=-90_000_002)
+    add("Peak Trail #2", osm_id=3)
+    correct(session, dry_run=False)
+    assert not hidden(session, first)
+
+
+def test_a_short_trail_that_gets_a_hike_stays(session, add, people):
+    short, longer = (
+        add("Spur", [(-123.8, 48.0), (-123.8, end)], osm_id=90_000_000 + n)
+        for n, end in enumerate((48.0009, 48.001))
+    )
+    hike(session, people[0], short)
+    correct(session, dry_run=False)
+    assert hidden(session, short) and not hidden(session, longer)
+
+
+def test_a_closure_still_knows_its_notice(session, storm_king):
+    keep, drop = storm_king
+    notice = TrailNotice(
+        route_id=drop.id,
+        kind="closure",
+        text="Closed",
+        source_url="https://example.org",
+        checked_on=date(2026, 1, 1),
+    )
+    session.add(notice)
+    session.flush()
+    session.add(
+        ClosureSuggestion(
+            source="Park",
+            route_id=drop.id,
+            names="Storm King",
+            words="Closed",
+            parts=[[0, 10]],
+            kind="closure",
+            text="Closed",
+            source_url="https://example.org",
+            seen_on=date(2026, 1, 1),
+            status="published",
+            notice_id=notice.id,
+        )
+    )
+    session.flush()
+    correct(session, dry_run=False)
+    moved = session.exec(select(ClosureSuggestion)).one()
+    assert (moved.route_id, moved.notice_id) == (keep.id, notice.id)

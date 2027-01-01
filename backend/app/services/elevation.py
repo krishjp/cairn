@@ -30,6 +30,8 @@ SMOOTH_POINTS = 5
 MIN_CHANGE_M = 2.0
 # Raise this when the numbers above change, so every trail is worked out again
 RECIPE = 1
+# The app shows trails with a longer way back one way: MAX_RETURN_M in lib/sections.ts
+MAX_RETURN_M = 10 * 1609.34
 # Heights sent for a trail page's chart
 CHART_POINTS = 160
 
@@ -207,6 +209,12 @@ def elevation_of(
     }
 
 
+def _is_walked_back(line: TrailLine) -> bool:
+    """Whether the app shows a path with a loop there and back: see howHiked there."""
+    start_m, end_m = line.inner_loop
+    return line.length - (end_m - start_m) <= MAX_RETURN_M
+
+
 def elevation_profile(
     route: CanonicalRoute, parent: Optional[CanonicalRoute], session: Session
 ) -> Optional[tuple[list[float], list[float]]]:
@@ -227,7 +235,7 @@ def elevation_profile(
     # Stretches of the line in the order walked, each as (from, to)
     if parent:
         walk = [(route.start_m, route.end_m)]
-    elif line.inner_loop:
+    elif line.inner_loop and _is_walked_back(line):
         start_m, end_m = line.inner_loop
         if start_m > 0:
             past = [(end_m, line.length), (line.length, end_m)]

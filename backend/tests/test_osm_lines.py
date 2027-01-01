@@ -35,6 +35,9 @@ def test_loop_closes():
     line = join_ways([W((0, 0), (5, 0)), W((5, 5), (5, 0)), W((5, 5), (0, 0))])
     assert line[0] == line[-1] == P(0)
     assert len(line) == 4
+    # Also over a small gap, without moving where it starts
+    line = join_ways([W((0, 0), (5, 0)), W((5.5, 0), (5, 5), (0, 0))])
+    assert line[0] == line[-1] == P(0) and len(line) == 5
 
 
 def test_branch_keeps_the_longest_way_through():
@@ -158,7 +161,8 @@ def test_a_single_way_is_rarely_a_trail():
         points = [{"lon": x, "lat": y} for x, y in W(*xs)]
         return {"type": "way", "id": id, "geometry": points, "tags": {}}
 
-    route = {"type": "relation", "id": 1, "members": [{"type": "way", "ref": 2}]}
+    members = [{"type": "way", "ref": 2}, {"type": "node", "ref": 4}]
+    route = {"type": "relation", "id": 1, "members": members}
     short, of_route, named, trail = (
         way(1, 0, 3),
         way(2, 0, 9),
