@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Colors } from '../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { CairnLogo } from '../../components/CairnLogo';
+import { OmettoLogo } from '../../components/OmettoLogo';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { ApiError } from '../../lib/api';
 import { type HikeNow, isNoAnswer, type Version, versionOf } from '../../lib/pendingReviews';
@@ -612,7 +612,7 @@ function NavBar() {
       <TouchableOpacity onPress={goBack} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="Close">
         <Ionicons name="close-outline" size={30} color={Colors.text} />
       </TouchableOpacity>
-      <CairnLogo size={24} color={Colors.primary} />
+      <OmettoLogo size={24} color={Colors.primary} />
       <View style={styles.closeButton} />
     </View>
   );

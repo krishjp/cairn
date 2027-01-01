@@ -20,7 +20,7 @@ def fetch_wikipedia_summary(title: str, trail: TrailLine) -> Optional[str]:
     like "Rim Trail" and "Boardwalk" have articles about somewhere or something else.
     """
     print(f"Fetching summary for: {title}...")
-    headers = {"User-Agent": "CairnApp/1.0 (contact@cairn.example.com)"}
+    headers = {"User-Agent": "Ometto-Project/1.0"}
     try:
         url = SUMMARY_URL + requests.utils.quote(title, safe="")
         response = requests.get(url, headers=headers, timeout=20)

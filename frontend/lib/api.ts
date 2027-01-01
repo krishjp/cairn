@@ -65,7 +65,7 @@ let check: Check | null = null;
 let checkFailedAt = 0;
 
 /** Asks Ometto for a sign of life, so nobody waits long for a page that can't come. */
-function checkCairn(): Check {
+function checkServer(): Check {
   if (check) return check;
   if (getIsOffline() && Date.now() - checkFailedAt < timing.failedCheckLastsMs) {
     return { soon: Promise.resolve('gone'), inTheEnd: Promise.resolve('gone') };
@@ -103,7 +103,7 @@ function checkCairn(): Check {
 export const apiAddress = (path: string) => `${API_URL || window.location.origin}/api/v1${path}`;
 
 /** Whether Ometto says it is there within `checkMs`. */
-export const canReachCairn = (): Promise<boolean> => checkCairn().soon.then((answer) => answer === 'up');
+export const canReachServer = (): Promise<boolean> => checkServer().soon.then((answer) => answer === 'up');
 
 /** Calls `/api/v1{path}` and returns the parsed JSON, throwing ApiError on any non-2xx response. */
 export async function apiRequest<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
@@ -126,7 +126,7 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
   // Only for reads: a slow signal may still get a hike sent
   const isRead = method === 'GET';
   // A check that is only slow lets the read go ahead: on a weak signal everything is
-  if (isRead && getIsOffline() && (await checkCairn().soon) === 'gone') throw new ApiError(UNREACHABLE, 0);
+  if (isRead && getIsOffline() && (await checkServer().soon) === 'gone') throw new ApiError(UNREACHABLE, 0);
 
   // Nothing is retried here: a write that timed out may still have reached the server.
   const controller = new AbortController();
@@ -136,7 +136,7 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
   let isGone = false;
   const doubt = setTimeout(async () => {
     // Still offline: nothing else has been answered meanwhile either
-    if (!isRead || (await checkCairn().inTheEnd) === 'up' || !getIsOffline()) return;
+    if (!isRead || (await checkServer().inTheEnd) === 'up' || !getIsOffline()) return;
     isGone = true;
     controller.abort();
   }, timing.checkMs);
@@ -164,7 +164,7 @@ export async function apiRequest<T = any>(path: string, options: ApiOptions = {}
     throw new ApiError(isGone ? UNREACHABLE : TIMED_OUT, 0);
   }
   // Ometto uses these too, so only its health check can say whether it is there
-  if (GATEWAY_STATUSES.includes(response.status)) canReachCairn();
+  if (GATEWAY_STATUSES.includes(response.status)) canReachServer();
   else answered();
 
   if (!response.ok) {

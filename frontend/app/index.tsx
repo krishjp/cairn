@@ -4,7 +4,7 @@ import { StyleSheet, Text, View, TouchableOpacity, Animated, Pressable, Easing, 
 import { PageScroll } from '../components/PageScroll';
 import { Redirect, router } from 'expo-router';
 import { Colors } from '../constants/Colors';
-import { CairnLogo } from '../components/CairnLogo';
+import { OmettoLogo } from '../components/OmettoLogo';
 import { Ionicons } from '@expo/vector-icons';
 import { MAX_CONTENT_WIDTH, SCROLL_EDGES, Screen } from '../components/Screen';
 import { apiRequest } from '../lib/api';
@@ -91,7 +91,7 @@ export default function Home() {
     return (
       <Animated.View style={[styles.splashContainer, { opacity: fadeAnim }]} onLayout={() => setIsSplashShown(true)}>
         <Pressable style={styles.splashContent} onPress={() => setHasSeenIntro(true)} accessibilityLabel="Skip intro">
-          <CairnLogo size={120} color={Colors.primary} />
+          <OmettoLogo size={120} color={Colors.primary} />
 
           <View style={styles.definitionContainer}>
             <View style={styles.wordRow}>
@@ -121,7 +121,7 @@ export default function Home() {
         <PageScroll contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {/* Minimal Nav */}
           <View style={styles.navBar}>
-            <CairnLogo size={32} color={Colors.primary} />
+            <OmettoLogo size={32} color={Colors.primary} />
             <TouchableOpacity onPress={() => router.push('/auth/email')} style={styles.textButton} accessibilityRole="button">
               <Text style={styles.loginText}>Sign In</Text>
             </TouchableOpacity>

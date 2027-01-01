@@ -1,6 +1,6 @@
 /** Who is signed in, kept between starts of the app. */
 
-import { ApiError, type ApiOptions, apiRequest, canReachCairn, timing } from './api';
+import { ApiError, type ApiOptions, apiRequest, canReachServer, timing } from './api';
 
 const SESSION_KEY = 'cairn.session';
 
@@ -78,7 +78,7 @@ export function createSession<User extends { token?: string }>({ storage, show, 
     const isStillWanted = () => changes === before;
     try {
       // First, so that without a connection the app opens right away
-      const isThere = await canReachCairn();
+      const isThere = await canReachServer();
       const saved: User | null = JSON.parse((await storage.get(SESSION_KEY)) ?? 'null');
       if (!saved?.token || !isStillWanted()) return;
       const { token } = saved;

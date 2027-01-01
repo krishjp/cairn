@@ -4,7 +4,7 @@ import { PageScroll } from '../../components/PageScroll';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { CairnLogo } from '../../components/CairnLogo';
+import { OmettoLogo } from '../../components/OmettoLogo';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Colors } from '../../constants/Colors';
 import { HEADING_SCALE, Radius, Spacing } from '../../constants/Layout';
@@ -72,7 +72,7 @@ export default function IntroScreen() {
   return (
     <Screen edges={SCROLL_EDGES}>
       <View style={styles.top}>
-        <CairnLogo size={32} color={Colors.primary} />
+        <OmettoLogo size={32} color={Colors.primary} />
         <TouchableOpacity style={styles.skip} onPress={leave} accessibilityRole="button">
           <Text style={styles.quiet}>{isNew ? 'Skip' : 'Close'}</Text>
         </TouchableOpacity>
