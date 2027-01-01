@@ -345,6 +345,12 @@ The same email means the same account, whichever way someone comes in, if Google
 
 To try either one on your computer, set `PUBLIC_API_URL` to the address that you gave them, such as your ngrok URL. The server makes the return address from it.
 
+**Apple's logo:** the button has to use Apple's own file, whose licence doesn't let it be shared, so it isn't in this repository. Without it, the button shows a stand-in, which App Review may reject. Get *Sign in with Apple Logo* from [Apple's design resources](https://developer.apple.com/design/resources/), open it and accept the licence. Then run this from the repository, before building the app:
+```bash
+echo "EXPO_PUBLIC_APPLE_LOGO=$(base64 -i '/Volumes/Logo-Sign-in-with-Apple/Sign in with Apple - Left Aligned/SVG/Logo - SIWA - Left-aligned - White - Medium.svg')" >> frontend/.env.local
+```
+For the website on Cloudflare, add the same name and value as a build variable.
+
 The key is also used when an account is deleted, to end Apple's access, which Apple requires. So keep it while anyone signs in with Apple. Changing `SECRET_KEY` loses the stored tokens for that.
 
 ### Adding Hikes Without Strava

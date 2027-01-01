@@ -1,10 +1,14 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, SvgXml } from 'react-native-svg';
 import { Colors } from '../constants/Colors';
 import { HEADING_SCALE, Radius, SIGN_IN_BUTTON } from '../constants/Layout';
 import type { Provider } from '../lib/handoff';
+
+// Apple's own file, which its licence keeps out of this public repository. See DEVELOPMENT.md
+const APPLE_LOGO = process.env.EXPO_PUBLIC_APPLE_LOGO;
+const APPLE_LOGO_SVG = APPLE_LOGO ? atob(APPLE_LOGO) : null;
 
 interface Props {
   providers: Provider[];
@@ -34,13 +38,20 @@ export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
           accessibilityLabel={`Continue with ${provider === 'apple' ? 'Apple' : 'Google'}`}
         >
           <View style={styles.logo}>
-            {provider === busy ? <ActivityIndicator size="small" color={Colors.text} /> : provider === 'apple' ? <Ionicons name="logo-apple" size={23} color="#FFFFFF" style={styles.appleLogo} aria-hidden /> : <GoogleLogo />}
+            {provider === busy ? <ActivityIndicator size="small" color={Colors.text} /> : provider === 'apple' ? <AppleLogo /> : <GoogleLogo />}
           </View>
           <Text style={styles.label} maxFontSizeMultiplier={HEADING_SCALE}>Continue with {provider === 'apple' ? 'Apple' : 'Google'}</Text>
+          {/* On top, since Apple's file has a background as tall as the button */}
+          <View style={styles.border} />
         </TouchableOpacity>
       ))}
     </View>
   );
+}
+
+function AppleLogo() {
+  if (!APPLE_LOGO_SVG) return <Ionicons name="logo-apple" size={23} color="#FFFFFF" style={styles.appleLogo} aria-hidden />;
+  return <SvgXml xml={APPLE_LOGO_SVG} width={LOGO_WIDTH} height={SIGN_IN_BUTTON.height} aria-hidden />;
 }
 
 function GoogleLogo() {
@@ -54,15 +65,19 @@ function GoogleLogo() {
   );
 }
 
+// Of Apple's medium logo, with the space it comes with
+const LOGO_WIDTH = 31;
+
 const styles = StyleSheet.create({
   all: { gap: 12, marginTop: 20 },
   or: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
   line: { flex: 1, height: 1, backgroundColor: Colors.border },
   orText: { color: Colors.textSecondary, fontSize: 14 },
-  button: { height: SIGN_IN_BUTTON.height, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#131314', borderWidth: 1, borderColor: Colors.border },
+  button: { height: SIGN_IN_BUTTON.height, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: '#131314', overflow: 'hidden' },
+  border: { ...StyleSheet.absoluteFillObject, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.border, pointerEvents: 'none' },
   // Apple allows only black or white
   apple: { backgroundColor: '#000000' },
-  logo: { width: 24, alignItems: 'center' },
+  logo: { width: LOGO_WIDTH, alignItems: 'center' },
   // The leaf makes it look lower than it is
   appleLogo: { marginTop: -3 },
   label: { color: '#FFFFFF', fontSize: SIGN_IN_BUTTON.fontSize, fontWeight: '600' },
