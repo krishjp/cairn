@@ -120,6 +120,7 @@ export default function EmailAuth() {
         setLinkEmail(result.email);
       } else {
         setSignupToken(result.signup_token);
+        setIsPrivate(null); // A choice made for another email isn't carried over
         setStep('name');
       }
     });
