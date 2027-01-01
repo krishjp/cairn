@@ -230,12 +230,24 @@ class AuthIdentity(SQLModel, table=True):
     # For "email", the normalized address. Private: never include it in API output
     # about anyone but the signed-in user.
     subject: str = Field(sa_column=Column(Text, nullable=False))
-    # Apple's, and which of our ids it was given to. Only for ending Apple's access when
-    # the account is deleted
-    refresh_token: Optional[str] = Field(default=None, sa_column=Column(SecretText))
-    client_id: Optional[str] = Field(
-        default=None, sa_column=Column(Text, nullable=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class AppleToken(SQLModel, table=True):
+    """
+    Only for ending Apple's access when the account is deleted. The app and the website
+    have different ids at Apple, and each is given its own.
+    """
+
+    __tablename__ = "apple_tokens"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_id", name="uq_apple_tokens_client"),
     )
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # None once the account is deleted, until Apple has been told
+    user_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id")
+    client_id: str = Field(sa_column=Column(Text, nullable=False))
+    refresh_token: str = Field(sa_column=Column(SecretText, nullable=False))
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

@@ -33,6 +33,9 @@ interface Needs {
 export const VERIFIER_KEY = 'ometto.socialVerifier';
 const taken = new Map<string, Promise<any>>();
 
+/** On signing out, or an old answer arriving again would sign them back in. */
+export const forgetHandoffs = () => taken.clear();
+
 /**
  * Trades the handoff for the sign-in, with the secret kept by the device that asked. Android can deliver
  * one answer both to the screen that waits and as a link, so asking again gives the same result.

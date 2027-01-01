@@ -68,6 +68,9 @@ Each commit has a short title that says what changed, then bullet points with th
 | `chore` | Upkeep, such as migrations on their own, renames and icons |
 | `deps` | Dependency and image upgrades |
 | `ci` | Build and automation setup |
+| `refactor` | Changes to the code but not to what it does |
+| `perf` | Making something faster |
+| `test` | Tests only |
 
 ### Bullet Points
 - Start each one with `- ` and a verb: "Add", "Limit", "Refresh".
@@ -92,13 +95,7 @@ fix: keep the welcome screen from staying blank on slow launches
 - Use a separate commit for what may have to be undone by itself, such as a security fix or a risky migration.
 - Run the tests, and include any tests and documentation that belong with the change.
 - Check `git diff --staged` for secrets, real GPS data and leftover debugging code.
-- Work on a branch rather than on `main`. Name it `<type>/<short-description>`, in lowercase with hyphens, such as `feat/oauth-sign-in`. Don't start it with a person's or a tool's name. The types match the ones in commit messages:
-  - `feat/` for something new
-  - `fix/` for a bug
-  - `docs/` for documentation only
-  - `chore/` for upkeep, such as releases and settings
-  - `deps/` for adding or updating dependencies
-  - `refactor/`, `perf/`, `test/` and `ci/` for work that is only that
+- Work on a branch rather than on `main`. Name it `<type>/<short-description>`, in lowercase with hyphens, such as `feat/oauth-sign-in`. Don't start it with a person's or a tool's name. The types are those in the table under [Title](#title).
 
 ## Project Roadmap
 

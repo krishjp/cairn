@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiError, ApiOptions } from '../lib/api';
 import { gotFresh, isUnreachable, keptName, showedKept } from '../lib/keptAnswers';
+import { forgetHandoffs } from '../lib/handoff';
 import { clearCached, readCached, writeCached } from '../lib/pageCache';
 import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
@@ -57,7 +58,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       storage,
       show: (next) => {
         // Signed out: what was kept of their pages goes too
-        if (!next) clearCached();
+        if (!next) {
+          clearCached();
+          forgetHandoffs();
+        }
         setUser(next);
       },
       toUser: toSessionUser,

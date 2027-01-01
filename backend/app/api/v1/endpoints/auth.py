@@ -3,7 +3,7 @@ import re
 from typing import Literal, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -65,6 +65,7 @@ class EmailVerify(BaseModel):
     token: Optional[str] = None
     code: Optional[str] = None
     confirmed: bool = False  # The person agreed to a "confirm" answer
+    connect: Optional[str] = None  # From a "check_email" answer
 
 
 class EmailSignup(BaseModel):
@@ -159,6 +160,9 @@ def verify_email_login(body: EmailVerify, session: Session = Depends(get_session
     if not email:
         raise HTTPException(status_code=400, detail=problem)
 
+    person = body.connect and social_login.read_connect_token(body.connect, email)
+    if person:
+        return _come_in(person, session)
     user = find_user_by_email(email, session)
     if user:
         return _signed_in(user, session)
@@ -229,10 +233,19 @@ def _require(name: str) -> None:
 
 
 def _come_in(person: social_login.Person, session: Session) -> dict:
-    """Sign in, or for someone new return a token to finish signing up with."""
+    """
+    Sign in, or for someone new return a token to finish signing up with. If the
+    provider can't say that the email is still theirs, they have to enter a code first.
+    """
     user = social_login.find_user(person, session)
     if user:
         return _signed_in(user, session)
+    if person.email and person.needs_code:
+        return {
+            "status": "check_email",
+            "email": person.email,
+            "connect": social_login.connect_token(person),
+        }
     return {
         "status": "new",
         "signup_token": social_login.signup_token(person),
@@ -298,13 +311,19 @@ class SocialFinish(BaseModel):
 
 
 @router.post("/social/finish")
-def finish_social_login(body: SocialFinish, session: Session = Depends(get_session)):
+def finish_social_login(
+    body: SocialFinish,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
     """What the browser came back with, and the secret of the device that sent it."""
     person = social_login.take_handoff(body.handoff, body.verifier)
     if not person:
         raise HTTPException(
             status_code=400, detail="This sign-in has expired. Please try again."
         )
+    if person.provider == social_login.APPLE:  # It can be reached again
+        background.add_task(social_login.revoke_apple_tokens, session.get_bind())
     return _come_in(person, session)
 
 
@@ -324,7 +343,11 @@ class AppleSheet(BaseModel):
 
 
 @router.post("/apple/sheet/finish")
-def finish_apple_sheet(body: AppleSheet, session: Session = Depends(get_session)):
+def finish_apple_sheet(
+    body: AppleSheet,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
     _require("apple_native")
     try:
         person = social_login.person_from_apple_sheet(
@@ -336,6 +359,7 @@ def finish_apple_sheet(body: AppleSheet, session: Session = Depends(get_session)
             status_code=400, detail="Apple couldn't sign you in. Please try again."
         )
     person.name = body.name
+    background.add_task(social_login.revoke_apple_tokens, session.get_bind())
     return _come_in(person, session)
 
 

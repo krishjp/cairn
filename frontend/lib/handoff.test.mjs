@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { offered, readAnswer, SIGN_IN_FAILED, takeHandoff, VERIFIER_KEY } from './handoff.ts';
+import { forgetHandoffs, offered, readAnswer, SIGN_IN_FAILED, takeHandoff, VERIFIER_KEY } from './handoff.ts';
 
 const all = { google: true, apple: true, apple_native: true };
 const keep = (value) => {
@@ -46,4 +46,11 @@ test('a lost connection can be tried again', async () => {
   const storage = keep('secret');
   await assert.rejects(takeHandoff('lost', { storage, send: async () => { throw new Error('offline'); } }), /offline/);
   assert.equal(await takeHandoff('lost', { storage, send: async () => 'in' }), 'in');
+});
+
+test('after signing out, an old answer does not sign anyone in', async () => {
+  const storage = keep('secret');
+  assert.equal(await takeHandoff('old', { storage, send: async () => 'in' }), 'in');
+  forgetHandoffs();
+  await assert.rejects(takeHandoff('old', { storage, send: assert.fail }), /expired/);
 });

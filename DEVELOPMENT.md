@@ -334,14 +334,16 @@ Strava is optional and is connected in **Settings**. Each way to sign in is a ro
 #### Google and Apple
 Each is offered once the server has all of its values, so the app needs no new build to turn one on or off. On iOS, Google shows only if Apple does too, as the App Store asks. `services/social_login.py` has the server's part, and `lib/socialLogin.ts` the app's.
 
-The same email means the same account, whichever way someone comes in, if Google or Apple says that it has verified the address. One that isn't verified is ignored. Apple can hide the address: that account is opened only with Apple.
+The same email means the same account, whichever way someone comes in, if Google or Apple says that it has verified the address. One that isn't verified is ignored. Google answers only for Gmail and Workspace addresses. For any other, someone has to enter an emailed code once before it is connected. Apple can hide the address: that account is opened only with Apple.
 
 **Google** ([Google Cloud console](https://console.cloud.google.com/auth/clients)): make an OAuth client of type *Web application*. It serves the phone app too. Add the redirect address `<API address>/api/v1/auth/google/callback`, and publish the consent screen, or only test users get in. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 **Apple** ([developer account](https://developer.apple.com/account/resources)):
 1. Turn on *Sign in with Apple* for the app's id, `com.krishjp.cairn`.
-2. Make a key with *Sign in with Apple*. Set `APPLE_KEY_ID`, `APPLE_TEAM_ID`, and `APPLE_PRIVATE_KEY` to the text of its `.p8` file, in double quotes on one line with `\n` for the line breaks. This is enough for the iOS app.
+2. Make a key with *Sign in with Apple*. Set `APPLE_KEY_ID` to the key's id and `APPLE_TEAM_ID` to your team's. Set `APPLE_PRIVATE_KEY` to the text of the key's `.p8` file, in double quotes on one line with `\n` for the line breaks. This is enough for the iOS app.
 3. For the website, make a *Services ID* grouped with the app's id, with the website's domain and the return address `<API address>/api/v1/auth/apple/callback`, which has to be `https`. Set `APPLE_SERVICES_ID`.
+
+To try either one on your computer, set `PUBLIC_API_URL` to the address that you gave them, such as your ngrok URL. The server makes the return address from it.
 
 The key is also used when an account is deleted, to end Apple's access, which Apple requires. So keep it while anyone signs in with Apple. Changing `SECRET_KEY` loses the stored tokens for that.
 

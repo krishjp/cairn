@@ -18,7 +18,7 @@ from app.api.deps import get_current_user
 from app.core import secret_text
 from app.core.config import settings
 from app.main import app
-from app.models.models import AuthIdentity, User
+from app.models.models import AppleToken, AuthIdentity, User
 from app.services import email_login, social_login
 from tests.test_email_login import auth, request_of, sign_up, start, verify
 
@@ -82,6 +82,8 @@ class Provider:
             "sub": f"{provider}-ada",
             "email": "ada@example.com",
             "email_verified": True,
+            # A Workspace address, so Google runs the mailbox
+            "hd": "example.com" if provider == "google" else None,
             "nonce": asked_nonce,
             "at_hash": "of-the-access-token",  # As in Google's
             **claims,
@@ -391,6 +393,83 @@ def test_no_email_at_all(anon, provider):
     assert made["user"]["email"] is None
 
 
+# An address that Google doesn't run may belong to someone else by now
+
+ELSEWHERE = {"hd": None}
+
+
+def prove(client, asked, connect=None):
+    """Enter the emailed code, along with what Google's sign-in left."""
+    sent, _, code = start(client, asked["email"])
+    return verify(
+        client, request=request_of(sent), code=code, connect=connect or asked["connect"]
+    ).json()
+
+
+def test_such_an_address_needs_a_code_to_join(anon, provider, session):
+    made = sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    assert asked["status"] == "check_email" and asked["email"] == "ada@example.com"
+    assert set(identities(session, made["user"]["id"])) == {"email"}
+
+    joined = prove(anon, asked)
+    assert joined["status"] == "signed_in"
+    assert joined["user"]["id"] == made["user"]["id"]
+    assert joined["user"]["sign_in_methods"] == ["email", "google"]
+    # Once is enough
+    again = enter(anon, provider, **ELSEWHERE)
+    assert again["status"] == "signed_in"
+    assert again["user"]["id"] == made["user"]["id"]
+
+
+def test_such_an_address_needs_a_code_to_sign_up(anon, provider, session):
+    asked = enter(anon, provider, name="Ada Lovelace", **ELSEWHERE)
+    answer = prove(anon, asked)
+    assert answer["name"] == "Ada Lovelace"
+    made = create(anon, answer)
+    assert set(identities(session, made["user"]["id"])) == {"email", "google"}
+
+
+def test_a_code_for_another_address_connects_nothing(anon, provider, session):
+    made = sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    other = prove(anon, {**asked, "email": "eve@example.com"})
+    assert other["status"] == "new" and "name" not in other  # As by email alone
+    assert set(identities(session, made["user"]["id"])) == {"email"}
+
+
+@pytest.mark.parametrize("use", ["expired", "made up", "handoff"])
+def test_a_bad_connect_token_only_signs_in_by_email(
+    anon, provider, session, monkeypatch, use
+):
+    made = sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    connect = {"made up": "x", "handoff": browse(anon, provider)["handoff"]}.get(use)
+    if use == "expired":
+        monkeypatch.setattr(social_login, "CONNECT_MINUTES", -1)
+    assert prove(anon, asked, connect)["user"]["id"] == made["user"]["id"]
+    assert set(identities(session, made["user"]["id"])) == {"email"}
+
+
+def test_the_connect_token_makes_no_account_by_itself(anon, provider):
+    asked = enter(anon, provider, **ELSEWHERE)
+    body = {"signup_token": asked["connect"], "display_name": "Eve"}
+    assert anon.post(f"{API}/email/signup", json=body).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "claims", [{"email": "Ada@Gmail.com", "hd": None}, {"hd": "example.com"}]
+)
+def test_google_answers_for_its_own_mail(anon, provider, claims):
+    made = sign_up(anon, claims.get("email", "ada@example.com").lower())
+    assert enter(anon, provider, **claims)["user"]["id"] == made["user"]["id"]
+
+
+def test_an_address_that_only_looks_like_gmail(anon, provider):
+    claims = {"email": "ada@notgmail.com", "hd": None}
+    assert enter(anon, provider, **claims)["status"] == "check_email"
+
+
 # What must be refused
 
 
@@ -555,33 +634,42 @@ def test_signing_keys_are_kept_and_looked_up_sparingly(anon, provider):
 # Leaving
 
 
-def test_apple_tokens_are_encrypted_and_renewed(anon, provider, session):
-    made = create(anon, sheet(anon, provider).json())
-    stored = text("select refresh_token from auth_identities where provider = 'apple'")
-    assert "refresh-" not in session.execute(stored).scalar_one()
-    assert session.execute(stored).scalar_one().startswith(secret_text.ENCRYPTED)
-    first = social_login.apple_tokens(made["user"]["id"], session)
-    sheet(anon, provider)
-    assert social_login.apple_tokens(made["user"]["id"], session) != first
+def apple_tokens(session) -> dict:
+    """Which of our ids each was given to, and its token."""
+    rows = session.exec(select(AppleToken.client_id, AppleToken.refresh_token)).all()
+    return dict(rows)
 
 
-@pytest.mark.parametrize("status, tries", [(200, 1), (500, 3)])
-def test_deleting_the_account_ends_apples_access(
-    anon, provider, session, monkeypatch, status, tries
-):
-    provider.revoke_status = status
+def leave(client, made):
+    call = {"json": {"confirm": "DELETE"}, "headers": auth(made)}
+    assert client.request("DELETE", "/api/v1/users/me", **call).status_code == 204
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
     monkeypatch.setattr(social_login.time, "sleep", lambda _: None)
+
+
+def test_apple_tokens_are_encrypted_and_renewed(anon, provider, session):
+    create(anon, sheet(anon, provider).json())
+    stored = session.execute(text("select refresh_token from apple_tokens"))
+    assert stored.scalar_one().startswith(secret_text.ENCRYPTED)
+    first = apple_tokens(session)
+    sheet(anon, provider)
+    stored = session.execute(text("select refresh_token from apple_tokens"))
+    assert stored.scalar_one().startswith(secret_text.ENCRYPTED)
+    assert apple_tokens(session).keys() == first.keys() == {BUNDLE}
+    assert apple_tokens(session) != first
+
+
+def test_deleting_the_account_ends_apples_access(anon, provider, session):
     made = create(anon, sheet(anon, provider).json())
-    tokens = social_login.apple_tokens(made["user"]["id"], session)
-    res = anon.request(
-        "DELETE",
-        "/api/v1/users/me",
-        json={"confirm": "DELETE"},
-        headers=auth(made),
-    )
-    assert res.status_code == 204
-    assert provider.revoked == tokens * tries
-    assert tokens[0][0] == BUNDLE
+    enter(anon, provider, "apple")
+    tokens = apple_tokens(session)
+    assert tokens.keys() == {BUNDLE, SERVICES}  # The app's and the website's
+    leave(anon, made)
+    assert dict(provider.revoked) == tokens and len(provider.revoked) == 2
+    assert apple_tokens(session) == {}
     session.expire_all()
     assert session.get(User, made["user"]["id"]) is None
     assert session.exec(select(AuthIdentity)).all() == []
@@ -589,8 +677,35 @@ def test_deleting_the_account_ends_apples_access(
     assert sheet(anon, provider).json()["status"] == "new"
 
 
+@pytest.mark.parametrize("again", ["sheet", "website", "deletion"])
+def test_apple_is_told_later_if_it_didnt_answer(
+    anon, provider, session, no_wait, again
+):
+    made = create(anon, sheet(anon, provider).json())
+    tokens = apple_tokens(session)
+    provider.revoke_status = 500
+    leave(anon, made)
+    assert len(provider.revoked) == 3
+    kept = session.exec(select(AppleToken.user_id, AppleToken.refresh_token)).all()
+    assert kept == [(None, tokens[BUNDLE])]
+
+    provider.revoke_status, provider.revoked = 200, []
+    if again == "sheet":
+        sheet(anon, provider, sub="apple-ben", email="ben@example.com")
+    elif again == "website":
+        enter(anon, provider, "apple", sub="apple-ben", email="ben@example.com")
+    else:
+        leave(anon, sign_up(anon))
+    assert dict(provider.revoked) == tokens
+    assert apple_tokens(session) == {}
+
+
+def test_nobody_elses_token_is_ended(anon, provider, session):
+    create(anon, sheet(anon, provider).json())
+    leave(anon, sign_up(anon, "ben@example.com"))
+    assert provider.revoked == [] and len(apple_tokens(session)) == 1
+
+
 def test_google_keeps_no_token(anon, provider, session: Session):
     create(anon, enter(anon, provider))
-    assert all(
-        row.refresh_token is None for row in session.exec(select(AuthIdentity)).all()
-    )
+    assert apple_tokens(session) == {}

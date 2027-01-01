@@ -27,7 +27,7 @@ from app.services.profiles import describe_profile
 from app.services.account_data import delete_account
 from app.services.data_exports import build_export, collect, queue_export, state_of
 from app.services.accounts import own_profile
-from app.services.social_login import apple_tokens, revoke_apple_tokens
+from app.services.social_login import revoke_apple_tokens
 
 router = APIRouter()
 
@@ -156,10 +156,8 @@ def delete_my_account(
             status_code=400,
             detail='To delete your account, send {"confirm": "DELETE"}.',
         )
-    tokens = apple_tokens(current_user.id, session)
     delete_account(current_user, session)
-    if tokens:
-        background.add_task(revoke_apple_tokens, tokens)
+    background.add_task(revoke_apple_tokens, session.get_bind())
 
 
 @router.post("/me/export", status_code=202)

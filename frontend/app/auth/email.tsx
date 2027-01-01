@@ -52,6 +52,8 @@ export default function EmailAuth() {
   const [providers, setProviders] = useState<Providers | null>(null);
   // Signing up with Google or Apple rather than an emailed link or code
   const [isSocial, setIsSocial] = useState(false);
+  // Google can't say that this address is still theirs, so a code has to
+  const [connect, setConnect] = useState<{ email: string; token: string } | null>(null);
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
   useEffect(() => {
     // Without an answer there is still email
@@ -129,30 +131,35 @@ export default function EmailAuth() {
     router.replace(isNew ? '/intro?isNew=1' : '/dashboard');
   };
 
-  const sendEmail = () =>
-    run(async () => {
-      const address = email.trim();
-      const sent = await apiRequest('/auth/email/start', {
-        method: 'POST',
-        body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
-      });
-      request.current = sent.request;
-      await storage.set(REQUEST_KEY, sent.request).catch(() => {});
-      setCode('');
-      setWait(RESEND_SECONDS);
-      setStep('code');
+  const emailCode = async (address: string) => {
+    const sent = await apiRequest('/auth/email/start', {
+      method: 'POST',
+      body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
     });
+    request.current = sent.request;
+    await storage.set(REQUEST_KEY, sent.request).catch(() => {});
+    setCode('');
+    setWait(RESEND_SECONDS);
+    setStep('code');
+  };
+  const sendEmail = () => run(() => emailCode(email.trim()));
+  const isConnecting = connect?.email === email.trim();
 
-  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) =>
+  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string; connect?: string }) =>
     run(async () => {
       const result = await apiRequest('/auth/email/verify', { method: 'POST', body });
       if (result.status === 'confirm') setLinkEmail(result.email);
-      else await comeIn(result, false);
+      else await comeIn(result, 'connect' in body && !!body.connect);
     });
 
   /** Signed in, or someone new, who still has to choose a name. */
   const comeIn = async (result: any, social: boolean) => {
     if (result.status === 'signed_in') return finish(result);
+    if (result.status === 'check_email') {
+      setEmail(result.email);
+      setConnect({ email: result.email, token: result.connect });
+      return emailCode(result.email);
+    }
     setSignupToken(result.signup_token);
     setIsSocial(social);
     setName(result.name ?? '');
@@ -171,10 +178,12 @@ export default function EmailAuth() {
       }
     });
 
+  const enterCode = (digits: string) =>
+    verify({ request: request.current, code: digits, connect: isConnecting ? connect?.token : undefined });
   const changeCode = (text: string) => {
     const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
-    if (digits.length === CODE_LENGTH && digits !== code) verify({ request: request.current, code: digits });
+    if (digits.length === CODE_LENGTH && digits !== code) enterCode(digits);
   };
 
   const createAccount = () =>
@@ -212,7 +221,9 @@ export default function EmailAuth() {
         <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{intro.word}</Text>
         <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>ometto</Text></Text>
         <Text style={styles.definition}>
-          {step === 'code' ? (
+          {step === 'code' && isConnecting ? (
+            <>To check that it's yours, we sent a code to <Text style={styles.strong}>{email.trim()}</Text>. Enter it within 5 minutes. You only need to do this once.</>
+          ) : step === 'code' ? (
             <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code within 5 minutes.</>
           ) : step === 'link' && linkEmail ? (
             <>This link signs you in as <Text style={styles.strong}>{linkEmail}</Text>. Continue only if that's you.</>
@@ -257,7 +268,7 @@ export default function EmailAuth() {
             />
             <PrimaryButton
               label={isCreating ? 'Verify email' : 'Sign in'}
-              onPress={() => verify({ request: request.current, code })}
+              onPress={() => enterCode(code)}
               isBusy={isBusy}
               disabled={code.length < CODE_LENGTH}
             />

@@ -13,12 +13,13 @@ from urllib.parse import urlencode
 import requests
 from jose import JWTError, jwt
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlmodel import Session, delete, select
 
 from app.core.config import settings
 from app.core.secret_text import seal, unseal
 from app.core.security import create_purpose_token, read_purpose_token
-from app.models.models import AuthIdentity, User
+from app.models.models import AppleToken, AuthIdentity, User
 from app.services.accounts import EMAIL_PROVIDER, find_user_by_email
 
 logger = logging.getLogger(__name__)
@@ -50,9 +51,11 @@ STATE_PURPOSE = "social-state"
 NONCE_PURPOSE = "apple-nonce"
 HANDOFF_PURPOSE = "social-handoff"
 SIGNUP_PURPOSE = "social-signup"
+CONNECT_PURPOSE = "social-connect"
 STATE_MINUTES = 15  # For choosing an account and typing a password
 HANDOFF_MINUTES = 5
 SIGNUP_MINUTES = 15
+CONNECT_MINUTES = 15  # As long as the link in an email
 KEYS_LAST_SECONDS = 3600
 KEYS_WAIT_SECONDS = 60  # Between two looks for a key that wasn't there
 
@@ -70,6 +73,8 @@ class Person:
     email: Optional[str] = None
     # One that Apple made up, which passes mail on to the real one
     is_relay: bool = False
+    # Verified once, but the address may have changed hands since
+    needs_code: bool = False
     name: Optional[str] = None
     refresh_token: Optional[str] = None
     client_id: Optional[str] = None
@@ -177,6 +182,15 @@ def _signing_key(provider: str, kid: Optional[str]) -> dict:
     return found
 
 
+def _google_runs_mail(email: str, claims: dict) -> bool:
+    """
+    Google answers for who has an address now only if the mailbox is its own. Anyone
+    can have a Google account with another address, and keeps it after losing that.
+    https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+    """
+    return email.endswith("@gmail.com") or bool(claims.get("hd"))
+
+
 def read_id_token(provider: str, token: str, client_id: str, nonce: str) -> Person:
     try:
         kid = jwt.get_unverified_header(token).get("kid")
@@ -206,6 +220,7 @@ def read_id_token(provider: str, token: str, client_id: str, nonce: str) -> Pers
         provider=provider,
         subject=claims["sub"],
         email=email if is_verified and email else None,
+        needs_code=provider == GOOGLE and not _google_runs_mail(email, claims),
         is_relay=claims.get("is_private_email") in (True, "true")
         or email.endswith("@privaterelay.appleid.com"),
         name=claims.get("name"),
@@ -312,13 +327,34 @@ def read_signup_token(token: str) -> Optional[Person]:
     return Person(**data) if data else None
 
 
-def _identity(person: Person, user_id) -> AuthIdentity:
-    return AuthIdentity(
-        user_id=user_id,
-        provider=person.provider,
-        subject=person.subject,
-        refresh_token=person.refresh_token,
-        client_id=person.client_id,
+def connect_token(person: Person) -> str:
+    """To send along with the code that proves the email is theirs."""
+    return seal(CONNECT_PURPOSE, asdict(person))
+
+
+def read_connect_token(token: str, email: str) -> Optional[Person]:
+    """The person, now that they have shown that `email` is theirs."""
+    data = unseal(CONNECT_PURPOSE, token, CONNECT_MINUTES)
+    if not data or data["email"] != email:
+        return None
+    return Person(**{**data, "needs_code": False})
+
+
+def _add_identity(person: Person, user_id, session: Session) -> None:
+    session.add(
+        AuthIdentity(user_id=user_id, provider=person.provider, subject=person.subject)
+    )
+
+
+def _store_apple_token(person: Person, user_id, session: Session) -> None:
+    if not person.refresh_token:
+        return
+    values = {"refresh_token": person.refresh_token}
+    row = AppleToken(user_id=user_id, client_id=person.client_id, **values)
+    session.exec(
+        insert(AppleToken)
+        .values(**row.model_dump())
+        .on_conflict_do_update(constraint="uq_apple_tokens_client", set_=values)
     )
 
 
@@ -335,14 +371,17 @@ def find_user(person: Person, session: Session) -> Optional[User]:
     """
     Their account. One with the same email is theirs too, since both Ometto and the
     provider have checked that address, so the provider becomes another way into it.
+    Unless it still needs a code: then only an account they used it for before.
     """
     known = _known(person, session)
-    if not known and person.email:
+    if not known and person.email and not person.needs_code:
         user = find_user_by_email(person.email, session)
         if user:
             user_id = user.id
-            session.add(_identity(person, user_id))
+            _add_identity(person, user_id, session)
             try:
+                session.flush()
+                _store_apple_token(person, user_id, session)
                 session.commit()
                 return session.get(User, user_id)
             except IntegrityError:  # The same sign-in, sent twice
@@ -351,59 +390,60 @@ def find_user(person: Person, session: Session) -> Optional[User]:
     if not known:
         return None
     user_id = known.user_id
-    if person.refresh_token:
-        known.refresh_token = person.refresh_token
-        known.client_id = person.client_id
-        session.add(known)
-        session.commit()
+    _store_apple_token(person, user_id, session)
+    session.commit()
     return session.get(User, user_id)
 
 
 def add_identities(person: Person, user: User, session: Session) -> None:
     """For a new account. The email works for signing in as well, unless it's a relay."""
-    session.add(_identity(person, user.id))
+    _add_identity(person, user.id, session)
+    session.flush()
+    _store_apple_token(person, user.id, session)
     if person.email and not person.is_relay:
         session.add(
             AuthIdentity(user_id=user.id, provider=EMAIL_PROVIDER, subject=person.email)
         )
 
 
-def apple_tokens(user_id, session: Session) -> list[tuple[str, str]]:
-    rows = session.exec(
-        select(AuthIdentity).where(
-            AuthIdentity.user_id == user_id, AuthIdentity.provider == APPLE
-        )
-    ).all()
-    return [
-        (row.client_id, row.refresh_token)
-        for row in rows
-        if row.client_id and row.refresh_token
-    ]
+def _revoke(client_id: str, token: str, wait: float) -> bool:
+    problem = None
+    for attempt in range(3):
+        if attempt:
+            time.sleep(wait)
+        try:
+            res = requests.post(
+                APPLE_REVOKE_URL,
+                data={
+                    "client_id": client_id,
+                    "client_secret": _client_secret(APPLE, client_id),
+                    "token": token,
+                    "token_type_hint": "refresh_token",
+                },
+                timeout=TIMEOUT,
+            )
+            if res.ok:
+                return True
+            problem = str(res.status_code)
+        except Exception as e:  # Such as the key having been taken out of the settings
+            problem = type(e).__name__
+    logger.error(f"Apple didn't end its access to a deleted account: {problem}")
+    return False
 
 
-def revoke_apple_tokens(tokens: list[tuple[str, str]], wait: float = 2) -> None:
-    """Apple asks for this when an account is deleted. The account is gone either way."""
-    for client_id, token in tokens:
-        for attempt in range(3):
-            if attempt:
-                time.sleep(wait)
-            try:
-                res = requests.post(
-                    APPLE_REVOKE_URL,
-                    data={
-                        "client_id": client_id,
-                        "client_secret": _client_secret(APPLE, client_id),
-                        "token": token,
-                        "token_type_hint": "refresh_token",
-                    },
-                    timeout=TIMEOUT,
-                )
-                if res.ok:
-                    break
-                problem = str(res.status_code)
-            except (
-                Exception
-            ) as e:  # Such as the key having been taken out of the settings
-                problem = type(e).__name__
-        else:
-            logger.error(f"Apple didn't end its access to a deleted account: {problem}")
+def revoke_apple_tokens(bind, wait: float = 2) -> None:
+    """
+    End Apple's access to deleted accounts, which Apple asks for. Those it didn't answer
+    for stay, and are tried again after the next deletion or sign-in with Apple.
+    """
+    with Session(bind) as session:
+        rows = session.exec(
+            select(AppleToken.id, AppleToken.client_id, AppleToken.refresh_token).where(
+                AppleToken.user_id.is_(None)
+            )
+        ).all()
+        session.commit()  # Nothing is held while Apple answers
+        for id, client_id, token in rows:
+            if _revoke(client_id, token, wait):
+                session.exec(delete(AppleToken).where(AppleToken.id == id))
+                session.commit()

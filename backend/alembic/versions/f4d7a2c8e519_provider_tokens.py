@@ -14,12 +14,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "auth_identities", sa.Column("refresh_token", sa.String(), nullable=True)
+    op.create_table(
+        "apple_tokens",
+        sa.Column("id", sa.Uuid(), primary_key=True),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), nullable=True),
+        sa.Column("client_id", sa.Text(), nullable=False),
+        sa.Column("refresh_token", sa.String(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.UniqueConstraint("user_id", "client_id", name="uq_apple_tokens_client"),
     )
-    op.add_column("auth_identities", sa.Column("client_id", sa.Text(), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("auth_identities", "client_id")
-    op.drop_column("auth_identities", "refresh_token")
+    op.drop_table("apple_tokens")

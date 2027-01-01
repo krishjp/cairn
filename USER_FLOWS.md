@@ -27,6 +27,7 @@ What people do in Ometto, and what should happen in each state. Use it as a chec
 | A17 | Sign up with Apple and hide the email | An account without an email, opened again with Apple |
 | A18 | Delete an account that uses Apple | Ometto is gone from the Apple Account's list of apps, and signing in again starts afresh |
 | A19 | The server has no keys for Google or Apple | Only email is offered |
+| A20 | Google account with an address that isn't Gmail or Workspace, the first time | An emailed code is asked for once, then it opens the account with that address or a new one |
 
 ## B. Logging a hike
 
