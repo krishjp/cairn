@@ -176,7 +176,7 @@ def test_an_import_stores_the_park(monkeypatch):
     """Even when the park can't be looked up, the trails are imported."""
     calls = []
     monkeypatch.setattr(
-        osm, "fetch_hiking_routes", lambda _: [{"type": "way", "id": 1}]
+        osm, "fetch_hiking_routes", lambda _: [{"type": "relation", "id": 1}]
     )
     monkeypatch.setattr(osm, "fetch_named_paths", lambda _: [])
     monkeypatch.setattr(osm, "fetch_links", lambda _: [])

@@ -279,6 +279,7 @@ class CanonicalRoute(SQLModel, table=True):
     )
     id: Optional[int] = Field(default=None, primary_key=True)
     # "loop", "lollipop" or "out_and_back". Set from the line whenever that is saved.
+    # app.correct_trails sets it for all trails after a change to how it is told.
     shape: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     # The points from its end back to its start, for a loop that has a gap on the map.
     # Imports add them again. See services.loops.
@@ -305,6 +306,11 @@ class CanonicalRoute(SQLModel, table=True):
     )
     difficulty_rating: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
+    )
+    # Metres on each grade of the SAC scale, as the map has it: {"hiking": 622.0}. Parts
+    # without a grade aren't in it, and None is for not looked up. See services.sac_scale.
+    sac_scale: Optional[dict] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
     )
     rating_score: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
     rating_mu: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
@@ -352,7 +358,8 @@ class CanonicalRoute(SQLModel, table=True):
 @event.listens_for(CanonicalRoute, "before_update")
 def _set_shape(_mapper, _connection, route: CanonicalRoute) -> None:
     if route.geometry is not None:
-        route.shape = TrailLine.of(route.geometry).shape
+        name = route.name if route.parent_id is None else ""
+        route.shape = TrailLine.of(route.geometry, name=name or "").shape
 
 
 class TrailSearch(SQLModel, table=True):
@@ -370,7 +377,7 @@ class TrailSearch(SQLModel, table=True):
                 postgresql_using="gin",
                 postgresql_ops={name: "gin_trgm_ops"},
             )
-            for name in ("names", "places")
+            for name in ("names", "places", "points")
         ),
         Index("ix_trail_search_start_at", "start_at", postgresql_using="gist"),
     )
@@ -386,6 +393,8 @@ class TrailSearch(SQLModel, table=True):
     # accents and punctuation, and with a space on both sides of every word
     names: str = Field(sa_column=Column(Text, nullable=False))
     places: str = Field(sa_column=Column(Text, nullable=False))
+    # The same of the peaks, viewpoints, waterfalls and passes along it, if any
+    points: str = Field(sa_column=Column(Text, nullable=False, server_default=""))
     area: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
     region: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
     parent_id: Optional[int] = Field(sa_column=Column(Integer, nullable=True))
@@ -399,7 +408,7 @@ class TrailSearch(SQLModel, table=True):
 
 
 class TrailWord(SQLModel, table=True):
-    """The words of trails and their places. A mistyped word is looked for in these."""
+    """The words of trails, their places and what they pass. A mistyped word is looked for in these."""
 
     __tablename__ = "trail_words"
     id: Optional[int] = Field(default=None, primary_key=True)

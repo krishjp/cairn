@@ -35,7 +35,7 @@ from app.services.trail_line import (
     geodesic_length,
     in_metres,
 )
-from app.services.trail_rules import name_via, without_via
+from app.services.trail_names import name_via, without_via
 from app.services.turning import made_up_names
 
 logger = logging.getLogger(__name__)
@@ -110,9 +110,9 @@ def join_way(way_there: list, line: LineString) -> Optional[LineString]:
 def with_way_back(line: LineString, way_back: list) -> Optional[LineString]:
     """The whole loop, or None if the way back doesn't fit the line any more."""
     trail = TrailLine.of(line)
-    is_lollipop = trail.shape == "lollipop"
-    if trail.shape != "out_and_back" and not is_lollipop:
+    if trail.is_closed:
         return line  # The map has all of it by now
+    is_lollipop = trail.shape == "lollipop"
     # A small loop at its far end makes a lollipop of one that is still open
     if (
         is_lollipop
@@ -238,8 +238,7 @@ class PathNetwork:
         first, last = (self._walk_to(end) for end in ends)
         if last is None or first is None:
             return last is not None
-        starts_with_loop = trail.end_loop is not None and trail.end_loop[0] == 0
-        return starts_with_loop and last < first
+        return trail.starts_with_loop and last < first
 
     def starts_of(self, line: LineString) -> list[dict]:
         """The ends of a line that people can reach, and what is there if it has a name."""
@@ -586,6 +585,8 @@ def add_full_hikes(session: Session, dry_run: bool = False) -> list[str]:
             base = name_via(route.name, way)
             if whole is None or base == route.name:
                 continue
+            if TrailLine.of(whole).length - TrailLine.of(line).length < MIN_WAY_M:
+                continue  # Most of the way there is on the trail already
             if _has_hike_from(way, route, session) or any(
                 is_same_route(way["line"], other["line"]) for other, _ in hikes
             ):

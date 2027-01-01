@@ -97,6 +97,13 @@ test('the loop at the end of a path is walked once', () => {
   assert.equal(trailDistance({ length_m: 15 * MILE, is_one_way: true, loop_m: 0.2 * MILE }), '15.0 mi one way');
 });
 
+test('a loop with a part missing is not walked there and back', () => {
+  const trail = { length_m: 3.2 * MILE, is_one_way: true, is_open_loop: true, elevation: { up_m: 300, down_m: 100 } };
+  assert.equal(trailDistance(trail), 'at least 3.2 mi');
+  assert.deepEqual(pageFacts(trail), ['at least 3.2 mi', '980 ft elevation gain']);
+  assert.equal(trailDistance({ ...trail, parent: { id: 1, name: 'Big Loop' } }), '3.2 mi one way');
+});
+
 test('the climb is for the same hike as the distance', () => {
   const elevation = { up_m: 600, down_m: 40 };
   const trail = { length_m: 3 * MILE, is_one_way: true, elevation };

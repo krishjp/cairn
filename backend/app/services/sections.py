@@ -10,9 +10,11 @@ from sqlmodel import Session, select
 from app.core.config import settings
 from app.core.rate_limit import RateLimiter
 from app.models.models import CanonicalRoute, ClosureSuggestion, TrailPoint
-from app.services.trail_rules import without_via
+from app.services.trail_names import without_via
 from app.services.trail_line import TrailLine
 
+# What a park closed of a trail until it is asked again: it may be any part
+UNKNOWN_PARTS = [[0.0, 1e9]]
 MIN_SECTION_M = 400.0
 MAX_NAME_LENGTH = 100
 # Ends this close count as the same place, or less for short sections.
@@ -57,14 +59,18 @@ def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
 def line_facts(route: CanonicalRoute) -> dict:
     """
     What its length needs to be read. `is_one_way` if it ends elsewhere than it starts,
-    and then `loop_m`, the length of the loop at its end, which nobody walks twice. Its
-    name doesn't matter: a "Loop" can be closed by other trails, or have a path to it.
+    and then `loop_m`, the length of the loop on it, which nobody walks twice, and
+    `loop_start_m`, where along the line that is. One that
+    `is_open_loop` is longer than its length, by a part that isn't mapped.
     """
-    line = TrailLine.of(route.geometry)
-    loop = line.end_loop if route.parent_id is None else None
+    is_whole = route.parent_id is None
+    line = TrailLine.of(route.geometry, name=route.name if is_whole else "")
+    loop = line.inner_loop if is_whole else None
     return {
         "is_one_way": line.is_one_way,
         "loop_m": loop and loop[1] - loop[0],
+        "loop_start_m": loop and loop[0],
+        "is_open_loop": line.is_open_loop,
         "shape": line.shape,
     }
 
@@ -209,7 +215,7 @@ def forget_closed_parts(trail: CanonicalRoute, session: Session) -> None:
     """
     rows = select(ClosureSuggestion).where(ClosureSuggestion.route_id == trail.id)
     for row in session.exec(rows.with_for_update()).all():
-        row.parts = [[0.0, 1e9]]
+        row.parts = UNKNOWN_PARTS
         if row.status == "pending" and row.kind == "caution":
             row.text = "Part of this trail is closed. See the park's page for which."
             row.version += 1

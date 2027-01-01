@@ -12,7 +12,7 @@ from difflib import get_close_matches
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import and_, or_, text
 from sqlmodel import Session, func, select
 
 from app.models.models import CanonicalRoute, TrailSearch
@@ -268,8 +268,12 @@ def _town_answers(towns: list[Town], session: Session) -> list[dict]:
 
 
 def _is_trail_name(words: list[str], session: Session) -> bool:
-    has_words = (TrailSearch.names.contains(f" {word} ") for word in words)
-    found = select(TrailSearch.route_id).where(is_shown(), *has_words).limit(1)
+    """Or the name of something that trails pass."""
+    has_words = (
+        and_(*(text.contains(f" {word} ") for word in words))
+        for text in (TrailSearch.names, TrailSearch.points)
+    )
+    found = select(TrailSearch.route_id).where(is_shown(), or_(*has_words)).limit(1)
     return session.exec(found).first() is not None
 
 

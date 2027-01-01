@@ -4,8 +4,9 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any, Dict, Optional
 
-from app.services.osm_lines import MAIN_ROLES, is_closed
+from app.services.osm_lines import MAIN_ROLES, is_closed, join_ways, main_ways
 from app.services.trail_line import geodesic_length
+from app.services.trail_names import without_via
 
 CLOSED = "is closed to hikers"
 ALLOWED = {"yes", "designated", "permissive"}
@@ -54,7 +55,12 @@ SERVICE_ROAD = re.compile(
 HIKERS_ROAD = re.compile(r"\b(fire|trail|forest service)\b", re.IGNORECASE)
 # From here on the scale of the International Mountain Bicycling Association is black
 HARD_BIKE_TRAIL = 3
-VIA = re.compile(r"(?<=\w) via (?!ferrata\b)(?=.)", re.IGNORECASE)
+# "Ohiopyle Hiking" and "Pipestone Loop Trails" can be every path of a park in one
+NETWORK_NAME = re.compile(
+    r"(.*\b)?(hiking|trails|(trail|path) (system|network))|test", re.IGNORECASE
+)
+# They are if the longest way through them has less than this much of their paths
+MOST_OF_NETWORK = 2 / 3
 OLD = re.compile(r"\b(old|historic|former)\b")
 
 
@@ -206,13 +212,23 @@ def _is_for_bikes_or_skis(name: str, tags: Mapping[str, str]) -> Optional[str]:
     return None
 
 
+def _is_network(element: Dict[str, Any]) -> bool:
+    """Whether a mapped route is the paths of a park, which nobody hikes in one go."""
+    if not NETWORK_NAME.fullmatch(element.get("tags", {}).get("name", "").strip()):
+        return False
+    ways = main_ways(element)
+    total_m = sum(geodesic_length(way) for way in ways)
+    return geodesic_length(join_ways(ways)) < MOST_OF_NETWORK * total_m
+
+
 def why_not_a_walk(element: Dict[str, Any]) -> Optional[str]:
     """
     Why a trail is hidden though people may walk it: most of it is made for bikes, skis
-    or the staff of a resort. None for any other, and for what is mapped as a hike.
+    or the staff of a resort. None for any other. Of what is mapped as a hike, only the
+    path networks of parks are hidden.
     """
     if element["type"] == "relation" and element["id"] > 0:
-        return None
+        return "a network of paths" if _is_network(element) else None
     name = without_via(element.get("tags", {}).get("name", ""))
     ways = _main_ways(element)
     found: Dict[str, float] = {}
@@ -245,32 +261,3 @@ def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optiona
     if road_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways):
         return "is a road or vehicle route"
     return None
-
-
-def without_via(name: str) -> str:
-    """
-    A trail's name without the way to it, which an admin's choice of start adds: "Half
-    Dome Trail via John Muir Trail". A via ferrata keeps its name.
-    """
-    via = VIA.search(name)
-    return name[: via.start()] if via else name
-
-
-def name_via(name: str, way: dict) -> str:
-    """The name of a trail that starts where `way`, as TrailApproach keeps it, does."""
-    for by in (way.get("via"), way.get("start")):
-        if by and by != "Unnamed road" and not have_same_name(by, name):
-            return f"{without_via(name)} via {by}"
-    return name
-
-
-def same_name(name: str) -> str:
-    """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
-    words = re.sub(r"['’.]", "", without_via(name).casefold())
-    words = re.sub(r"\W+", " ", words).strip()
-    return re.sub(r"^the | (trail|path|route)$", "", words)
-
-
-def have_same_name(a: str, b: str) -> bool:
-    """Also when only one of them has a space, as in "Flat Top" and "Flattop"."""
-    return same_name(a).replace(" ", "") == same_name(b).replace(" ", "")

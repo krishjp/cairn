@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import aliased
-from sqlmodel import Session, and_, case, false, func, or_, select
+from sqlmodel import Session, and_, case, false, func, not_, or_, select
 from app.core.db import get_session
 from app.models.models import (
     Bookmark,
@@ -39,12 +39,15 @@ from app.services.sections import (
     line_facts,
     trail_length,
 )
-from app.services.trail_line import TrailLine
+from app.services.trail_line import TrailLine, line_of
 from app.services.trail_search import (
     has_words,
+    is_missing_top,
     is_shown,
     likeness,
+    matched_points,
     plain_words,
+    point_name,
     popularity,
     telling_phrases,
     typed_words,
@@ -111,7 +114,8 @@ def search_routes(
     current_user: Optional[User] = Depends(get_optional_user),
 ):
     """
-    Search trails and sections by name or alias, then trails by their park or town.
+    Search trails and sections by name or alias, then trails by their park or town, or
+    by a peak, viewpoint, waterfall or pass along them, which `matched_place` then names.
     The words needn't be exact. Closer matches come first, and trails before sections.
     For the name of a park, a state or a town, the trails there are found too, the most
     popular first.
@@ -121,7 +125,7 @@ def search_routes(
     typed = typed_words(q, session)
     if not typed:
         return []
-    names, places = TrailSearch.names, TrailSearch.places
+    names, places, points = TrailSearch.names, TrailSearch.places, TrailSearch.points
     # Whole names are between line breaks, and every word between spaces
     phrase = " ".join(plain_words(q))
     is_exact = names.contains(f"\n {phrase} \n")
@@ -143,25 +147,35 @@ def search_routes(
     # "Baldy Bowl" is as good an answer to "mt baldy" as a road to Mount Baldy
     is_worded = and_(*(names.contains(f" {each.word} ") for each in typed))
     # What was typed may name the park or town too, as in "baldy angeles"
-    in_place = or_(has_words([names, places], typed), in_known_place, is_near_town)
+    in_place = or_(
+        has_words([names, places, points], typed), in_known_place, is_near_town
+    )
+    is_past_it = points.contains(f"\n {point_name(asked)} \n")
+    # Else "Lost World Trail" comes before the trails to the Top of the World
+    is_less_named = and_(not_(is_named), is_missing_top(q), is_alike)
     group = case(
         (and_(is_exact, is_whole), 0),
         (of_known_place, 1),
+        # These two only if neither its name nor a town is what was typed
+        (and_(is_past_it, is_less_named), 5),
+        (is_less_named, 6),
         (or_(is_named, is_worded), 2),
         (is_near_town, 3),
         (is_alike, 4),
-        else_=5,
+        (is_past_it, 5),
+        else_=7,
     )
+    found_by = or_(is_named, is_alike, and_(or_(in_place, is_past_it), is_whole))
     ratings = public_ratings_query().subquery()
     popular = popularity(ratings.c.count)
     ids = session.exec(
         select(TrailSearch.route_id)
         .outerjoin(ratings, ratings.c.route_id == TrailSearch.route_id)
-        .where(is_shown(), or_(is_named, is_alike, and_(in_place, is_whole)))
+        .where(is_shown(), found_by)
         .order_by(
             group,
             # Trails found by a place, the popular ones first
-            case((group.in_([1, 3, 5]), popular), else_=0).desc(),
+            case((group.in_([1, 3, 5, 7]), popular), else_=0).desc(),
             TrailSearch.parent_id.is_not(None),
             is_exact.desc(),
             *is_told,
@@ -172,7 +186,9 @@ def search_routes(
         )
         .limit(MAX_SEARCH_RESULTS)
     ).all()
-    return _summaries(_trails(ids, session), session, current_user)
+    passed = matched_points(ids, asked, typed, session)
+    found = _summaries(_trails(ids, session), session, current_user)
+    return [{**trail, "matched_place": passed.get(trail["id"])} for trail in found]
 
 
 def _trails(ids: list[int], session: Session) -> list:
@@ -201,18 +217,15 @@ def _summaries(rows, session: Session, current_user: Optional[User]) -> list[dic
         ratings = public_ratings([r.id for r, _, _ in rows], session)
     closed = closed_routes([r for r, _, _ in rows], session)
     # Where to show it on the map
-    lines = {r.id: TrailLine.of(r.geometry).vertices for r, _, _ in rows}
+    lines = {r.id: line_of(r.geometry) for r, _, _ in rows}
     return [
         {
             "id": r.id,
             "name": r.name,
             "area": r.area,
             "region": r.region,
-            "start": lines[r.id][0].tolist(),
-            "bounds": [
-                *lines[r.id].min(axis=0).tolist(),
-                *lines[r.id].max(axis=0).tolist(),
-            ],
+            "start": list(lines[r.id].coords[0][:2]),
+            "bounds": list(lines[r.id].bounds),
             "rating": round(ratings[r.id][0], 2) if r.id in ratings else None,
             "is_closed": r.id in closed,
             "length_m": r.length_m,

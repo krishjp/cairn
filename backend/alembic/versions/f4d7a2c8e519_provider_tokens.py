@@ -1,14 +1,14 @@
 """What it takes to end Apple's access when an account is deleted.
 
 Revision ID: f4d7a2c8e519
-Revises: c6f1a9d3e847
+Revises: e2b9c6d4a851
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "f4d7a2c8e519"
-down_revision = "c6f1a9d3e847"
+down_revision = "e2b9c6d4a851"
 branch_labels = None
 depends_on = None
 

@@ -24,8 +24,12 @@ export interface TrailSummary {
   length_m?: number | null;
   /** It doesn't come back to where it starts. */
   is_one_way?: boolean;
-  /** The loop at the end of a one-way trail, which is walked once. The path to it is walked twice. */
+  /** The loop on a one-way trail, which is walked once. The path to it, and on from it, is walked twice. */
   loop_m?: number | null;
+  /** How far along the line that loop starts. Without it, the loop is at the far end. */
+  loop_start_m?: number | null;
+  /** It is a loop, and a part of it isn't on the map. */
+  is_open_loop?: boolean;
   /** The full trail, when this is a section of one. */
   parent?: { id: number; name: string } | null;
   section_count?: number;
@@ -35,6 +39,8 @@ export interface TrailSummary {
   region?: string | null;
   /** A closure notice is in force. */
   is_closed?: boolean;
+  /** Only in search: the peak, viewpoint, waterfall or pass along it that it was found by. */
+  matched_place?: string | null;
   /** Only on the trail's page. */
   elevation?: Elevation | null;
 }
@@ -126,22 +132,24 @@ export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion
 }
 
 /** What a trail's length needs to be read. */
-type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'parent'>;
+type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'is_open_loop' | 'parent'>;
 
 /** Short one-way trails are hiked there and back. The distance and the climb have to agree on this. */
-export function howHiked({ length_m, is_one_way, loop_m, parent }: Length) {
+export function howHiked({ length_m, is_one_way, loop_m, is_open_loop, parent }: Length) {
   if (!is_one_way) return 'around';
+  if (is_open_loop && !parent) return 'part of a loop';
   const wayBack = (length_m ?? 0) - (loop_m ?? 0);
   return parent || wayBack > MAX_RETURN_M ? 'one way' : 'round trip';
 }
 
-/** "4.1 mi round trip", as other sites count it, or "12.5 mi one way" for sections and long trails. */
+/** "4.1 mi round trip", as other sites count it, "12.5 mi one way" for sections and long trails, or "at least 3.2 mi" for a loop with a part missing. */
 export function trailDistance(trail: Length): string | null {
   const { length_m } = trail;
   if (!length_m) return null;
   const miles = (meters: number) => `${(meters / METERS_PER_MILE).toFixed(1)} mi`;
   const how = howHiked(trail);
   if (how === 'around') return miles(length_m);
+  if (how === 'part of a loop') return `at least ${miles(length_m)}`;
   return how === 'one way' ? `${miles(length_m)} one way` : `${miles(2 * length_m - (trail.loop_m ?? 0))} round trip`;
 }
 

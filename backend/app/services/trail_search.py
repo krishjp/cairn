@@ -8,12 +8,12 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from sqlalchemy import bindparam, exists
+from sqlalchemy import bindparam, exists, false, not_
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, Text, and_, case, func, or_, select
 
-from app.models.models import TrailSearch, TrailWord
+from app.models.models import TrailPoint, TrailSearch, TrailWord
 
 # Words that don't tell one place from another. A trail needn't have them, so that
 # "mt baldy trail" finds the Baldy Bowl and Mount Baldy Road.
@@ -32,6 +32,11 @@ SHORT_FOR = {
     "tr": "trail",
     "trl": "trail",
 }
+# What people know a place along a trail by. Junctions and guideposts mostly have other
+# trails' names, and trailheads the trail's own. Also in the database's triggers
+POINT_KINDS = ("peak", "viewpoint", "waterfall", "pass")
+# "Top of the World trail" is the Top of the World
+JUST_A_TRAIL = {"trail", "trails", "hike", "hikes", "path"}
 NOT_WRITTEN = "'’‘ʻ`"
 # Shorter words are too alike to forgive a mistake in
 MIN_FUZZY_LENGTH = 4
@@ -90,6 +95,22 @@ def telling_phrases(query: str) -> list[str]:
     ]
 
 
+def point_name(query: str) -> str:
+    """What was typed, as the whole name of a place along a trail."""
+    words = plain_words(query)
+    return " ".join([w for w in words if w not in JUST_A_TRAIL] or words)
+
+
+def is_missing_top(query: str):
+    """
+    Whether "top of the world" was typed, and not as in "top hikes", and the trail isn't
+    named so: only "world" had to match.
+    """
+    if " top of " not in f" {' '.join(plain_words(query))} ":
+        return false()
+    return not_(TrailSearch.names.contains(" top "))
+
+
 def is_shown():
     """A trail out of use isn't in the index, but its sections are."""
     parent = aliased(TrailSearch)
@@ -99,8 +120,21 @@ def is_shown():
     )
 
 
+def _is_in_a_name(word: str, session: Session) -> bool:
+    """A trail or its park or town has the word, and not only a place along a trail."""
+    has_word = or_(
+        TrailSearch.names.contains(f" {word} "),
+        TrailSearch.places.contains(f" {word} "),
+    )
+    found = select(TrailSearch.route_id).where(has_word).limit(1)
+    return session.exec(found).first() is not None
+
+
 def written_apart(query: str, session: Session) -> str:
-    """The query with "halfdome" as "half dome", where a trail has those two words."""
+    """
+    The query with "halfdome" as "half dome", where a trail has those two words. Also
+    if "Bridalveil Falls" is along one trail, and another is the Bridal Veil Falls Trail.
+    """
     words = plain_words(query)
     splits = {
         word: [
@@ -116,13 +150,19 @@ def written_apart(query: str, session: Session) -> str:
         )
     )
     for word, pairs in splits.items():
-        if word in known:
+        pairs = [
+            pair
+            for pair in pairs
+            if min(map(len, pair)) >= MIN_PART_LENGTH and known.issuperset(pair)
+        ]
+        if not pairs or (word in known and _is_in_a_name(word, session)):
             continue
         for pair in pairs:
-            if min(map(len, pair)) < MIN_PART_LENGTH or not known.issuperset(pair):
-                continue
             apart = " ".join(pair)
-            has_both = TrailSearch.names.contains(f" {apart} ")
+            has_both = or_(
+                TrailSearch.names.contains(f" {apart} "),
+                TrailSearch.points.contains(f" {apart} "),
+            )
             if session.exec(
                 select(TrailSearch.route_id).where(is_shown(), has_both).limit(1)
             ).first():
@@ -162,13 +202,15 @@ class Typed:
 
 def _is_written(typed: list[Typed], session: Session) -> bool:
     """
-    A trail has every word as typed, in its name or its place. A section only in its
-    name, since a place finds whole trails.
+    A trail has every word as typed, in its name, its place or what it passes. A section
+    only in its name, since a place finds whole trails.
     """
-    named = [TrailSearch.names.contains(f" {each.word} ") for each in typed]
-    placed = [TrailSearch.places.contains(f" {each.word} ") for each in typed]
-    in_either = and_(*(or_(*both) for both in zip(named, placed)))
-    has_all = or_(and_(*named), and_(TrailSearch.parent_id.is_(None), in_either))
+    named, placed, passed = (
+        [text.contains(f" {each.word} ") for each in typed]
+        for text in (TrailSearch.names, TrailSearch.places, TrailSearch.points)
+    )
+    in_any = and_(*(or_(*each) for each in zip(named, placed, passed)))
+    has_all = or_(and_(*named), and_(TrailSearch.parent_id.is_(None), in_any))
     found = select(TrailSearch.route_id).where(is_shown(), has_all).limit(1)
     return session.exec(found).first() is not None
 
@@ -250,3 +292,51 @@ def popularity(ratings_count):
     is_via = TrailSearch.names.regexp_match(IS_VIA)
     # Also below a hike that nobody knows
     return case((is_via, known * VIA_SHARE - 1), else_=known)
+
+
+def matched_points(
+    ids: list[int], query: str, typed: list[Typed], session: Session
+) -> dict[int, str]:
+    """
+    The place along each trail that it was found by, where its own name, park and town
+    don't say why it was.
+    """
+    texts = session.exec(
+        select(
+            TrailSearch.route_id,
+            TrailSearch.names,
+            TrailSearch.names + TrailSearch.places,
+        ).where(TrailSearch.route_id.in_(ids), TrailSearch.points != "")
+    ).all()
+    name = point_name(query)
+
+    def words_in(text: str) -> set[str]:
+        """Of those typed. As has_words has it, a part of a word will do."""
+        return {
+            each.word
+            for each in typed
+            if each.word in text or any(f" {word} " in text for word in each.meant)
+        }
+
+    missing = {}
+    for id, names, all_names in texts:
+        left = {each.word for each in typed} - words_in(all_names)
+        if left or f" {name} " not in names:
+            missing[id] = left
+    if not missing:
+        return {}
+    points = session.exec(
+        select(TrailPoint.route_id, TrailPoint.name)
+        .where(TrailPoint.route_id.in_(missing), TrailPoint.kind.in_(POINT_KINDS))
+        .order_by(TrailPoint.route_id, TrailPoint.distance_m, TrailPoint.id)
+    ).all()
+    found: dict[int, tuple[tuple, str]] = {}
+    for id, point in points:
+        plain = plain_words(point)
+        is_it = plain == name.split()
+        text = f" {' '.join(plain)} "
+        fit = (is_it, len(words_in(text) & missing[id]), len(words_in(text)))
+        # The first along the trail of those that fit as well
+        if (is_it or fit[1]) and (id not in found or fit > found[id][0]):
+            found[id] = fit, point
+    return {id: point for id, (_, point) in found.items()}

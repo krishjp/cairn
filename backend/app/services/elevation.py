@@ -30,6 +30,8 @@ SMOOTH_POINTS = 5
 MIN_CHANGE_M = 2.0
 # Raise this when the numbers above change, so every trail is worked out again
 RECIPE = 1
+# The app shows trails with a longer way back one way: MAX_RETURN_M in lib/sections.ts
+MAX_RETURN_M = 10 * 1609.34
 # Heights sent for a trail page's chart
 CHART_POINTS = 160
 
@@ -174,7 +176,7 @@ def elevation_of(
     stored = session.get(TrailElevation, trail.id)
     if not stored:
         return None
-    line = TrailLine.of(trail.geometry)
+    line = TrailLine.of(trail.geometry, name=trail.name)
     if stored.line_key != line_key(line):
         return None
 
@@ -186,11 +188,15 @@ def elevation_of(
 
     if not parent:
         fields = stored.model_dump(include={"up_m", "down_m", "low_m", "high_m"})
-        if line.end_loop:
-            start_m, end_m = line.end_loop
-            path = (0.0, start_m) if start_m > 0 else (end_m, line.length)
+        if line.inner_loop:
+            start_m, end_m = line.inner_loop
             around, _ = climb(between(start_m, end_m))
-            fields["round_trip_up_m"] = float(sum(climb(between(*path))) + around)
+            there_and_back = sum(
+                sum(climb(between(*path)))
+                for path in ((0.0, start_m), (end_m, line.length))
+                if path[1] > path[0]
+            )
+            fields["round_trip_up_m"] = float(there_and_back + around)
         return fields
 
     part = between(route.start_m, route.end_m)
@@ -201,6 +207,12 @@ def elevation_of(
         "low_m": float(min(part)),
         "high_m": float(max(part)),
     }
+
+
+def _is_walked_back(line: TrailLine) -> bool:
+    """Whether the app shows a path with a loop there and back: see howHiked there."""
+    start_m, end_m = line.inner_loop
+    return line.length - (end_m - start_m) <= MAX_RETURN_M
 
 
 def elevation_profile(
@@ -216,17 +228,21 @@ def elevation_profile(
     stored = session.get(TrailElevation, trail.id)
     if not stored:
         return None
-    line = TrailLine.of(trail.geometry)
+    line = TrailLine.of(trail.geometry, name=trail.name)
     if stored.line_key != line_key(line):
         return None
 
     # Stretches of the line in the order walked, each as (from, to)
     if parent:
         walk = [(route.start_m, route.end_m)]
-    elif line.end_loop:
-        start_m, end_m = line.end_loop
-        first, joins = (0.0, start_m) if start_m > 0 else (line.length, end_m)
-        walk = [(first, joins), (start_m, end_m), (joins, first)]
+    elif line.inner_loop and _is_walked_back(line):
+        start_m, end_m = line.inner_loop
+        if start_m > 0:
+            past = [(end_m, line.length), (line.length, end_m)]
+            past = past if end_m < line.length else []
+            walk = [(0.0, start_m), (start_m, end_m), *past, (start_m, 0.0)]
+        else:
+            walk = [(line.length, end_m), (start_m, end_m), (end_m, line.length)]
     else:
         walk = [(0.0, line.length)]
     lengths = [abs(end - start) for start, end in walk]
