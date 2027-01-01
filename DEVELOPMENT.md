@@ -233,7 +233,7 @@ Searches read `trail_search`, which has a row for each trail that is shown, with
 ### Trails that are hidden
 Trails that their name or the map says are abandoned, unmaintained or closed for good aren't in search, trending or the leaderboard. Their pages, hikes and ratings stay. Imports hide new ones. `inactive_trails` hides those we have by name, and can hide or show any trail; one shown this way stays shown.
 
-Imports also hide trails that are mostly made for something else: downhill and one-way bike lines, hard trails designated for bikes, ski runs, and service roads (`why_not_a_walk` in `services/trail_rules.py`). They leave alone what the map says walkers may use, except by name, and trails with a photo, an article, a hike, a rating or a bookmark. `--bikes-and-skis` does the same for the trails we have, by the downloaded map files.
+Imports also hide trails that are mostly made for something else: downhill and one-way bike lines, hard trails designated for bikes, ski runs, and service roads (`why_not_a_walk` in `services/trail_rules.py`). So are mapped routes that hold every path of a park, such as "Ohiopyle Hiking". They leave alone what the map says walkers may use, except by name, and trails with a photo, an article, a hike, a rating or a bookmark. `--bikes-and-skis` does the same for the trails we have, by the downloaded map files.
 
 ```bash
 docker compose exec backend python -m app.inactive_trails --dry-run

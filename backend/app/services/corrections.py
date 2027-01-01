@@ -207,20 +207,25 @@ def find_duplicates(session: Session) -> list[Duplicate]:
             seen.add(found.keep.id)
             if after.doubt:
                 break
-            found.keep = after.keep
-            lines = _lines((found.drop.id, found.keep.id), session)
-            found.drop_share, found.keep_share = shares(
-                lines[found.drop.id], lines[found.keep.id], REACH_M
-            )
+            _keep_instead(found, after.keep, session)
     hikes = [route for route in shown if _is_full_hike(route)]
     repeats = _hikes_of_the_same_trail(mapped, hikes, session)
     for found in repeats.values():
         after = best.get(found.keep.id)
         if after and not after.doubt:
-            found.keep = after.keep
+            _keep_instead(found, after.keep, session)
     hikes = [route for route in hikes if route.id not in repeats]
     best |= repeats | _same_full_hikes(hikes, session)
     return sorted(best.values(), key=lambda found: (bool(found.doubt), found.drop.id))
+
+
+def _keep_instead(found: Duplicate, keep: Entry, session: Session) -> None:
+    """Into another trail, since the one it was to go into goes itself."""
+    lines = _lines((found.drop.id, keep.id), session)
+    found.keep = keep
+    found.drop_share, found.keep_share = shares(
+        lines[found.drop.id], lines[keep.id], REACH_M
+    )
 
 
 def _hikes_of_the_same_trail(

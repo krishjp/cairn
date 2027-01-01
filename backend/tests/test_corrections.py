@@ -269,3 +269,13 @@ def test_a_full_hike_that_adds_nothing_goes_into_its_trail(session, add, people)
     assert hidden(session, same) and not hidden(session, from_road)
     session.refresh(hiked)
     assert hiked.canonical_route_id == trail.id
+
+
+def test_a_hiked_full_hike_of_a_piece_is_left_for_a_person(session, add, people):
+    add("Hurricane Trail", osm_id=7)
+    short = [(-123.8, 48.0), (-123.8, 48.01)]
+    piece = add("Hurricane Trail", short, osm_id=90_000_001)
+    full = add("Hurricane Trail via Creek", short)
+    hike(session, people[0], full)
+    correct(session, dry_run=False)
+    assert hidden(session, piece) and not hidden(session, full)
