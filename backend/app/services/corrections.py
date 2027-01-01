@@ -36,6 +36,7 @@ from app.services.hiding import is_liked
 from app.services.official import shares
 from app.services.osm_lines import MIN_TRAIL_M
 from app.services.reviews import average, reviews_of
+from app.services.sections import UNKNOWN_PARTS
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine
 from app.services.trail_names import have_same_name, name_key, without_via
 
@@ -220,7 +221,22 @@ def find_duplicates(session: Session, also: Collection[int] = ()) -> list[Duplic
             _keep_instead(found, after.keep, session)
     hikes = [route for route in hikes if route.id not in repeats]
     best |= repeats | _same_full_hikes(hikes, session)
+    _doubt_two_numbers(best.values(), also)
     return sorted(best.values(), key=lambda found: (bool(found.doubt), found.drop.id))
+
+
+def _doubt_two_numbers(found: Iterable[Duplicate], also: Collection[int]) -> None:
+    """#1 and #2 are two trails, even if both are like one without a number."""
+    into = defaultdict(list)
+    for each in found:
+        if not each.doubt:
+            into[each.keep.id].append(each)
+    for group in into.values():
+        names = [each.drop.map_name for each in group]
+        for each in group:
+            is_one = all(have_same_name(each.drop.map_name, name) for name in names)
+            if not is_one and each.drop.id not in also:
+                each.doubt = "another trail with its own number would go there too"
 
 
 def _keep_instead(
@@ -287,14 +303,20 @@ def find_stubs(session: Session, duplicates: list[Duplicate]) -> list[Entry]:
         if _is_full_hike(route):
             hikes[name_key(route.map_name)].append(route)
     found = {r.id: r for r in stubs if r.id not in dropped}
-    groups = ([stub, *hikes[name_key(stub.map_name)]] for stub in stubs)
+    # A hike to a path that goes into a longer trail may be one of that trail
+    groups = ([stub, *hikes[name_key(stub.map_name)]] for stub in found.values())
+    with_hikes = dict(found)
     for (stub, *longer), lines in _in_batches(groups, session):
         for hike in longer:
-            if hike.id not in dropped and _ends_with(lines[hike.id], lines[stub.id]):
-                found[hike.id] = hike
+            if (
+                hike.id not in dropped
+                and have_same_name(stub.map_name, hike.map_name)
+                and _ends_with(lines[hike.id], lines[stub.id])
+            ):
+                with_hikes[hike.id] = hike
     return [
         route
-        for route in found.values()
+        for route in with_hikes.values()
         if not is_liked(session.get(CanonicalRoute, route.id), session)
     ]
 
@@ -435,7 +457,7 @@ def _move_closures(keep_id: int, drop_id: int, session: Session) -> None:
             continue
         known = ours.get(row.source)
         if row.notice_id and not known:
-            row.route_id, row.parts = keep_id, []
+            row.route_id, row.parts = keep_id, UNKNOWN_PARTS
             row.version += 1
             session.add(row)
             continue

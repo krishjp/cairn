@@ -13,6 +13,8 @@ from app.models.models import CanonicalRoute, ClosureSuggestion, TrailPoint
 from app.services.trail_names import without_via
 from app.services.trail_line import TrailLine
 
+# What a park closed of a trail until it is asked again: it may be any part
+UNKNOWN_PARTS = [[0.0, 1e9]]
 MIN_SECTION_M = 400.0
 MAX_NAME_LENGTH = 100
 # Ends this close count as the same place, or less for short sections.
@@ -213,7 +215,7 @@ def forget_closed_parts(trail: CanonicalRoute, session: Session) -> None:
     """
     rows = select(ClosureSuggestion).where(ClosureSuggestion.route_id == trail.id)
     for row in session.exec(rows.with_for_update()).all():
-        row.parts = [[0.0, 1e9]]
+        row.parts = UNKNOWN_PARTS
         if row.status == "pending" and row.kind == "caution":
             row.text = "Part of this trail is closed. See the park's page for which."
             row.version += 1

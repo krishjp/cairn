@@ -244,7 +244,7 @@ def named_trails(
     routes_of = defaultdict(set)
     for relation in relations:
         for member in relation.get("members", []):
-            if "ref" in member:
+            if member.get("type") == "way" and "ref" in member:
                 routes_of[member["ref"]].add(relation.get("tags", {}).get("name", ""))
     by_name = defaultdict(dict)
     for way in ways:

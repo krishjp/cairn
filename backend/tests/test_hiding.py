@@ -179,7 +179,9 @@ def test_puts_trails_together_as_imports_do(session, downloaded):
     paths[-1] = path([(x + 0.0015, y) for x, y in LINE], 904)
     assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
     # Mapped as a hike since we have it
-    routes.append({"tags": {"name": "Canyon Trail"}, "members": [{"ref": 902}]})
+    routes.append(
+        {"tags": {"name": "Canyon Trail"}, "members": [{"type": "way", "ref": 902}]}
+    )
     assert hiding.bikes_and_skis(session) == []
 
 

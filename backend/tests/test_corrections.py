@@ -353,3 +353,34 @@ def test_a_closure_still_knows_its_notice(session, storm_king):
     correct(session, dry_run=False)
     moved = session.exec(select(ClosureSuggestion)).one()
     assert (moved.route_id, moved.notice_id) == (keep.id, notice.id)
+    assert moved.parts == [[0.0, 1e9]]  # Shown on every section until it is known
+
+
+def test_two_numbers_never_go_into_one_trail(session, add):
+    add("Peak Trail", osm_id=3)
+    numbered = [
+        add(f"Peak Trail #{n}", [(-123.8, 48.0), (-123.8, end)], osm_id=90_000_000 + n)
+        for n, end in ((1, 48.045), (2, 48.048))
+    ]
+    correct(session, dry_run=False)
+    assert not any(hidden(session, route) for route in numbered)
+    correct(session, dry_run=False, also={numbered[0].id})
+    assert [hidden(session, route) for route in numbered][0]
+
+
+def test_a_full_hike_of_a_longer_trail_is_not_one_to_its_last_path(session, add):
+    add("Peak Trail", [(-123.8, 48.0), (-123.8, 48.01)], osm_id=3)
+    last = [(-123.8, 48.009), (-123.8, 48.01)]
+    path = add("Peak Trail", last, osm_id=90_000_001)
+    whole = [(-123.8, 47.995), (-123.8, 48.0), *last]
+    full = add("Peak Trail via Road", whole)
+    correct(session, dry_run=False)
+    assert hidden(session, path) and not hidden(session, full)
+
+
+def test_a_full_hike_of_another_number_is_not_one_to_a_short_path(session, add):
+    last = [(-123.8, 48.009), (-123.8, 48.01)]
+    stub = add("Peak Trail #1", last, osm_id=90_000_001)
+    full = add("Peak Trail #2 via Road", [(-123.8, 47.995), *last])
+    assert [entry.id for entry in find_stubs(session, [])] == [stub.id]
+    assert not hidden(session, full)

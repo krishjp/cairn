@@ -152,6 +152,8 @@ def test_paths_of_a_route_in_another_spelling_are_that_route():
         "members": [{"type": "way", "ref": 7, "role": ""}],
     }
     assert named_trails(ways, [route]) == []
+    guidepost = {**route, "members": [{"type": "node", "ref": 7}]}
+    assert len(named_trails(ways, [guidepost])) == 1
     route["tags"]["name"] = "Mount Angeles Trail"
     assert [trail["id"] for trail in named_trails(ways, [route])] == [-7]
 
