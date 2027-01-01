@@ -1,5 +1,5 @@
 /** Where a hiker is along the trail they set out on. No native imports, so it can be tested in plain Node. */
-import { howHiked } from '../sections';
+import { howHiked, type TrailSummary } from '../sections';
 import type { LinePoint } from '../trailMap';
 import { metersBetween } from './export';
 
@@ -37,18 +37,38 @@ const OFF_AFTER_MS = 45_000;
 /** How far behind and ahead of the last place to look, so that the way back isn't taken for the way there. */
 const BEHIND_M = 150;
 const AHEAD_M = 500;
+/** The server measures where a loop starts on its own. */
+const ROUNDING_M = 1;
 /** Places this much further than the nearest are as good as it. */
 const AS_NEAR_M = 12;
 
-export function walkOf(line: LinePoint[], trail: Parameters<typeof howHiked>[0], isReversed = false): Walk {
+/** The line with a point this far along it, unless it has one there. */
+function withPointAt(line: LinePoint[], at: number): LinePoint[] {
+  const next = line.findIndex((point) => point[2] >= at);
+  if (next < 1 || line[next][2] - at < ROUNDING_M || at - line[next - 1][2] < ROUNDING_M) return line;
+  const [a, b] = [line[next - 1], line[next]];
+  const share = (at - a[2]) / (b[2] - a[2]);
+  const point: LinePoint = [a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1]), at];
+  return [...line.slice(0, next), point, ...line.slice(next)];
+}
+
+export function walkOf(line: LinePoint[], trail: Parameters<typeof howHiked>[0] & Pick<TrailSummary, 'loop_start_m'>, isReversed = false): Walk {
   const length = line[line.length - 1][2];
   const out: LinePoint[] = isReversed ? [...line].reverse().map(([lon, lat, at]) => [lon, lat, length - at]) : line;
   const isRoundTrip = howHiked(trail) === 'round trip';
   if (!isRoundTrip) return { points: out, meters: length, isRoundTrip };
-  // A loop at the end is walked once, and only the path to it twice
-  const back = length - (trail.loop_m ?? 0);
-  const way = out.filter(([, , at]) => at <= back).reverse();
-  const home: LinePoint[] = way.map(([lon, lat, at]) => [lon, lat, length + (back - at)]);
+  // The loop is walked once, and the path to it and on from it twice
+  const loop = trail.loop_m ?? 0;
+  const back = length - loop;
+  const start = trail.loop_start_m ?? back;
+  const loopStart = isReversed ? length - start - loop : start;
+  const home: LinePoint[] = [];
+  // Simplifying the line can have taken out the points where the loop starts and stops
+  const whole = loop ? withPointAt(withPointAt(out, loopStart), loopStart + loop) : out;
+  for (const [lon, lat, at] of [...whole].reverse()) {
+    if (at >= loopStart + loop - ROUNDING_M) home.push([lon, lat, length + (length - at)]);
+    else if (at <= loopStart + ROUNDING_M) home.push([lon, lat, length + (back - at)]);
+  }
   return { points: [...out, ...home], meters: length + back, isRoundTrip };
 }
 

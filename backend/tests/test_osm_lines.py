@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.services.osm import SAMPLE_FILE, osm_element_to_line
+from app.services.osm import SAMPLE_FILE, osm_element_to_line, with_named_trails
 from app.services.osm_lines import join_ways, main_ways, named_trails
 from app.services.trail_line import geodesic_length
 
@@ -35,12 +35,21 @@ def test_loop_closes():
     line = join_ways([W((0, 0), (5, 0)), W((5, 5), (5, 0)), W((5, 5), (0, 0))])
     assert line[0] == line[-1] == P(0)
     assert len(line) == 4
+    # Also over a small gap, without moving where it starts
+    line = join_ways([W((0, 0), (5, 0)), W((5.5, 0), (5, 5), (0, 0))])
+    assert line[0] == line[-1] == P(0) and len(line) == 5
 
 
 def test_branch_keeps_the_longest_way_through():
     # A spur of 2 leaves a line of 10 at its middle vertex
     line = join_ways([W(0, 5, 10), W((5, 0), (5, 2))])
     assert line in (W(0, 5, 10), W(10, 5, 0))
+
+
+def test_the_line_never_jumps_back_to_a_branch():
+    # The third way starts 50 m before the end of the second, where the line has passed
+    line = join_ways([W(0, 5), W(5, 9.5, 10), W(9.5, (9.5, 20))])
+    assert line in (W(0, 5, 9.5, (9.5, 20)), W((9.5, 20), 9.5, 5, 0))
 
 
 def test_only_main_members_count():
@@ -131,3 +140,109 @@ def test_paths_that_are_not_trails_are_left_out():
         path(5, "", W(0, 8)),
     ]
     assert named_trails(ways, [route]) == []
+
+
+def test_paths_of_a_route_in_another_spelling_are_that_route():
+    """Mount Storm King was two trails, of nearly the same line."""
+    ways = [path(7, "Mt. Storm King Trail", W(0, 10))]
+    route = {
+        "type": "relation",
+        "id": 1,
+        "tags": {"name": "Mount Storm King Trail"},
+        "members": [{"type": "way", "ref": 7, "role": ""}],
+    }
+    assert named_trails(ways, [route]) == []
+    guidepost = {**route, "members": [{"type": "node", "ref": 7}]}
+    assert len(named_trails(ways, [guidepost])) == 1
+    route["tags"]["name"] = "Mount Angeles Trail"
+    assert [trail["id"] for trail in named_trails(ways, [route])] == [-7]
+
+
+def test_a_single_way_is_rarely_a_trail():
+    def way(id, *xs):
+        points = [{"lon": x, "lat": y} for x, y in W(*xs)]
+        return {"type": "way", "id": id, "geometry": points, "tags": {}}
+
+    members = [{"type": "way", "ref": 2}, {"type": "node", "ref": 4}]
+    route = {"type": "relation", "id": 1, "members": members}
+    short, of_route, named, trail = (
+        way(1, 0, 3),
+        way(2, 0, 9),
+        way(3, 0, 9),
+        way(4, 0, 9),
+    )
+    found = with_named_trails(
+        [route, short, of_route, named, trail],
+        [path(3, "Short Path", W(0, 3))],
+        "44,-1,46,1",
+    )
+    assert [(each["type"], each["id"]) for each in found] == [
+        ("relation", 1),
+        ("way", 4),
+    ]
+
+
+def test_pieces_spelled_another_way_go_on_as_one_trail():
+    ways = [
+        path(7, "Stewart", W(0, 600)),
+        path(5, "Stewart Trail", W(600, 2000)),
+        path(9, "Stewart Trail", W(2000, 2300)),
+    ]
+    (trail,) = named_trails(ways, [])
+    assert (trail["id"], trail["tags"]["name"]) == (-5, "Stewart Trail")
+    assert [member["ref"] for member in trail["members"]] == [5, 7, 9]
+    # Not a branch of it, one beside it, or two numbers
+    branch = path(7, "Stewart", [P(1000), P(1000, 600)])
+    beside = path(7, "Stewart", [P(700, 0.5), P(1900, 0.5)])
+    for other in (branch, beside):
+        assert len(named_trails([other, *ways[1:]], [])) == 2
+    numbers = [
+        path(1, "Peak Trail #1", W(0, 600)),
+        path(2, "Peak Trail", W(600, 2000)),
+        path(3, "Peak Trail #2", W(2000, 2700)),
+    ]
+    found = named_trails(numbers, [])
+    assert len(found) == 2
+    assert not any(len(trail["members"]) == 3 for trail in found)
+
+
+def test_spellings_stay_apart_if_the_whole_would_miss_an_end():
+    # A longer way round goes through both, but without the last 500 m of the second
+    a, junction, b, c, d = P(-10), P(0), P(0, 9), P(8), P(13)
+    ways = [
+        path(1, "Creek", [a, junction]),
+        path(2, "Creek", [junction, b]),
+        path(3, "Creek", [junction, c]),
+        path(4, "Creek Trail", [b, c, d]),
+    ]
+    found = named_trails(ways, [])
+    assert sorted(len(trail["members"]) for trail in found) == [1, 3]
+
+
+def test_a_short_piece_goes_on_from_its_trail():
+    ways = [path(1, "Creek Trail", W(0, 3.5)), path(2, "Creek", W(3.5, 4.5))]
+    (trail,) = named_trails(ways, [])
+    assert geodesic_length(join_ways(main_ways(trail))) == pytest.approx(450, abs=5)
+
+
+def test_a_number_in_another_name_counts():
+    first = path(7, "Creek Trail #1", W(0, 8))
+    other = path(8, "Creek Trail", W(8, 14), alt_name="Creek Trail #2")
+    assert len(named_trails([first, other], [])) == 2
+    other["tags"]["alt_name"] = "Creek Trail #1"
+    assert len(named_trails([first, other], [])) == 1
+    route = {"members": [{"type": "way", "ref": 7}]}
+    route["tags"] = {"name": "Creek Trail", "alt_name": "Creek Trail #2"}
+    assert len(named_trails([first], [route])) == 1
+    route["tags"]["alt_name"] = "Creek Trail #1"
+    assert named_trails([first], [route]) == []
+
+
+def test_a_joined_trail_keeps_the_numbers_of_its_pieces():
+    ways = [
+        path(1, "Creek", W(0, 6), alt_name="Old Road"),
+        path(2, "Creek Trail", W(6, 14), alt_name="Creek Trail #1"),
+    ]
+    (trail,) = named_trails(ways, [])
+    assert trail["tags"]["name"] == "Creek Trail"
+    assert trail["tags"]["alt_name"] == "Old Road;Creek Trail #1;Creek"

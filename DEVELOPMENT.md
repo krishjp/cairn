@@ -205,6 +205,29 @@ docker compose exec backend python -m app.close_loops --dry-run
 docker compose exec backend python -m app.add_mapped_loops --dry-run
 ```
 
+### Correcting trails
+
+Imports take two spellings of a name for one trail (`services/trail_names.py`), and leave out single paths under 400 m. `correct_trails` does the same for the trails we have, and updates the shapes that their distances depend on after a change to the rules in `services/trail_line.py`. Back up first, and read its list before running it without `--dry-run`:
+
+```bash
+docker compose exec backend python -m app.correct_trails --dry-run --report corrections.md
+docker compose exec backend python -m app.correct_trails --skip 123 456
+docker compose exec backend python -m app.correct_trails --also 789
+```
+
+Of two entries of one trail, it hides the one that imports wouldn't go on with. Its hikes with their reviews and photos, ratings, comparisons, bookmarks and notices move to the one that stays, and links to it still work. It also puts the pieces of one trail together where one goes on from the other, as imports do now ("Stewart" and "Stewart Trail"), and takes the full hikes along to the new end. A piece under 800 m with up to 300 m between it and its trail is hidden, since there is no mapped path across. Run it before the next import, which would otherwise find the whole trail beside its old pieces, and `add_sac_scale` after it. It lists those it isn't sure about, such as a short piece that somebody hiked, and merges them only with `--also`. Running it again is safe.
+
+### How hard a trail is
+
+OpenStreetMap grades some paths by the scale of the Swiss Alpine Club (`sac_scale`), from `hiking` to `difficult_alpine_hiking`. Imports store how many metres of a trail are on each grade in `canonical_routes.sac_scale`, for difficulty ratings to use later. Nothing shows it yet, and no trail is left out for it. To add it to the trails we have, from the downloaded map files:
+
+```bash
+docker compose exec backend python -m app.add_sac_scale --dry-run
+docker compose exec backend python -m app.add_sac_scale
+```
+
+About a quarter of the trails have a grade. An empty value means that the map has none, and not that the trail is easy. Trails outside the downloaded maps keep what they have.
+
 ### Searching by place
 
 Search knows parks and states from the trails' own `area` and `region`, and towns from `app/data/towns.tsv.gz` (GeoNames, CC BY 4.0). A place's popular trails come first. Popularity is mostly how often a trail's Wikipedia article is read, plus Ometto's own ratings. Imports look the articles up; to do it for every trail, or only for those never looked up:
@@ -218,10 +241,12 @@ Wikipedia limits how fast it can be asked, so 20,000 trails take about an hour. 
 
 Searches read `trail_search`, which has a row for each trail that is shown, with its names and places written plainly (no capitals, accents or punctuation) and indexed by trigrams. A trigger on `canonical_routes` keeps it up to date, so never write to it. `trail_words` has every word in it: a mistyped word is compared with those few thousand, and the index then finds the trails that have the likely ones. What is typed goes through `plain_words` in `services/trail_search.py`, which must agree with `plain_text` in the database. To change either, add a migration that replaces `plain_text` and fills both tables again.
 
+Its `points` are the peaks, viewpoints, waterfalls and passes that `trail_points` has for the trail, so that "Top of the World" finds the trails that pass it. Triggers on `trail_points` keep them right. They come after trails with the words in their own name. Junctions and guideposts are left out, since those mostly have other trails' names.
+
 ### Trails that are hidden
 Trails that their name or the map says are abandoned, unmaintained or closed for good aren't in search, trending or the leaderboard. Their pages, hikes and ratings stay. Imports hide new ones. `inactive_trails` hides those we have by name, and can hide or show any trail; one shown this way stays shown.
 
-Imports also hide trails that are mostly made for something else: downhill and one-way bike lines, hard trails designated for bikes, ski runs, and service roads (`why_not_a_walk` in `services/trail_rules.py`). They leave alone what the map says walkers may use, except by name, and trails with a photo, an article, a hike, a rating or a bookmark. `--bikes-and-skis` does the same for the trails we have, by the downloaded map files.
+Imports also hide trails that are mostly made for something else: downhill and one-way bike lines, hard trails designated for bikes, ski runs, and service roads (`why_not_a_walk` in `services/trail_rules.py`). So are mapped routes that hold every path of a park, such as "Ohiopyle Hiking". They leave alone what the map says walkers may use, except by name, and trails with a photo, an article, a hike, a rating or a bookmark. `--bikes-and-skis` does the same for the trails we have, by the downloaded map files.
 
 ```bash
 docker compose exec backend python -m app.inactive_trails --dry-run

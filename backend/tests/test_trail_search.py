@@ -3,10 +3,10 @@
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
-from sqlmodel import func, select
+from sqlmodel import delete, func, select
 
 from app.api.v1.endpoints import routes
-from app.models.models import CanonicalRoute, TrailSearch, TrailWord
+from app.models.models import CanonicalRoute, TrailPoint, TrailSearch, TrailWord
 from app.services import trail_search
 from app.services.trail_search import key_words, plain_words
 
@@ -246,3 +246,189 @@ def test_an_alias_does_not_make_it_a_way_there(client, session):
     session.flush()
     order = ["Zed Dome", "Top Dome via Ferrata", "Ash Dome", "Big Dome via Creek Trail"]
     assert found(client, "dome") == order
+
+
+def add_trail(session, name, *points, at=(-100, 40), **fields):
+    (lon, lat) = at
+    line = from_shape(LineString([(lon, lat), (lon, lat + 0.01)]), srid=4326)
+    trail = CanonicalRoute(name=name, geometry=line, **fields)
+    session.add(trail)
+    session.flush()
+    session.add_all(
+        TrailPoint(route_id=trail.id, name=point, kind=kind, distance_m=number * 100)
+        for number, (point, kind) in enumerate(points)
+    )
+    session.flush()
+    return trail
+
+
+@pytest.fixture
+def lookout(session):
+    """Trails to the Top of the World, and others that are only called a bit like it."""
+    top = ("Top of the World", "viewpoint")
+    laguna = {"at": (-117.76, 33.55), "town": "Laguna Beach"}
+    add_trail(session, "West Ridge Trail", top, **laguna, article_views=5)
+    add_trail(session, "Canyon Acres Trail", top, **laguna)
+    add_trail(session, "Lost World Trail", article_views=900)
+    sign, turn = (
+        ("Top of the World", "guidepost"),
+        ("Top of the World junction", "junction"),
+    )
+    add_trail(session, "High Note Trail", sign, turn, article_views=900)
+
+
+def places_matched(client, query):
+    res = client.get(f"{API}/routes/search", params={"q": query}).json()
+    return {r["name"]: r["matched_place"] for r in res}
+
+
+def test_trails_are_found_by_a_place_along_them(client, lookout):
+    there = ["West Ridge Trail", "Canyon Acres Trail"]
+    for query in ("Top of the World", "top of the world trail"):
+        assert found(client, query) == [*there, "Lost World Trail"], query
+    for query in ("top of the world laguna beach", "Top of the World, Laguna"):
+        assert found(client, query) == there, query
+    # Mistyped, and only the words that matter
+    assert set(there) <= set(found(client, "top of the wrold"))
+
+
+def test_the_place_that_matched_is_named(client, lookout):
+    assert places_matched(client, "top of the world") == {
+        "West Ridge Trail": "Top of the World",
+        "Canyon Acres Trail": "Top of the World",
+        "Lost World Trail": None,
+    }
+    assert places_matched(client, "west ridge") == {"West Ridge Trail": None}
+    assert places_matched(client, "laguna beach") == {
+        "West Ridge Trail": None,
+        "Canyon Acres Trail": None,
+    }
+
+
+def test_the_likeliest_of_its_places_is_named(client, session):
+    add_trail(
+        session,
+        "Loop Trail",
+        ("Eagle Rock", "peak"),
+        ("Rainbow Falls Overlook", "viewpoint"),
+        ("Rainbow Falls", "waterfall"),
+    )
+    assert places_matched(client, "rainbow falls") == {"Loop Trail": "Rainbow Falls"}
+    assert places_matched(client, "rainbow") == {"Loop Trail": "Rainbow Falls Overlook"}
+    assert places_matched(client, "loop rainbow falls") == {
+        "Loop Trail": "Rainbow Falls Overlook"
+    }
+
+
+@pytest.mark.parametrize(
+    "kind, is_found",
+    [
+        ("peak", True),
+        ("viewpoint", True),
+        ("waterfall", True),
+        ("pass", True),
+        ("trailhead", False),
+        ("junction", False),
+        ("guidepost", False),
+    ],
+)
+def test_only_places_people_go_to_count(client, session, kind, is_found):
+    assert (kind in trail_search.POINT_KINDS) == is_found
+    add_trail(session, "Long Way", ("Zebra Spot", kind))
+    assert found(client, "zebra spot") == (["Long Way"] if is_found else [])
+
+
+def test_its_own_name_comes_before_what_a_trail_passes(client, session):
+    add_trail(session, "Ridge Trail", ("Mount Baldy", "peak"), article_views=9000)
+    add_trail(session, "Baldy Bowl Trail")
+    add_trail(session, "Mount Baldy Road")
+    add_trail(session, "Old Baldyview Path")
+    add_trail(session, "Valley Trail", ("North Baldy", "peak"), article_views=9999)
+    assert found(client, "mt baldy") == [
+        "Baldy Bowl Trail",
+        "Mount Baldy Road",
+        "Old Baldyview Path",
+        "Ridge Trail",
+        "Valley Trail",
+    ]
+
+
+def test_the_top_of_something_with_its_own_trail(client, session):
+    add_trail(session, "Valley Trail", ("Half Dome", "peak"), article_views=9999)
+    add_trail(session, "Half Dome Trail")
+    order = ["Half Dome Trail", "Valley Trail"]
+    assert found(client, "top of half dome") == order
+    assert found(client, "top hikes half dome") == order
+
+
+def test_the_index_follows_the_places_along_a_trail(client, session):
+    trail = add_trail(session, "Long Way")
+    other = add_trail(session, "Short Way")
+    assert found(client, "zebra falls") == []
+    point = TrailPoint(
+        route_id=trail.id, name="Zebra Falls", kind="waterfall", distance_m=5
+    )
+    session.add(point)
+    session.flush()
+    assert found(client, "zebra falls") == ["Long Way"]
+    assert found(client, "zerba falls") == ["Long Way"]
+    point.name = "Gnu Falls"
+    session.flush()
+    assert found(client, "zebra falls") == []
+    assert found(client, "gnu falls") == ["Long Way"]
+    # When two trails are put together
+    point.route_id = other.id
+    session.flush()
+    assert found(client, "gnu falls") == ["Short Way"]
+    point.kind = "junction"
+    session.flush()
+    assert found(client, "gnu falls") == []
+    point.kind = "peak"
+    session.flush()
+    assert found(client, "gnu falls") == ["Short Way"]
+    session.delete(point)
+    session.flush()
+    assert found(client, "gnu falls") == []
+
+
+def test_a_changed_trail_keeps_its_places(client, session):
+    trail = add_trail(session, "Long Way", ("Zebra Falls", "waterfall"))
+    trail.name = "Longer Way"
+    session.flush()
+    assert found(client, "zebra falls") == ["Longer Way"]
+    trail.is_inactive = True
+    session.flush()
+    assert found(client, "zebra falls") == []
+    # Imports replace the places of hidden trails too
+    session.execute(delete(TrailPoint).where(TrailPoint.route_id == trail.id))
+    session.add_all(
+        TrailPoint(route_id=trail.id, name=name, kind="pass", distance_m=at)
+        for at, name in enumerate(["Gnu Pass", "Yak Pass", "Gnu Pass"])
+    )
+    session.flush()
+    trail.is_inactive = False
+    session.flush()
+    assert found(client, "zebra falls") == []
+    assert found(client, "yak pass") == ["Longer Way"]
+    kept = session.exec(select(TrailSearch.points)).one()
+    assert kept.split("\n") == ["", " gnu pass ", " yak pass ", ""]
+
+
+def test_a_place_passed_by_a_trail_is_not_a_mistyped_park(client, session):
+    for _ in range(5):
+        add_trail(session, "Any Trail", area="Zionn Park")
+    park = {"Zionn Park"}
+    res = client.get(f"{API}/routes/places", params={"q": "zoinn"}).json()
+    assert {p["name"] for p in res} == park
+    add_trail(session, "Long Way", ("Zoinn", "peak"))
+    assert client.get(f"{API}/routes/places", params={"q": "zoinn"}).json() == []
+
+
+def test_a_place_written_as_one_word(client, session):
+    add_trail(session, "Bridal Veil Falls Trail")
+    add_trail(session, "Valley Loop", ("Bridalveil Falls", "waterfall"))
+    both = ["Bridal Veil Falls Trail", "Valley Loop"]
+    assert found(client, "bridalveil falls") == both
+    assert found(client, "bridalveil") == both
+    add_trail(session, "Bridalveil Path")
+    assert found(client, "bridalveil") == ["Bridalveil Path", "Valley Loop"]

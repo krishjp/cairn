@@ -30,7 +30,7 @@ from app.services.approaches import (
 from app.services.renaming import rename
 from app.services.sections import MIN_SECTION_M, covers_whole, move_sections
 from app.services.trail_line import TrailLine, geodesic_length
-from app.services.trail_rules import same_name
+from app.services.trail_names import same_name
 from app.services.turning import turn_round
 
 # Where people turn round. They also walk to passes and falls, but trails go through a
@@ -50,7 +50,7 @@ def place_on(
     The peak or lake a trail is named after, and where the trail passes it, if it goes
     on for a while on both sides.
     """
-    trail = TrailLine.of(line)
+    trail = TrailLine.of(line, name=name)
     if not trail.is_one_way:
         return None
     found = []

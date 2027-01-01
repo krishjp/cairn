@@ -36,7 +36,8 @@ from app.services.approaches import (
 from app.services.ends import chosen_end, end_line
 from app.services.osm_lines import MAX_GAP_M, Line, join_ways, main_ways, named_trails
 from app.services.sections import move_points, move_sections
-from app.services.trail_rules import have_same_name, is_vehicle_name, same_name
+from app.services.trail_names import have_same_name, same_name
+from app.services.trail_rules import is_vehicle_name
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     SAME_PATH_M,

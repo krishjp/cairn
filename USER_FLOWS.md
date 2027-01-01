@@ -191,6 +191,7 @@ The global average also drives the leaderboard, the trending list on the welcome
 | X10 | Leave Explore for Home and come back, or open a trail and go back | The map and list are as they were |
 | X11 | On a phone, tap the search field | The results have the room of the map while the keyboard is up. Recent searches show before typing |
 | X12 | Explore in a window 1280 wide | The list is beside the map, with the bar under the list |
+| X13 | Search for a place along trails, such as "Top of the World" | Trails with that name first, then those that go there, such as West Ridge Trail, which say "passes Top of the World" |
 
 ## Trail names (admin)
 

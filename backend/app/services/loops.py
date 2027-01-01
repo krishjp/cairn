@@ -32,8 +32,8 @@ from app.services.trail_line import (
     in_metres,
     metres_per_degree,
 )
+from app.services.trail_names import have_same_name, is_loop_name
 from app.services.trail_rules import (
-    have_same_name,
     is_inactive,
     is_inactive_way,
     is_vehicle_name,
@@ -42,11 +42,6 @@ from app.services.trail_rules import (
 
 logger = logging.getLogger(__name__)
 
-LOOP = re.compile(r"\bloop\b", re.IGNORECASE)
-# "Pond Loop Connector" isn't the loop, and "Peak via Pond Loop" only goes along it
-NOT_THE_LOOP = re.compile(
-    r" via |\b(access|spur|connector|link|cutoff)\b", re.IGNORECASE
-)
 # A longer way back is a guess at another hike
 MAX_BACK_SHARE = 0.5
 # This much of the way back can be on roads people drive on
@@ -240,7 +235,7 @@ def _open_loops(session: Session, bbox: Optional[str]) -> list[CanonicalRoute]:
     decided = select(TrailApproach.route_id).where(TrailApproach.status != "kept")
     stmt = select(CanonicalRoute).where(
         CanonicalRoute.parent_id.is_(None),
-        CanonicalRoute.shape == "out_and_back",
+        CanonicalRoute.shape != "lollipop",
         CanonicalRoute.way_back.is_(None),
         CanonicalRoute.is_inactive.is_not(True),
         CanonicalRoute.name.icontains("loop"),
@@ -255,9 +250,9 @@ def _open_loops(session: Session, bbox: Optional[str]) -> list[CanonicalRoute]:
     return [
         route
         for route in found
-        if LOOP.search(route.name)
-        and not NOT_THE_LOOP.search(route.name)
+        if is_loop_name(route.name)
         and not is_vehicle_name(route.name)
+        and not TrailLine.of(route.geometry).is_closed
     ]
 
 

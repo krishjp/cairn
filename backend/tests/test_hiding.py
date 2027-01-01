@@ -179,7 +179,9 @@ def test_puts_trails_together_as_imports_do(session, downloaded):
     paths[-1] = path([(x + 0.0015, y) for x, y in LINE], 904)
     assert [r for r, _ in hiding.bikes_and_skis(session)] == [route]
     # Mapped as a hike since we have it
-    routes.append({"tags": {"name": "Canyon Trail"}, "members": [{"ref": 902}]})
+    routes.append(
+        {"tags": {"name": "Canyon Trail"}, "members": [{"type": "way", "ref": 902}]}
+    )
     assert hiding.bikes_and_skis(session) == []
 
 
@@ -250,3 +252,19 @@ def test_the_command_hides_nothing_on_a_dry_run(session, downloaded, monkeypatch
     monkeypatch.setattr("sys.argv", args)
     inactive_trails.main()
     assert route.is_inactive is True
+
+
+def test_all_paths_of_a_park_in_one_route_are_hidden(session):
+    # Three paths from one place, of which a walk has two at most
+    arms = [[(-120, 40), (-120 + x, 40 + y)] for x, y in ((0.02, 0), (0, 0.02))]
+    arms += [[(-120, 40), (-120.02, 40)], [(-120, 40), (-120, 39.98)]]
+    paths = [member(arm, id=id) for id, arm in enumerate(arms, 1)]
+
+    def why(name, *members):
+        return why_not_a_walk(trail(*members, id=77, name=name))
+
+    assert why("Ohiopyle Hiking", *paths) == "a network of paths"
+    assert why("Pipestone Loop Trails", *paths) == "a network of paths"
+    # A hike with side paths, and a park's only path
+    assert why("Laurel Highlands Hiking Trail", *paths) is None
+    assert why("Dog Mountain Trails", paths[0], paths[2]) is None
