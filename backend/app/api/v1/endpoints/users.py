@@ -27,6 +27,7 @@ from app.services.profiles import describe_profile
 from app.services.account_data import delete_account
 from app.services.data_exports import build_export, collect, queue_export, state_of
 from app.services.accounts import own_profile
+from app.services.social_login import apple_tokens, revoke_apple_tokens
 
 router = APIRouter()
 
@@ -63,6 +64,8 @@ class OwnProfile(BaseModel):
     is_private: bool
     is_admin: bool
     email: Optional[str]
+    # Such as "email" and "google"
+    sign_in_methods: List[str]
     strava_linked: bool
     # The address of their profile picture, if they have one
     avatar: Optional[str] = None
@@ -138,6 +141,7 @@ async def _read_body(request: Request) -> bytes:
 
 @router.delete("/me", status_code=204)
 def delete_my_account(
+    background: BackgroundTasks,
     body: bytes = Depends(_read_body),
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
@@ -152,7 +156,10 @@ def delete_my_account(
             status_code=400,
             detail='To delete your account, send {"confirm": "DELETE"}.',
         )
+    tokens = apple_tokens(current_user.id, session)
     delete_account(current_user, session)
+    if tokens:
+        background.add_task(revoke_apple_tokens, tokens)
 
 
 @router.post("/me/export", status_code=202)

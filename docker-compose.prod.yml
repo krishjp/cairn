@@ -35,6 +35,13 @@ x-backend: &backend
     # A sign-in for app store reviewers. Off unless both are set
     REVIEW_EMAIL:
     REVIEW_CODE:
+    # Google and Apple sign-in. Each is offered once all of its values are set
+    GOOGLE_CLIENT_ID:
+    GOOGLE_CLIENT_SECRET:
+    APPLE_TEAM_ID:
+    APPLE_KEY_ID:
+    APPLE_PRIVATE_KEY:
+    APPLE_SERVICES_ID:
 
 services:
   db:

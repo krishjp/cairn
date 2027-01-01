@@ -225,10 +225,17 @@ class AuthIdentity(SQLModel, table=True):
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
-    provider: str = Field(sa_column=Column(Text, nullable=False))  # "email" for now
+    # "email", "google" or "apple"
+    provider: str = Field(sa_column=Column(Text, nullable=False))
     # For "email", the normalized address. Private: never include it in API output
     # about anyone but the signed-in user.
     subject: str = Field(sa_column=Column(Text, nullable=False))
+    # Apple's, and which of our ids it was given to. Only for ending Apple's access when
+    # the account is deleted
+    refresh_token: Optional[str] = Field(default=None, sa_column=Column(SecretText))
+    client_id: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

@@ -10,6 +10,7 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
+      "usesAppleSignIn": true,
       "icon": "./assets/Ometto.icon",
       "bundleIdentifier": "com.krishjp.cairn",
       "appleTeamId": "75BH58368Y",
@@ -41,6 +42,7 @@
       ],
       "expo-font",
       "expo-web-browser",
+      "expo-apple-authentication",
       "expo-secure-store",
       "expo-sqlite",
       ["expo-image-picker", { "photosPermission": "Ometto opens your photos so you can add them to a review or your profile.", "cameraPermission": false, "microphonePermission": false }],

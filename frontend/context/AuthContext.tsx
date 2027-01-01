@@ -12,6 +12,8 @@ interface User {
   isAdmin: boolean;
   isPrivate: boolean;
   email: string | null;
+  /** Such as "email" and "google". Missing in a session saved by an older version. */
+  signInMethods?: string[];
   stravaLinked: boolean;
   token?: string;
 }
@@ -40,6 +42,7 @@ export function toSessionUser(profile: any, token: string): User {
     isAdmin: profile.is_admin,
     isPrivate: profile.is_private,
     email: profile.email,
+    signInMethods: profile.sign_in_methods,
     stravaLinked: profile.strava_linked,
     token,
   };

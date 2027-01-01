@@ -70,6 +70,16 @@ class Settings(BaseSettings):
     REVIEW_EMAIL: Optional[str] = None
     REVIEW_CODE: Optional[str] = None
 
+    # Google and Apple sign-in. Each is offered once all of its values are set.
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    GOOGLE_CLIENT_SECRET: Optional[str] = None
+    APPLE_TEAM_ID: Optional[str] = None
+    APPLE_KEY_ID: Optional[str] = None
+    # The text of the .p8 file, with \n for its line breaks
+    APPLE_PRIVATE_KEY: Optional[str] = None
+    APPLE_BUNDLE_ID: str = "com.krishjp.cairn"  # For the iOS app
+    APPLE_SERVICES_ID: Optional[str] = None  # For the website
+
     # Header in which a trusted proxy puts the visitor's address, such as
     # CF-Connecting-IP behind Cloudflare. Leave unset without a proxy: visitors could
     # fake the header to get around the sign-in limits.

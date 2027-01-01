@@ -8,7 +8,7 @@ What people do in Ometto, and what should happen in each state. Use it as a chec
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| A1 | New hiker: "Sign In", "Create account", email, code, name, public or private | Lands on an empty feed that says what to do next |
+| A1 | New hiker: "Sign In", "New to Ometto? Create account", email, code, name, public or private | Lands on an empty feed that says what to do next |
 | A2 | Returning hiker: email, code | Lands on the feed; no name question |
 | A3 | Wrong code, then the right one | Clear error, then signed in |
 | A4 | Reload, or close and reopen the app | Still signed in |
@@ -20,6 +20,13 @@ What people do in Ometto, and what should happen in each state. Use it as a chec
 | A10 | Lose the connection or stop the server while using the app, then get it back | What had loaded stays, with the "Offline" label. Within about 15 seconds of coming back, the label goes, and whatever had failed to load does so by itself: the feed, rankings, a trail or a hike, lists of people, a search, hidden activities, parts of a trail. What you were typing stays |
 | A11 | Use the app on a very slow signal, where Ometto takes a few seconds to answer | "Offline" can show while you wait, and goes when the answer comes. Pages still load, each given up to 20 seconds |
 | A12 | On a slow signal, sign out or switch account while something is still loading | Nothing that arrives for the earlier sign-in signs you out, signs that hiker in again, or shows what was theirs |
+| A13 | New hiker: "Continue with Google" or "Continue with Apple", then name, public or private | The name is filled in if they shared it. Lands on the intro. Settings lists the ways to sign in |
+| A14 | Use Google, Apple and an emailed code with one verified address, in any order | Always the same account, with no name question after the first time |
+| A15 | Back out of Google's or Apple's page or sheet | The sign-in screen as it was, with no error |
+| A16 | Google or Apple fails, or the connection goes | A clear error on the sign-in screen, and every way to sign in still works |
+| A17 | Sign up with Apple and hide the email | An account without an email, opened again with Apple |
+| A18 | Delete an account that uses Apple | Ometto is gone from the Apple Account's list of apps, and signing in again starts afresh |
+| A19 | The server has no keys for Google or Apple | Only email is offered |
 
 ## B. Logging a hike
 

@@ -12,6 +12,7 @@ const SECTIONS: LegalSection[] = [
     title: 'What we collect',
     paragraphs: [
       'Account: your email address, your name and username, and your profile photo if you add one.',
+      'Google and Apple: if you sign in with one of them, it gives us an ID for you, and your email address and name if you share them. We never see your password. From Apple we also keep an encrypted token, which we use only to end its access when you delete your account.',
       "Hikes: the hikes you log, record, or import, including their routes, times, distances, and notes.",
       'Reviews: your ratings, comparisons, written reviews, and photos.',
       'People and lists: who you follow and who follows you, who you block, saved trails, and trail names you suggest.',
@@ -53,6 +54,7 @@ const SECTIONS: LegalSection[] = [
     title: 'Companies that help run Ometto',
     paragraphs: [
       'Resend delivers our sign-in emails, so it receives your email address.',
+      'Google or Apple checks who you are if you choose to sign in with it, so it knows that you use Ometto. We send it nothing about your hikes.',
       'Cloudflare carries traffic to our website and server, so it processes your network address and what you send and receive.',
       'If your recording has a gap and you ask to name it as a new route, our server asks an OpenStreetMap query service (Overpass) for the paths around the gap. It receives that map area, not your name, account, or the rest of your track.',
       'Maps and trail pictures are loaded straight from OpenFreeMap, Amazon Web Services (terrain tiles), Wikimedia, and the U.S. Geological Survey (satellite and topographic maps, once you open the map choices on the Explore map). They receive your network address and which map areas or pictures you ask for.',
