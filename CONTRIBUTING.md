@@ -92,7 +92,13 @@ fix: keep the welcome screen from staying blank on slow launches
 - Use a separate commit for what may have to be undone by itself, such as a security fix or a risky migration.
 - Run the tests, and include any tests and documentation that belong with the change.
 - Check `git diff --staged` for secrets, real GPS data and leftover debugging code.
-- Work on a branch with a short descriptive name, such as `strava-optional-and-recorder`, rather than on `main`.
+- Work on a branch rather than on `main`. Name it `<type>/<short-description>`, in lowercase with hyphens, such as `feat/oauth-sign-in`. Don't start it with a person's or a tool's name. The types match the ones in commit messages:
+  - `feat/` for something new
+  - `fix/` for a bug
+  - `docs/` for documentation only
+  - `chore/` for upkeep, such as releases and settings
+  - `deps/` for adding or updating dependencies
+  - `refactor/`, `perf/`, `test/` and `ci/` for work that is only that
 
 ## Project Roadmap
 
