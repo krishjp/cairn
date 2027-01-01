@@ -61,3 +61,17 @@ test('starting at the far end walks the trail the other way', () => {
 test('only the path to a loop is walked twice', () => {
   assert.equal(walkOf(line, { ...there, loop_m: 400 }).meters, 1600);
 });
+
+test('a loop along the way is walked once, and what is past it twice', () => {
+  // 200 m to a loop of 300 m, and 500 m on from it
+  const walk = walkOf(line, { ...there, loop_m: 300, loop_start_m: 200 });
+  assert.equal(walk.meters, 1700);
+  const home = walk.points.slice(line.length).map(([, lat, along]) => [Math.round((lat - 37) / M), along]);
+  assert.deepEqual(home[0], [1000, 1000]);
+  assert.deepEqual(home.at(-4), [500, 1500]);
+  assert.deepEqual(home.at(-3), [200, 1500]);
+  assert.deepEqual(home.at(-1), [0, 1700]);
+  // The other way, the part past it comes first
+  const turned = walkOf(line, { ...there, loop_m: 300, loop_start_m: 200 }, true).points.slice(line.length);
+  assert.deepEqual(turned.map(([, , along]) => along), [1000, 1100, 1200, 1200, 1300, 1400, 1500, 1600, 1700]);
+});

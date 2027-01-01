@@ -236,7 +236,9 @@ def test_a_path_to_a_loop_starts_at_the_road(session, load, path, is_mapped_from
         route = load(line, stops=path)
         assert coords(route) == line[::-1]
         assert facts["loop_m"] > 1000
-        assert line_facts(route) == pytest.approx(facts)
+        turned = line_facts(route)
+        assert turned.pop("loop_start_m") > 200  # After the path to it
+        assert turned == pytest.approx({key: facts[key] for key in turned})
         now = elevation_of(route, None, session)["round_trip_up_m"]
         assert now == pytest.approx(climb, rel=0.05)
 

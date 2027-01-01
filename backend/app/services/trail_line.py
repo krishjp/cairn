@@ -162,6 +162,11 @@ class TrailLine:
         return there_and_back <= ABOUT_AS_FAR * (self.length + self.gap_m)
 
     @property
+    def is_open_loop(self) -> bool:
+        """Whether it is called a loop, and the map has only a part of it."""
+        return self.is_named_loop and self.shape == "out_and_back"
+
+    @property
     def shape(self) -> str:
         """
         "loop" if it ends where it starts, "lollipop" for a path with a loop on it, and

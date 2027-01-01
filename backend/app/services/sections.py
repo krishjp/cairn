@@ -57,7 +57,9 @@ def covers_whole(start_m: float, end_m: float, length_m: float) -> bool:
 def line_facts(route: CanonicalRoute) -> dict:
     """
     What its length needs to be read. `is_one_way` if it ends elsewhere than it starts,
-    and then `loop_m`, the length of the loop on it, which nobody walks twice.
+    and then `loop_m`, the length of the loop on it, which nobody walks twice, and
+    `loop_start_m`, where along the line that is. One that
+    `is_open_loop` is longer than its length, by a part that isn't mapped.
     """
     is_whole = route.parent_id is None
     line = TrailLine.of(route.geometry, name=route.name if is_whole else "")
@@ -65,6 +67,8 @@ def line_facts(route: CanonicalRoute) -> dict:
     return {
         "is_one_way": line.is_one_way,
         "loop_m": loop and loop[1] - loop[0],
+        "loop_start_m": loop and loop[0],
+        "is_open_loop": line.is_open_loop,
         "shape": line.shape,
     }
 

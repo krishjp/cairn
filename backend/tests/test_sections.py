@@ -854,5 +854,7 @@ def test_a_section_is_one_way_even_with_a_loop_in_it(session):
     assert line_facts(section) == {
         "is_one_way": True,
         "loop_m": None,
+        "loop_start_m": None,
+        "is_open_loop": False,
         "shape": "out_and_back",
     }

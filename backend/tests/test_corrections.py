@@ -258,3 +258,14 @@ def test_shapes_told_by_the_older_rule(session, add):
     assert "- 1: out_and_back to loop" in correct(session, dry_run=False)
     session.refresh(loop)
     assert loop.shape == "loop"
+
+
+def test_a_full_hike_that_adds_nothing_goes_into_its_trail(session, add, people):
+    trail = add("Kyhv Peak", osm_id=7)
+    same = add("Kyhv Peak Trail via Rock Canyon", [(-123.8, 47.9995), *SUMMIT])
+    from_road = add("Kyhv Peak Trail via Creek", [(-123.8, 47.995), *SUMMIT])
+    hiked = hike(session, people[0], same)
+    correct(session, dry_run=False)
+    assert hidden(session, same) and not hidden(session, from_road)
+    session.refresh(hiked)
+    assert hiked.canonical_route_id == trail.id

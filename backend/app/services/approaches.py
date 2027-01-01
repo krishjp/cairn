@@ -586,6 +586,8 @@ def add_full_hikes(session: Session, dry_run: bool = False) -> list[str]:
             base = name_via(route.name, way)
             if whole is None or base == route.name:
                 continue
+            if TrailLine.of(whole).length - TrailLine.of(line).length < MIN_WAY_M:
+                continue  # Most of the way there is on the trail already
             if _has_hike_from(way, route, session) or any(
                 is_same_route(way["line"], other["line"]) for other, _ in hikes
             ):

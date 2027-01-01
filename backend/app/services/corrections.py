@@ -31,6 +31,7 @@ from app.models.models import (
     TrailNotice,
     UserRouteRating,
 )
+from app.services.approaches import MIN_WAY_M
 from app.services.hiding import is_liked
 from app.services.official import shares
 from app.services.osm_lines import MIN_TRAIL_M
@@ -212,8 +213,31 @@ def find_duplicates(session: Session) -> list[Duplicate]:
                 lines[found.drop.id], lines[found.keep.id], REACH_M
             )
     hikes = [route for route in shown if _is_full_hike(route)]
-    best |= _same_full_hikes(hikes, session)
+    repeats = _hikes_of_the_same_trail(mapped, hikes, session)
+    for found in repeats.values():
+        after = best.get(found.keep.id)
+        if after and not after.doubt:
+            found.keep = after.keep
+    hikes = [route for route in hikes if route.id not in repeats]
+    best |= repeats | _same_full_hikes(hikes, session)
     return sorted(best.values(), key=lambda found: (bool(found.doubt), found.drop.id))
+
+
+def _hikes_of_the_same_trail(
+    mapped: list[Entry], hikes: list[Entry], session: Session
+) -> dict[int, Duplicate]:
+    """Full hikes whose trail has the way there already, so they add nothing to it."""
+    found: dict[int, Duplicate] = {}
+    for short, long, short_share, long_share in _pairs(mapped + hikes, session):
+        if _is_full_hike(short) == _is_full_hike(long):
+            continue
+        is_near = min(short_share, long_share) >= SAME_FULL_HIKE_SHARE
+        if is_near and long.length_m - short.length_m < MIN_WAY_M:
+            keep, drop, shares_ = long, short, (short_share, long_share)
+            if _is_full_hike(long):
+                keep, drop, shares_ = short, long, (long_share, short_share)
+            found[drop.id] = Duplicate(keep, drop, *shares_, "the trail itself")
+    return found
 
 
 def _same_full_hikes(hikes: list[Entry], session: Session) -> dict[int, Duplicate]:

@@ -91,3 +91,10 @@ def test_a_short_path_to_a_loop_is_walked_twice():
     trail = line((0, 0), *ring, ring[0], name="Grizzly Giant Loop Trail")
     assert trail.gap_m < 0.1 * trail.length
     assert trail.shape == "lollipop"
+
+
+def test_a_loop_that_is_half_mapped():
+    half = circle(4000, 0.5)
+    assert line(*half, name="Farley Lake Loop Trail").is_open_loop
+    assert not line(*half, name="Farley Lake Trail").is_open_loop
+    assert not line(*circle(4000, 0.1), name="Farley Lake Loop Trail").is_open_loop
