@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import { Colors } from '../constants/Colors';
-import { Radius } from '../constants/Layout';
+import { HEADING_SCALE, Radius, SIGN_IN_BUTTON } from '../constants/Layout';
 import type { Provider } from '../lib/handoff';
 
 interface Props {
@@ -27,7 +27,7 @@ export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
       {providers.map((provider) => (
         <TouchableOpacity
           key={provider}
-          style={[styles.button, disabled && styles.disabled]}
+          style={[styles.button, provider === 'apple' && styles.apple, disabled && styles.disabled]}
           onPress={() => onPress(provider)}
           disabled={disabled}
           accessibilityRole="button"
@@ -36,7 +36,7 @@ export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
           <View style={styles.logo}>
             {provider === busy ? <ActivityIndicator size="small" color={Colors.text} /> : provider === 'apple' ? <Ionicons name="logo-apple" size={23} color="#FFFFFF" style={styles.appleLogo} aria-hidden /> : <GoogleLogo />}
           </View>
-          <Text style={styles.label}>Continue with {provider === 'apple' ? 'Apple' : 'Google'}</Text>
+          <Text style={styles.label} maxFontSizeMultiplier={HEADING_SCALE}>Continue with {provider === 'apple' ? 'Apple' : 'Google'}</Text>
         </TouchableOpacity>
       ))}
     </View>
@@ -59,10 +59,12 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
   line: { flex: 1, height: 1, backgroundColor: Colors.border },
   orText: { color: Colors.textSecondary, fontSize: 14 },
-  button: { height: 56, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#131314', borderWidth: 1, borderColor: Colors.border },
+  button: { height: SIGN_IN_BUTTON.height, borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#131314', borderWidth: 1, borderColor: Colors.border },
+  // Apple allows only black or white
+  apple: { backgroundColor: '#000000' },
   logo: { width: 24, alignItems: 'center' },
   // The leaf makes it look lower than it is
   appleLogo: { marginTop: -3 },
-  label: { color: Colors.text, fontSize: 16, fontWeight: '600' },
+  label: { color: '#FFFFFF', fontSize: SIGN_IN_BUTTON.fontSize, fontWeight: '600' },
   disabled: { opacity: 0.5 },
 });

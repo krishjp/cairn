@@ -14,11 +14,10 @@ import { signUp } from '../../lib/signUp';
 import { continueWith, finishHandoff } from '../../lib/socialLogin';
 import { storage } from '../../lib/storage';
 import { STRAVA_ENABLED } from '../../lib/strava';
-import { Radius, Spacing } from '../../constants/Layout';
+import { HEADING_SCALE, Radius, SIGN_IN_BUTTON, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HEADING_SCALE } from '../../constants/Layout';
 
 type Step = 'email' | 'code' | 'link' | 'name';
 
@@ -259,7 +258,7 @@ export default function EmailAuth() {
               // On a phone the keyboard would cover the other ways to sign in
               autoFocus={Platform.OS === 'web'}
             />
-            <PrimaryButton label={isCreating ? 'Verify email' : 'Email me a link'} onPress={sendEmail} isBusy={isBusy && !busyProvider} disabled={isBusy || !email.trim()} />
+            <PrimaryButton label={isCreating ? 'Verify email' : 'Email me a link'} onPress={sendEmail} isBusy={isBusy && !busyProvider} disabled={isBusy || !email.trim()} isSignIn />
             <SocialButtons providers={offered(providers, Platform.OS === 'ios')} onPress={useProvider} disabled={isBusy} busy={busyProvider} />
           </>
         )}
@@ -373,16 +372,17 @@ function Field({ style, ...props }: TextInputProps) {
   );
 }
 
-function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean }) {
+/** `isSignIn` is for the one above Apple's and Google's, to be their size. */
+function PrimaryButton({ label, onPress, isBusy, disabled, isSignIn }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean; isSignIn?: boolean }) {
   return (
     <TouchableOpacity
-      style={[styles.button, (disabled || isBusy) && { opacity: 0.5 }]}
+      style={[styles.button, isSignIn && { height: SIGN_IN_BUTTON.height }, (disabled || isBusy) && { opacity: 0.5 }]}
       onPress={onPress}
       disabled={disabled || isBusy}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={styles.buttonText}>{label}</Text>}
+      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={[styles.buttonText, isSignIn && { fontSize: SIGN_IN_BUTTON.fontSize }]} maxFontSizeMultiplier={isSignIn ? HEADING_SCALE : undefined}>{label}</Text>}
     </TouchableOpacity>
   );
 }
