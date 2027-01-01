@@ -300,6 +300,11 @@ class CanonicalRoute(SQLModel, table=True):
     difficulty_rating: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
     )
+    # Metres on each grade of the SAC scale, as the map has it: {"hiking": 622.0}. Parts
+    # without a grade aren't in it, and None is for not looked up. See services.sac_scale.
+    sac_scale: Optional[dict] = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True), nullable=True)
+    )
     rating_score: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
     rating_mu: float = Field(default=5.0, sa_column=Column(Float, nullable=False))
     rating_sigma: float = Field(default=1.5, sa_column=Column(Float, nullable=False))

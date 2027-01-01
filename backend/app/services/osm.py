@@ -50,6 +50,7 @@ from app.services.osm_files import (
 from app.services.osm_lines import MIN_TRAIL_M, join_ways, main_ways, named_trails
 from app.services.sections import get_or_create_section, move_points, move_sections
 from app.services.trail_lock import changing_trails
+from app.services.sac_scale import grades_of
 from app.services.trail_line import (
     METERS_PER_DEGREE,
     TrailLine,
@@ -750,6 +751,10 @@ def import_trail(
     route.aliases = "\n".join(aliases) or None
     route.geometry = from_shape(line, srid=4326)
     route.length_m = trail.length
+    # An agency's line isn't on the paths of the map
+    is_official = not is_new and used_line(route, session) is not None
+    on_map = osm_element_to_line(element) if is_official else line
+    route.sac_scale = grades_of(element, on_map.coords)
     if is_new and why_hidden:
         route.is_inactive = True
         logger.info(f"Hid {name} ({osm_id}), which is {why_hidden}.")
