@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { PageScroll } from '../../components/PageScroll';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
@@ -8,6 +8,7 @@ import { SCROLL_EDGES, Screen } from '../../components/Screen';
 import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
+import { signUp } from '../../lib/signUp';
 import { storage } from '../../lib/storage';
 import { STRAVA_ENABLED } from '../../lib/strava';
 import { Radius, Spacing } from '../../constants/Layout';
@@ -31,6 +32,10 @@ const INTRO: Record<Step, { word: string; part: string; definition: string }> = 
   link: { word: 'sign in', part: 'verb', definition: 'Checking your link.' },
   name: { word: 'welcome', part: 'noun', definition: 'Your email is verified. What should other hikers call you?' },
 };
+const PRIVACY = [
+  { isPrivate: false, title: 'Public', detail: 'Anyone can follow you. New rankings are for everyone by default.' },
+  { isPrivate: true, title: 'Private', detail: 'You approve who follows you. New rankings are for friends only by default.' },
+];
 // The same steps either way: the address is checked before there is any account
 const CREATE_INTRO = { word: 'create account', part: 'verb', definition: "Enter your email. We'll send a link and a code to check it's yours before the account is made." };
 
@@ -51,6 +56,8 @@ export default function EmailAuth() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  // Nothing is picked for them
+  const [isPrivate, setIsPrivate] = useState<boolean | null>(null);
   const [signupToken, setSignupToken] = useState('');
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const request = useRef<string | null>(null);
@@ -113,6 +120,7 @@ export default function EmailAuth() {
         setLinkEmail(result.email);
       } else {
         setSignupToken(result.signup_token);
+        setIsPrivate(null); // A choice made for another email isn't carried over
         setStep('name');
       }
     });
@@ -123,15 +131,10 @@ export default function EmailAuth() {
     if (digits.length === CODE_LENGTH && digits !== code) verify({ request: request.current, code: digits });
   };
 
-  const signUp = () =>
+  const createAccount = () =>
     run(async () => {
-      await finish(
-        await apiRequest('/auth/email/signup', {
-          method: 'POST',
-          body: { signup_token: signupToken, display_name: name },
-        }),
-        true
-      );
+      if (isPrivate === null) return;
+      await finish(await signUp(signupToken, name, isPrivate), true);
     });
 
   const startOver = () => {
@@ -227,16 +230,40 @@ export default function EmailAuth() {
               placeholder="Your name"
               value={name}
               onChangeText={setName}
-              onSubmitEditing={signUp}
               autoComplete="name"
               textContentType="name"
               autoCapitalize="words"
               maxLength={50}
             />
-            <PrimaryButton label="Create account" onPress={signUp} isBusy={isBusy} disabled={!name.trim()} />
-            <Text style={styles.agreement}>By creating an account you agree to the Terms of Use and Privacy Policy.</Text>
-            <QuietButton label="Read the Terms of Use" onPress={() => router.push('/terms')} />
-            <QuietButton label="Read the Privacy Policy" onPress={() => router.push('/privacy')} />
+            <Text style={styles.question}>Should your account be public or private?</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel="Should your account be public or private?" style={styles.options}>
+              {PRIVACY.map((option) => {
+                const isChosen = option.isPrivate === isPrivate;
+                return (
+                  <TouchableOpacity
+                    key={option.title}
+                    style={[styles.option, isChosen && styles.optionChosen]}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsPrivate(option.isPrivate);
+                    }}
+                    disabled={isBusy}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${option.title}. ${option.detail}`}
+                    accessibilityState={{ checked: isChosen }}
+                    aria-checked={isChosen}
+                  >
+                    <Ionicons name={isChosen ? 'radio-button-on' : 'radio-button-off'} size={22} color={isChosen ? Colors.primary : Colors.textSecondary} aria-hidden />
+                    <View style={styles.optionText}>
+                      <Text style={styles.optionTitle}>{option.title}</Text>
+                      <Text style={styles.optionDetail}>{option.detail}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={styles.hint}>You can change this in settings, and choose who sees each ranking.</Text>
+            <PrimaryButton label="Create account" onPress={createAccount} isBusy={isBusy} disabled={!name.trim() || isPrivate === null} />
           </>
         )}
 
@@ -249,6 +276,15 @@ export default function EmailAuth() {
         {step === 'email' && isCreating && <QuietButton label="Already have an account? Sign in" onPress={() => switchTo(false)} />}
         {STRAVA_ENABLED && step === 'email' && !isCreating && (
           <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
+        )}
+        {step === 'name' && (
+          <View style={styles.policies}>
+            <Text style={styles.agreement}>By creating an account you agree to the Terms of Use and Privacy Policy.</Text>
+            <View style={styles.policyLinks}>
+              <QuietButton label="Terms of Use" onPress={() => router.push('/terms')} style={styles.policyLink} />
+              <QuietButton label="Privacy Policy" onPress={() => router.push('/privacy')} style={styles.policyLink} />
+            </View>
+          </View>
         )}
       </PageScroll>
     </Screen>
@@ -284,9 +320,9 @@ function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; on
   );
 }
 
-function QuietButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+function QuietButton({ label, onPress, disabled, style }: { label: string; onPress: () => void; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
   return (
-    <TouchableOpacity style={[styles.quiet, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled} accessibilityRole="button">
+    <TouchableOpacity style={[styles.quiet, style, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled} accessibilityRole="button">
       <Text style={styles.quietText}>{label}</Text>
     </TouchableOpacity>
   );
@@ -308,7 +344,18 @@ const styles = StyleSheet.create({
   outlined: { height: 56, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
   outlinedText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },
-  agreement: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 16 },
+  question: { color: Colors.text, fontSize: 16, fontWeight: '600', marginTop: 12, marginBottom: 12 },
+  options: { gap: 8 },
+  option: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.control },
+  optionChosen: { borderColor: Colors.primary, backgroundColor: Colors.surfaceSecondary },
+  optionText: { flex: 1, minWidth: 0 },
+  optionTitle: { fontSize: 16, fontWeight: '600', color: Colors.text },
+  optionDetail: { fontSize: 14, lineHeight: 19, color: Colors.textSecondary, marginTop: 2 },
+  hint: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 12, marginBottom: 20 },
+  agreement: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18 },
+  policies: { marginTop: 16 },
+  policyLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24 },
+  policyLink: { marginTop: 0 },
   quiet: { minHeight: 44, justifyContent: 'center', marginTop: 12 },
   quietText: { color: Colors.primary, fontSize: 14, fontWeight: '600' },
 });

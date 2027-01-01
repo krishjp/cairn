@@ -8,7 +8,7 @@ What people do in Ometto, and what should happen in each state. Use it as a chec
 
 | ID | Flow | Expected |
 | --- | --- | --- |
-| A1 | New hiker: "Sign In", "Create account", email, code, name | Lands on an empty feed that says what to do next |
+| A1 | New hiker: "Sign In", "Create account", email, code, name, public or private | Lands on an empty feed that says what to do next |
 | A2 | Returning hiker: email, code | Lands on the feed; no name question |
 | A3 | Wrong code, then the right one | Clear error, then signed in |
 | A4 | Reload, or close and reopen the app | Still signed in |
