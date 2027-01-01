@@ -69,7 +69,9 @@ def delete_account(user: User, session: Session) -> None:
     )
     # Kept without an owner until Apple has been told, see revoke_apple_tokens
     session.exec(
-        update(AppleToken).where(AppleToken.user_id == user.id).values(user_id=None)
+        update(AppleToken)
+        .where(AppleToken.user_id == user.id)
+        .values(user_id=None, subject=None)
     )
     for column in OWNED:
         session.exec(delete(column.class_).where(column == user.id))

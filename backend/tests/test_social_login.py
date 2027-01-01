@@ -442,6 +442,17 @@ def test_the_link_in_the_email_connects_too(anon, provider):
     assert joined["user"]["sign_in_methods"] == ["email", "google"]
 
 
+def test_an_earlier_link_connects_once_they_agree(anon, provider):
+    sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    _, link, _ = start(anon, asked["email"])
+    newer = request_of(start(anon, asked["email"])[0])
+    opened = {"token": token_of(link), "connect": asked["connect"]}
+    assert verify(anon, **opened, request=newer).json()["status"] == "confirm"
+    joined = verify(anon, **opened, confirmed=True).json()
+    assert joined["user"]["sign_in_methods"] == ["email", "google"]
+
+
 def test_such_an_address_needs_a_code_to_sign_up(anon, provider, session):
     asked = enter(anon, provider, name="Ada Lovelace", **ELSEWHERE)
     answer = prove(anon, asked)
@@ -697,6 +708,17 @@ def test_deleting_the_account_ends_apples_access(anon, provider, session):
     assert sheet(anon, provider).json()["status"] == "new"
 
 
+def test_two_apple_accounts_on_one_account_are_both_ended(anon, provider, session):
+    made = create(anon, sheet(anon, provider).json())
+    # Someone can move their address to another Apple Account
+    other = sheet(anon, provider, sub="apple-ada-2").json()
+    assert other["user"]["id"] == made["user"]["id"]
+    tokens = set(session.exec(select(AppleToken.refresh_token)).all())
+    assert len(tokens) == 2
+    leave(anon, made)
+    assert {token for _, token in provider.revoked} == tokens
+
+
 @pytest.mark.parametrize("again", ["sheet", "website", "deletion"])
 def test_apple_is_told_later_if_it_didnt_answer(
     anon, provider, session, no_wait, again
@@ -706,8 +728,10 @@ def test_apple_is_told_later_if_it_didnt_answer(
     provider.revoke_status = 500
     leave(anon, made)
     assert len(provider.revoked) == 3
-    kept = session.exec(select(AppleToken.user_id, AppleToken.refresh_token)).all()
-    assert kept == [(None, tokens[BUNDLE])]
+    kept = session.exec(
+        select(AppleToken.user_id, AppleToken.subject, AppleToken.refresh_token)
+    ).all()
+    assert kept == [(None, None, tokens[BUNDLE])]
 
     provider.revoke_status, provider.revoked = 200, []
     if again == "sheet":

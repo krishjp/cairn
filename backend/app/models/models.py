@@ -241,11 +241,15 @@ class AppleToken(SQLModel, table=True):
 
     __tablename__ = "apple_tokens"
     __table_args__ = (
-        UniqueConstraint("user_id", "client_id", name="uq_apple_tokens_client"),
+        UniqueConstraint(
+            "user_id", "subject", "client_id", name="uq_apple_tokens_client"
+        ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    # None once the account is deleted, until Apple has been told
+    # Both are None once the account is deleted, until Apple has been told
     user_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id")
+    # As in auth_identities, where one account can have two from Apple
+    subject: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
     client_id: str = Field(sa_column=Column(Text, nullable=False))
     refresh_token: str = Field(sa_column=Column(SecretText, nullable=False))
     created_at: datetime = Field(default_factory=datetime.utcnow)

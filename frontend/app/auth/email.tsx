@@ -77,6 +77,8 @@ export default function EmailAuth() {
   const [signupToken, setSignupToken] = useState('');
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const request = useRef<string | null>(null);
+  // Kept for when the link has to be confirmed first
+  const linkConnect = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const busy = useRef(false);
@@ -84,9 +86,10 @@ export default function EmailAuth() {
   useEffect(() => {
     if (!linkToken) return;
     setStep('link');
-    Promise.all([REQUEST_KEY, CONNECT_KEY].map((key) => storage.get(key).catch(() => null))).then(([saved, connecting]) =>
-      verify({ token: linkToken, request: saved, connect: connecting ?? undefined })
-    );
+    Promise.all([REQUEST_KEY, CONNECT_KEY].map((key) => storage.get(key).catch(() => null))).then(([saved, connecting]) => {
+      linkConnect.current = connecting ?? undefined;
+      verify({ token: linkToken, request: saved, connect: linkConnect.current });
+    });
   }, [linkToken]);
 
   // Back from Google or Apple in a browser
@@ -200,6 +203,7 @@ export default function EmailAuth() {
     setError(null);
     setLinkEmail(null);
     setConnect(null);
+    linkConnect.current = undefined;
     storage.remove(CONNECT_KEY).catch(() => {});
     setStep('email');
     router.setParams({ token: undefined });
@@ -281,7 +285,7 @@ export default function EmailAuth() {
           </>
         )}
         {step === 'link' && linkToken && linkEmail && !error && (
-          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true })} isBusy={isBusy} />
+          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true, connect: linkConnect.current })} isBusy={isBusy} />
         )}
         {step === 'name' && (
           <>

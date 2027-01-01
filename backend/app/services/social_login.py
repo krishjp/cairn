@@ -350,7 +350,9 @@ def _store_apple_token(person: Person, user_id, session: Session) -> None:
     if not person.refresh_token:
         return
     values = {"refresh_token": person.refresh_token}
-    row = AppleToken(user_id=user_id, client_id=person.client_id, **values)
+    row = AppleToken(
+        user_id=user_id, subject=person.subject, client_id=person.client_id, **values
+    )
     session.exec(
         insert(AppleToken)
         .values(**row.model_dump())

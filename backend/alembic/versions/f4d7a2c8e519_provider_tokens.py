@@ -18,10 +18,13 @@ def upgrade() -> None:
         "apple_tokens",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), nullable=True),
+        sa.Column("subject", sa.Text(), nullable=True),
         sa.Column("client_id", sa.Text(), nullable=False),
         sa.Column("refresh_token", sa.String(), nullable=False),
         sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.UniqueConstraint("user_id", "client_id", name="uq_apple_tokens_client"),
+        sa.UniqueConstraint(
+            "user_id", "subject", "client_id", name="uq_apple_tokens_client"
+        ),
     )
 
 
