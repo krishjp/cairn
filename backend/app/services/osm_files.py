@@ -201,7 +201,11 @@ def paths_named(
         tags = found.tags
         if found.is_relation():
             if tags.get("route") == "hiking":
-                members = [{"ref": m.ref} for m in found.members if m.type == "w"]
+                members = [
+                    {"type": "way", "ref": m.ref}
+                    for m in found.members
+                    if m.type == "w"
+                ]
                 routes.append({"tags": dict(tags), "members": members})
         elif (
             found.is_way()

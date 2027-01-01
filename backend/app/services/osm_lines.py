@@ -8,6 +8,7 @@ from typing import Optional
 import shapely
 
 from app.services.trail_line import GEOD, geodesic_length
+from app.services.trail_names import have_same_name, name_key, trail_number
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,10 @@ MAX_GAP_M = 100.0
 MAX_SEARCH_STEPS = 50_000
 # Ways with the same name this close are one trail, about MAX_GAP_M in degrees
 SAME_TRAIL_DEGREES = 0.001
+# Pieces that are this much beside each other don't go on from one another
+MAX_BESIDE_SHARE = 0.5
+# About a metre
+ON_LINE_DEGREES = 0.00001
 # Named paths shorter than this aren't worth a page of their own
 MIN_TRAIL_M = 400.0
 
@@ -63,16 +68,22 @@ def join_ways(ways: list[Line]) -> Line:
 
 
 def _join_in_order(ways: list[Line]) -> Optional[Line]:
-    """The common case: members listed in walking order, some of them reversed."""
+    """
+    The common case: members listed in walking order, some of them reversed. Not if one
+    starts from a place the line has passed: going back there from its end isn't a gap.
+    """
     if len(ways) == 1:
         return list(ways[0])
     for first in (ways[0], ways[0][::-1]):
-        line = list(first)
+        line, passed = list(first), set(first)
         for way in ways[1:]:
             to_start, to_end = _distance(line[-1], way[0]), _distance(line[-1], way[-1])
             if min(to_start, to_end) > MAX_GAP_M:
                 break
             way = way if to_start <= to_end else way[::-1]
+            if way[0] != line[-1] and way[0] in passed:
+                break
+            passed.update(way)
             line.extend(way[1:] if way[0] == line[-1] else way)
         else:
             return line
@@ -216,6 +227,37 @@ def _start_like(line: Line, first_way: Line) -> Line:
     )
 
 
+def join_pieces(line: Line, other: Line) -> Optional[Line]:
+    """
+    Two pieces of a trail as one line, if one goes on where the other ends. None if they
+    branch, or run beside each other, so that a part of one would be lost or hiked twice.
+    """
+    # Flat at its ends, where the other one goes on
+    near = shapely.LineString(line).buffer(SAME_TRAIL_DEGREES, cap_style="flat")
+    beside = shapely.LineString(other)
+    if beside.intersection(near).length > MAX_BESIDE_SHARE * beside.length:
+        return None
+    whole = join_ways([line, other])
+    return whole if _has_all(whole, [line, other]) else None
+
+
+def _has_all(whole: Line, parts: list[Line]) -> bool:
+    """Whether lines are in a longer one, which can be long and still miss an end."""
+    near = shapely.LineString(whole).buffer(ON_LINE_DEGREES)
+    return (
+        all(
+            shapely.LineString(part).difference(near).length <= ON_LINE_DEGREES
+            for part in parts
+        )
+        and geodesic_length(whole) >= sum(map(geodesic_length, parts)) - 1
+    )
+
+
+def is_one_name(names: list[str]) -> bool:
+    """Whether names can all be of one trail. #1 and #2 can't, whatever else is there."""
+    return all(have_same_name(a, b) for a, b in combinations(names, 2))
+
+
 def is_closed(tags: dict) -> bool:
     """Whether hikers may not use it. What is said of them counts before the rest."""
     foot = tags.get("foot")
@@ -230,15 +272,15 @@ def named_trails(
     """
     Trails that OSM has only as paths with a name, in any number of pieces. Each is
     returned as a relation of its ways, with minus the lowest way's id as its own, so
-    it can't be taken for a real relation. Left out if a hiking route of that name has
-    the same ways. Those closed to the public are only returned with `closed`, alone.
+    it can't be taken for a real relation. Left out if a hiking route of that name, in
+    any spelling, has the same ways. Those closed to the public are only returned with
+    `closed`, alone.
     """
-    in_route = {
-        (member["ref"], relation.get("tags", {}).get("name", "").casefold())
-        for relation in relations
-        for member in relation.get("members", [])
-        if "ref" in member
-    }
+    routes_of = defaultdict(set)
+    for relation in relations:
+        for member in relation.get("members", []):
+            if member.get("type") == "way" and "ref" in member:
+                routes_of[member["ref"]].add(_names(relation.get("tags", {})))
     by_name = defaultdict(dict)
     for way in ways:
         tags = way.get("tags", {})
@@ -248,7 +290,7 @@ def named_trails(
         if name and len(points) > 1 and not is_street and is_closed(tags) == closed:
             by_name[name.casefold()][way["id"]] = (way, shapely.LineString(points))
 
-    trails = []
+    groups = []
     for name, found in by_name.items():
         # Different trails can share a name, so only nearby ways belong together
         ids = sorted(found)
@@ -265,25 +307,97 @@ def named_trails(
                     near = tree.query(lines[i], "dwithin", SAME_TRAIL_DEGREES)
                     pending.extend(near.tolist())
             members = [found[ids[i]][0] for i in sorted(group)]
-            if any((way["id"], name) in in_route for way in members):
+            if any(
+                route[0] and is_one_name([*route, *_names(way["tags"])])
+                for way in members
+                for route in routes_of[way["id"]]
+            ):
                 continue
-            if sum(geodesic_length(lines[i].coords) for i in group) < MIN_TRAIL_M:
-                continue
-            trails.append(
-                {
-                    "type": "relation",
-                    "id": -members[0]["id"],
-                    "tags": members[0]["tags"],
-                    "members": [
-                        {
-                            "type": "way",
-                            "ref": way["id"],
-                            "role": "",
-                            "tags": way["tags"],
-                            "geometry": way["geometry"],
-                        }
-                        for way in members
-                    ],
-                }
-            )
-    return trails
+            groups.append(members)
+    return [
+        {
+            "type": "relation",
+            "id": -members[0]["id"],
+            "tags": members[0]["tags"],
+            "members": [_member(way) for way in members],
+        }
+        for members in _with_other_spellings(groups)
+        if sum(geodesic_length(_points(way)) for way in members) >= MIN_TRAIL_M
+    ]
+
+
+def _names(tags: dict) -> tuple[str, ...]:
+    """A trail's name, and the same with a number if it has that as another name."""
+    name = tags.get("name", "").strip()
+    others = (other.strip() for other in tags.get("alt_name", "").split(";"))
+    return name, *(
+        other
+        for other in others
+        if trail_number(other) and name_key(other) == name_key(name)
+    )
+
+
+def _points(way: dict) -> Line:
+    return [(p["lon"], p["lat"]) for p in way["geometry"] if p]
+
+
+def _member(way: dict) -> dict:
+    kept = {"tags": way["tags"], "geometry": way["geometry"]}
+    return {"type": "way", "ref": way["id"], "role": "", **kept}
+
+
+def _names_of(ways: list[dict]) -> list[str]:
+    """The first is the name of the first way."""
+    return list(dict.fromkeys(name for way in ways for name in _names(way["tags"])))
+
+
+def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
+    """
+    Puts "Stewart" and "Stewart Trail" together where one goes on from the other. Named
+    after the longest. Each group is the ways of one trail, by id.
+    """
+    by_key = defaultdict(list)
+    for members in groups:
+        by_key[name_key(members[0]["tags"]["name"])].append(members)
+    done = []
+    for found in by_key.values():
+        if (
+            len({members[0]["tags"]["name"].strip().casefold() for members in found})
+            < 2
+        ):
+            done += found
+            continue
+        pieces = [(join_ways([_points(w) for w in ways]), ways) for ways in found]
+        pieces.sort(key=lambda piece: -geodesic_length(piece[0]))
+        while pieces:
+            line, ways = pieces.pop(0)
+            names, parts, i = _names_of(ways), [line], 0
+            title = names[0]
+            ways = list(ways)
+            while i < len(pieces):
+                other, more = pieces[i]
+                theirs = _names_of(more)
+                whole = is_one_name([*names, *theirs]) and join_pieces(line, other)
+                if whole:  # Their branches can make another way through the longest
+                    by_id = sorted([*ways, *more], key=lambda way: way["id"])
+                    every = join_ways([_points(way) for way in by_id])
+                    if not _has_all(every, [*parts, other]):
+                        whole = None
+                if whole:
+                    line, i = whole, 0
+                    parts.append(other)
+                    ways += more
+                    names += theirs
+                    pieces.remove((other, more))
+                else:
+                    i += 1
+            ways.sort(key=lambda way: way["id"])
+            if len(parts) > 1:  # Its first way gives the trail its name
+                tags = {**ways[0]["tags"], "name": title}
+                others = [*tags.get("alt_name", "").split(";"), *names]
+                others = dict.fromkeys(other.strip() for other in others)
+                # Also what the others are called, so that their numbers stay known
+                tags["alt_name"] = ";".join(n for n in others if n and n != title)
+                ways[0] = {**ways[0], "tags": tags}
+            done.append(ways)
+    return done

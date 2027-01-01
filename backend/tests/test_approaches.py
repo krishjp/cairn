@@ -31,7 +31,7 @@ from app.services.approaches import (
     start_at,
 )
 from app.services.trail_line import TrailLine
-from app.services.trail_rules import have_same_name, name_via
+from app.services.trail_names import have_same_name, name_via
 
 API = "/api/v1"
 # A trail 3.3 km north from a road, with a short one going on from its end. 0.01
@@ -391,6 +391,19 @@ def test_a_way_from_a_bare_road_still_waits(client, session, load):
     load(access=ACCESS[:2])
     assert add_full_hikes(session) == []
     assert waiting(client)["total"] == 2  # Neither short trail has a named start
+
+
+def test_a_way_there_that_the_trail_has_already_adds_no_hike(session, load):
+    parking = place(15, VALLEY[0], amenity="parking", name="Valley Parking")
+    route = load(access=[*ACCESS, parking])
+    approach = session.get(TrailApproach, route.id)
+    line = list(to_shape(route.geometry).coords)
+    lon, lat = line[0][:2]
+    short = [(lon, lat - 0.001), (lon, lat)]
+    approach.ways = [{**way, "line": short} for way in approach.ways]
+    session.add(approach)
+    session.flush()
+    assert add_full_hikes(session, dry_run=True) == []
 
 
 def test_a_start_along_the_same_way_adds_no_second_hike(session, load):

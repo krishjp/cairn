@@ -19,7 +19,7 @@ from sqlmodel import Session, func, select, update
 
 from app.core.db import engine
 from app.models.models import CanonicalRoute
-from app.services.trail_rules import without_via
+from app.services.trail_names import without_via
 
 URL = "https://en.wikipedia.org/w/api.php"
 HEADERS = {"User-Agent": "Ometto-Project/1.0"}

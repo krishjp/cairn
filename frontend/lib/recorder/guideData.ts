@@ -11,7 +11,7 @@ export interface Guide {
   points: TrailPoint[];
 }
 
-const KEPT = ['length_m', 'is_one_way', 'loop_m', 'parent', 'elevation', 'elevation_profile', 'elevation_at'];
+const KEPT = ['length_m', 'is_one_way', 'loop_m', 'loop_start_m', 'is_open_loop', 'parent', 'elevation', 'elevation_profile', 'elevation_at'];
 
 export function guideOf(trail: any, line: LinePoint[], points: TrailPoint[]): Guide {
   return { id: trail.id, name: trail.name, trail: Object.fromEntries(KEPT.map((key) => [key, trail[key]])), line, points };

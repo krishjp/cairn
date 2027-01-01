@@ -16,7 +16,8 @@ from app.models.models import (
 )
 from app.services import osm_files
 from app.services.osm_lines import named_trails
-from app.services.trail_rules import MOST_OF_TRAIL, why_not_a_walk, without_via
+from app.services.trail_names import without_via
+from app.services.trail_rules import MOST_OF_TRAIL, why_not_a_walk
 
 # Degrees. A trail's own points are in the line of each other way to it, but for rounding
 SAME_PLACE = 1e-4
