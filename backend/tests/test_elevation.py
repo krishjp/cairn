@@ -235,7 +235,7 @@ def test_a_path_to_a_loop_is_charted_as_it_is_walked(session):
     session.add(route)
     session.flush()
     line = TrailLine.of(route.geometry)
-    path, _ = line.end_loop
+    path, _ = line.inner_loop
     # Climbs along the path, and is level round the loop
     steps = int(line.length // elevation.STEP_M) + 2
     heights = [100 + min(i * elevation.STEP_M, path) / 10 for i in range(steps)]

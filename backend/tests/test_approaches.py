@@ -31,7 +31,7 @@ from app.services.approaches import (
     start_at,
 )
 from app.services.trail_line import TrailLine
-from app.services.trail_rules import have_same_name, name_via
+from app.services.trail_names import have_same_name, name_via
 
 API = "/api/v1"
 # A trail 3.3 km north from a road, with a short one going on from its end. 0.01

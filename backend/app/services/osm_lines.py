@@ -8,6 +8,7 @@ from typing import Optional
 import shapely
 
 from app.services.trail_line import GEOD, geodesic_length
+from app.services.trail_names import have_same_name
 
 logger = logging.getLogger(__name__)
 
@@ -63,16 +64,22 @@ def join_ways(ways: list[Line]) -> Line:
 
 
 def _join_in_order(ways: list[Line]) -> Optional[Line]:
-    """The common case: members listed in walking order, some of them reversed."""
+    """
+    The common case: members listed in walking order, some of them reversed. Not if one
+    starts from a place the line has passed: going back there from its end isn't a gap.
+    """
     if len(ways) == 1:
         return list(ways[0])
     for first in (ways[0], ways[0][::-1]):
-        line = list(first)
+        line, passed = list(first), set(first)
         for way in ways[1:]:
             to_start, to_end = _distance(line[-1], way[0]), _distance(line[-1], way[-1])
             if min(to_start, to_end) > MAX_GAP_M:
                 break
             way = way if to_start <= to_end else way[::-1]
+            if way[0] != line[-1] and (way[0] in passed or way[-1] in passed):
+                break
+            passed.update(way)
             line.extend(way[1:] if way[0] == line[-1] else way)
         else:
             return line
@@ -230,15 +237,15 @@ def named_trails(
     """
     Trails that OSM has only as paths with a name, in any number of pieces. Each is
     returned as a relation of its ways, with minus the lowest way's id as its own, so
-    it can't be taken for a real relation. Left out if a hiking route of that name has
-    the same ways. Those closed to the public are only returned with `closed`, alone.
+    it can't be taken for a real relation. Left out if a hiking route of that name, in
+    any spelling, has the same ways. Those closed to the public are only returned with
+    `closed`, alone.
     """
-    in_route = {
-        (member["ref"], relation.get("tags", {}).get("name", "").casefold())
-        for relation in relations
-        for member in relation.get("members", [])
-        if "ref" in member
-    }
+    routes_of = defaultdict(set)
+    for relation in relations:
+        for member in relation.get("members", []):
+            if "ref" in member:
+                routes_of[member["ref"]].add(relation.get("tags", {}).get("name", ""))
     by_name = defaultdict(dict)
     for way in ways:
         tags = way.get("tags", {})
@@ -265,7 +272,11 @@ def named_trails(
                     near = tree.query(lines[i], "dwithin", SAME_TRAIL_DEGREES)
                     pending.extend(near.tolist())
             members = [found[ids[i]][0] for i in sorted(group)]
-            if any((way["id"], name) in in_route for way in members):
+            if any(
+                route and have_same_name(route, name)
+                for way in members
+                for route in routes_of[way["id"]]
+            ):
                 continue
             if sum(geodesic_length(lines[i].coords) for i in group) < MIN_TRAIL_M:
                 continue

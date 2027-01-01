@@ -205,6 +205,18 @@ docker compose exec backend python -m app.close_loops --dry-run
 docker compose exec backend python -m app.add_mapped_loops --dry-run
 ```
 
+### Correcting trails
+
+Imports take two spellings of a name for one trail (`services/trail_names.py`), and leave out single paths under 400 m. `correct_trails` does the same for the trails we have, and updates the shapes that their distances depend on after a change to the rules in `services/trail_line.py`. Back up first, and read its list before running it without `--dry-run`:
+
+```bash
+docker compose exec backend python -m app.correct_trails --dry-run --report corrections.md
+docker compose exec backend python -m app.correct_trails --skip 123 456
+docker compose exec backend python -m app.correct_trails --also 789
+```
+
+Of two entries of one trail, it hides the one that imports wouldn't go on with. Its hikes with their reviews and photos, ratings, comparisons, bookmarks and notices move to the one that stays, and links to it still work. It lists those it isn't sure about, such as a short piece that somebody hiked, and merges them only with `--also`. Running it again is safe.
+
 ### Searching by place
 
 Search knows parks and states from the trails' own `area` and `region`, and towns from `app/data/towns.tsv.gz` (GeoNames, CC BY 4.0). A place's popular trails come first. Popularity is mostly how often a trail's Wikipedia article is read, plus Ometto's own ratings. Imports look the articles up; to do it for every trail, or only for those never looked up:

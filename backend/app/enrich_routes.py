@@ -5,7 +5,7 @@ from sqlmodel import Session, select, update
 from app.core.db import engine
 from app.models.models import CanonicalRoute
 from app.services.photos import find_photos
-from app.services.trail_rules import without_via
+from app.services.trail_names import without_via
 from app.services.trail_line import TrailLine
 
 SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/"

@@ -7,7 +7,9 @@ import numpy as np
 import pyproj
 from geoalchemy2.shape import to_shape
 from shapely import wkt
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Polygon
+
+from app.services.trail_names import is_loop_name, without_via
 
 GEOD = pyproj.Geod(ellps="WGS84")
 METERS_PER_DEGREE = 111_320.0
@@ -17,8 +19,30 @@ MAX_SEGMENT_M = 1000.0
 MAX_ADDED_POINTS = 100_000
 # How far a simplified line may stray, unless that leaves too many points
 SIMPLIFY_M = 5.0
-# A trail whose ends are this close comes back to where it starts
-LOOP_ENDS_M = 200.0
+# A trail comes back to where it starts if its ends are this close, as a share of its
+# length. Loops often miss a stretch on a road or another trail. Of trails with a wider
+# gap, hardly more are loops than of any other, unless they are called one. Most of them
+# are climbs with switchbacks, that end above their start.
+LOOP_GAP_SHARE = 0.1
+# Past CLOSED_GAP_M, a fifth of those with a wider gap than this end well above their
+# start
+LONG_LOOP_GAP_SHARE = 0.06
+NAMED_LOOP_GAP_SHARE = 0.25
+# A walk this long between the ends is another hike
+MAX_LOOP_GAP_M = 1600.0
+# A loop with less missing than either of these isn't worth closing
+CLOSED_GAP_M = 200.0
+CLOSED_GAP_SHARE = 0.25
+# Two walks are as long if one isn't longer than this many times the other
+ABOUT_AS_FAR = 1.1
+# A loop along the way counts if it is this much of the trail, and this long
+MIN_LOOP_SHARE = 0.1
+MIN_LOOP_M = 200.0
+# An end this close to another part of the line meets it there
+MEETS_M = 15.0
+# The area in a loop over its length squared, at most 0.08. A way there and back beside
+# itself has hardly any.
+MIN_ROUNDNESS = 0.01
 # Two maps of one path are usually this close
 SAME_PATH_M = 40.0
 
@@ -55,11 +79,15 @@ def facing(line: LineString, other: LineString) -> LineString:
 class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 
-    def __init__(self, coords, breaks=None):
+    def __init__(self, coords, breaks=None, name: str = ""):
         """
         `breaks` are vertices that weren't reached on foot, as after a gap in a
-        recording. The way there has no length.
+        recording. The way there has no length. The `name` of a trail helps to tell
+        whether it is a loop.
         """
+        self.is_named_loop = is_loop_name(name)
+        # "Cable Mountain Trail via East Rim Trail" ends right above its start
+        self.is_way_to = without_via(name) != name
         points = np.asarray(coords, dtype=float)[:, :2]
         steps = GEOD.inv(points[:-1, 0], points[:-1, 1], points[1:, 0], points[1:, 1])[
             2
@@ -86,7 +114,7 @@ class TrailLine:
         self.at = np.concatenate([[0.0], np.cumsum(steps)])
 
     @classmethod
-    def of(cls, geometry, breaks=None) -> "TrailLine":
+    def of(cls, geometry, breaks=None, name: str = "") -> "TrailLine":
         """
         From a shapely line or a geometry column's value, which is still the text it
         was set to until the row is loaded from the database.
@@ -95,7 +123,7 @@ class TrailLine:
             geometry = wkt.loads(geometry.split(";")[-1])  # After any "SRID=4326;"
         elif not isinstance(geometry, LineString):
             geometry = to_shape(geometry)
-        return cls(geometry.coords, breaks)
+        return cls(geometry.coords, breaks, name)
 
     @property
     def length(self) -> float:
@@ -106,33 +134,88 @@ class TrailLine:
         return bool(np.array_equal(self.points[0], self.points[-1])) and self.length > 0
 
     @cached_property
+    def gap_m(self) -> float:
+        """How far its end is from its start."""
+        return float(GEOD.inv(*self.points[0], *self.points[-1])[2])
+
+    @property
+    def is_closed(self) -> bool:
+        """Whether nothing worth adding is missing between its end and its start."""
+        return self.gap_m <= min(CLOSED_GAP_M, CLOSED_GAP_SHARE * self.length)
+
+    @cached_property
     def is_one_way(self) -> bool:
         """Whether it ends somewhere else than it starts, so its length is one way."""
-        ends = [*self.points[0], *self.points[-1]]
-        return GEOD.inv(*ends)[2] > min(LOOP_ENDS_M, self.length / 4)
+        if self.is_named_loop:
+            share = NAMED_LOOP_GAP_SHARE
+        else:
+            is_wide = self.gap_m > CLOSED_GAP_M
+            share = LONG_LOOP_GAP_SHARE if is_wide else LOOP_GAP_SHARE
+        widest = CLOSED_GAP_M if self.is_way_to else MAX_LOOP_GAP_M
+        if self.gap_m > min(widest, share * self.length):
+            return True
+        if self.is_closed or not self._longest_loop:
+            return False
+        # The gap can be the path to the loop, which is on the map and walked twice
+        start, stop = self._longest_loop
+        there_and_back = 2 * self.length - (stop - start)
+        return there_and_back <= ABOUT_AS_FAR * (self.length + self.gap_m)
 
     @property
     def shape(self) -> str:
         """
-        "loop" if it ends where it starts, "lollipop" for a path to a loop, and
+        "loop" if it ends where it starts, "lollipop" for a path with a loop on it, and
         otherwise "out_and_back", as it is hiked there and back.
         """
         if not self.is_one_way:
             return "loop"
-        return "lollipop" if self.end_loop else "out_and_back"
+        return "lollipop" if self.inner_loop else "out_and_back"
 
     @cached_property
-    def end_loop(self) -> Optional[tuple[float, float]]:
+    def inner_loop(self) -> Optional[tuple[float, float]]:
         """
-        Where the loop at one of its ends starts and stops, on a line that is a path to
-        a loop: that end is a place the line passes elsewhere too. None without one.
+        Where the longest loop on a path starts and stops, which people going there and
+        back walk once. It is at one of the ends, or along the way. None without one.
         """
-        loops = []
-        for end in (self.points[0], self.points[-1]):
-            passes = self.at[(self.points == end).all(axis=1)]
-            loops.append((float(passes[0]), float(passes[-1])))
-        start, stop = max(loops, key=lambda loop: loop[1] - loop[0])
-        return (start, stop) if self.is_one_way and stop > start else None
+        return self._longest_loop if self.is_one_way else None
+
+    @cached_property
+    def _longest_loop(self) -> Optional[tuple[float, float]]:
+        at_ends = [self._loop_from(0), self._loop_from(len(self.points) - 1)]
+        loops = [loop for loop in (*at_ends, self._loop_between()) if loop]
+        return max(loops, key=lambda loop: loop[1] - loop[0], default=None)
+
+    def _loop_from(self, end: int) -> Optional[tuple[float, float]]:
+        """The loop at the first or last point: where it is on the line again."""
+        place, here = self.points[end], self.at[end]
+        passes = self.at[(self.points == place).all(axis=1)]
+        if len(passes) > 1:
+            return float(passes[0]), float(passes[-1])
+        away, position = self._nearest_on_segments(*place)
+        away[np.abs(position - here) < self._min_loop_m] = np.inf
+        nearest = int(away.argmin())
+        if away[nearest] > MEETS_M:
+            return None
+        start, stop = sorted((float(here), float(position[nearest])))
+        flat = np.asarray(self.slice(start, stop).coords) * metres_per_degree(place[1])
+        is_round = Polygon(flat).area >= MIN_ROUNDNESS * (stop - start) ** 2
+        return (start, stop) if is_round else None
+
+    def _loop_between(self) -> Optional[tuple[float, float]]:
+        """The longest way from a point back to the same one."""
+        _, point = np.unique(self.points, axis=0, return_inverse=True)
+        point = point.ravel()
+        first = np.full(point.max() + 1, np.inf)
+        np.minimum.at(first, point, self.at)
+        around = self.at - first[point]
+        stop = int(around.argmax())
+        if around[stop] < self._min_loop_m:
+            return None
+        return float(first[point[stop]]), float(self.at[stop])
+
+    @property
+    def _min_loop_m(self) -> float:
+        return max(MIN_LOOP_M, MIN_LOOP_SHARE * self.length)
 
     def point_at(self, distance_m: float) -> tuple[float, float]:
         return (

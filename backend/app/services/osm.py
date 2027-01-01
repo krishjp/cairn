@@ -56,13 +56,12 @@ from app.services.trail_line import (
     facing,
     geodesic_length,
 )
+from app.services.trail_names import have_same_name, name_via
 from app.services.trail_rules import (
     CLOSED,
     MIN_CLOSED_M,
     closed_part,
-    have_same_name,
     is_inactive,
-    name_via,
     why_left_out,
     why_not_a_walk,
 )
@@ -318,14 +317,27 @@ def with_named_trails(
 ) -> List[Dict[str, Any]]:
     """
     The hiking routes, and the trails made of named paths that aren't one of them. Has
-    closed ones too, for import_trails to tell which trails we have are closed.
+    closed ones too, for import_trails to tell which trails we have are closed. A single
+    way is a trail only if it is neither: not a named path, which is in one of them or
+    too short, nor a stretch of a route, nor too short itself.
     """
     routes = [e for e in elements if e["type"] == "relation"]
     trails = named_trails(paths, routes) + named_trails(paths, routes, closed=True)
     trails = [trail for trail in trails if _is_inside(trail, bbox)]
-    # A single way of a trail that is now complete isn't a trail itself
-    joined = {member["ref"] for trail in trails for member in trail["members"]}
-    return [e for e in elements if e["type"] != "way" or e["id"] not in joined] + trails
+    parts = {path["id"] for path in paths}
+    parts |= {m.get("ref") for route in routes for m in route.get("members", [])}
+
+    def is_trail(element: Dict[str, Any]) -> bool:
+        if element["type"] != "way":
+            return True
+        line = osm_element_to_line(element)
+        return (
+            element["id"] not in parts
+            and line is not None
+            and geodesic_length(line.coords) >= MIN_TRAIL_M
+        )
+
+    return [element for element in elements if is_trail(element)] + trails
 
 
 def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:

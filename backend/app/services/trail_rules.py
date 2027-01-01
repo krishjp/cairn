@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from app.services.osm_lines import MAIN_ROLES, is_closed
 from app.services.trail_line import geodesic_length
+from app.services.trail_names import without_via
 
 CLOSED = "is closed to hikers"
 ALLOWED = {"yes", "designated", "permissive"}
@@ -54,7 +55,6 @@ SERVICE_ROAD = re.compile(
 HIKERS_ROAD = re.compile(r"\b(fire|trail|forest service)\b", re.IGNORECASE)
 # From here on the scale of the International Mountain Bicycling Association is black
 HARD_BIKE_TRAIL = 3
-VIA = re.compile(r"(?<=\w) via (?!ferrata\b)(?=.)", re.IGNORECASE)
 OLD = re.compile(r"\b(old|historic|former)\b")
 
 
@@ -245,32 +245,3 @@ def why_left_out(element: Dict[str, Any], on_routes: Collection[int]) -> Optiona
     if road_m > MOST_OF_TRAIL * sum(length for length, _, _ in ways):
         return "is a road or vehicle route"
     return None
-
-
-def without_via(name: str) -> str:
-    """
-    A trail's name without the way to it, which an admin's choice of start adds: "Half
-    Dome Trail via John Muir Trail". A via ferrata keeps its name.
-    """
-    via = VIA.search(name)
-    return name[: via.start()] if via else name
-
-
-def name_via(name: str, way: dict) -> str:
-    """The name of a trail that starts where `way`, as TrailApproach keeps it, does."""
-    for by in (way.get("via"), way.get("start")):
-        if by and by != "Unnamed road" and not have_same_name(by, name):
-            return f"{without_via(name)} via {by}"
-    return name
-
-
-def same_name(name: str) -> str:
-    """What is left of a name when "Cable Mountain" and "Cable Mountain Trail" match."""
-    words = re.sub(r"['’.]", "", without_via(name).casefold())
-    words = re.sub(r"\W+", " ", words).strip()
-    return re.sub(r"^the | (trail|path|route)$", "", words)
-
-
-def have_same_name(a: str, b: str) -> bool:
-    """Also when only one of them has a space, as in "Flat Top" and "Flattop"."""
-    return same_name(a).replace(" ", "") == same_name(b).replace(" ", "")

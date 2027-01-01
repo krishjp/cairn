@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.services.osm import SAMPLE_FILE, osm_element_to_line
+from app.services.osm import SAMPLE_FILE, osm_element_to_line, with_named_trails
 from app.services.osm_lines import join_ways, main_ways, named_trails
 from app.services.trail_line import geodesic_length
 
@@ -41,6 +41,12 @@ def test_branch_keeps_the_longest_way_through():
     # A spur of 2 leaves a line of 10 at its middle vertex
     line = join_ways([W(0, 5, 10), W((5, 0), (5, 2))])
     assert line in (W(0, 5, 10), W(10, 5, 0))
+
+
+def test_the_line_never_jumps_back_to_a_branch():
+    # The third way starts 50 m before the end of the second, where the line has passed
+    line = join_ways([W(0, 5), W(5, 9.5, 10), W(9.5, (9.5, 20))])
+    assert line in (W(0, 5, 9.5, (9.5, 20)), W((9.5, 20), 9.5, 5, 0))
 
 
 def test_only_main_members_count():
@@ -131,3 +137,40 @@ def test_paths_that_are_not_trails_are_left_out():
         path(5, "", W(0, 8)),
     ]
     assert named_trails(ways, [route]) == []
+
+
+def test_paths_of_a_route_in_another_spelling_are_that_route():
+    """Mount Storm King was two trails, of nearly the same line."""
+    ways = [path(7, "Mt. Storm King Trail", W(0, 10))]
+    route = {
+        "type": "relation",
+        "id": 1,
+        "tags": {"name": "Mount Storm King Trail"},
+        "members": [{"type": "way", "ref": 7, "role": ""}],
+    }
+    assert named_trails(ways, [route]) == []
+    route["tags"]["name"] = "Mount Angeles Trail"
+    assert [trail["id"] for trail in named_trails(ways, [route])] == [-7]
+
+
+def test_a_single_way_is_rarely_a_trail():
+    def way(id, *xs):
+        points = [{"lon": x, "lat": y} for x, y in W(*xs)]
+        return {"type": "way", "id": id, "geometry": points, "tags": {}}
+
+    route = {"type": "relation", "id": 1, "members": [{"type": "way", "ref": 2}]}
+    short, of_route, named, trail = (
+        way(1, 0, 3),
+        way(2, 0, 9),
+        way(3, 0, 9),
+        way(4, 0, 9),
+    )
+    found = with_named_trails(
+        [route, short, of_route, named, trail],
+        [path(3, "Short Path", W(0, 3))],
+        "44,-1,46,1",
+    )
+    assert [(each["type"], each["id"]) for each in found] == [
+        ("relation", 1),
+        ("way", 4),
+    ]

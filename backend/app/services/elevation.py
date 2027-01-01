@@ -174,7 +174,7 @@ def elevation_of(
     stored = session.get(TrailElevation, trail.id)
     if not stored:
         return None
-    line = TrailLine.of(trail.geometry)
+    line = TrailLine.of(trail.geometry, name=trail.name)
     if stored.line_key != line_key(line):
         return None
 
@@ -186,11 +186,15 @@ def elevation_of(
 
     if not parent:
         fields = stored.model_dump(include={"up_m", "down_m", "low_m", "high_m"})
-        if line.end_loop:
-            start_m, end_m = line.end_loop
-            path = (0.0, start_m) if start_m > 0 else (end_m, line.length)
+        if line.inner_loop:
+            start_m, end_m = line.inner_loop
             around, _ = climb(between(start_m, end_m))
-            fields["round_trip_up_m"] = float(sum(climb(between(*path))) + around)
+            there_and_back = sum(
+                sum(climb(between(*path)))
+                for path in ((0.0, start_m), (end_m, line.length))
+                if path[1] > path[0]
+            )
+            fields["round_trip_up_m"] = float(there_and_back + around)
         return fields
 
     part = between(route.start_m, route.end_m)
@@ -216,17 +220,21 @@ def elevation_profile(
     stored = session.get(TrailElevation, trail.id)
     if not stored:
         return None
-    line = TrailLine.of(trail.geometry)
+    line = TrailLine.of(trail.geometry, name=trail.name)
     if stored.line_key != line_key(line):
         return None
 
     # Stretches of the line in the order walked, each as (from, to)
     if parent:
         walk = [(route.start_m, route.end_m)]
-    elif line.end_loop:
-        start_m, end_m = line.end_loop
-        first, joins = (0.0, start_m) if start_m > 0 else (line.length, end_m)
-        walk = [(first, joins), (start_m, end_m), (joins, first)]
+    elif line.inner_loop:
+        start_m, end_m = line.inner_loop
+        if start_m > 0:
+            past = [(end_m, line.length), (line.length, end_m)]
+            past = past if end_m < line.length else []
+            walk = [(0.0, start_m), (start_m, end_m), *past, (start_m, 0.0)]
+        else:
+            walk = [(line.length, end_m), (start_m, end_m), (end_m, line.length)]
     else:
         walk = [(0.0, line.length)]
     lengths = [abs(end - start) for start, end in walk]
