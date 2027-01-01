@@ -147,12 +147,16 @@ def read_ways(path: Path) -> Iterable[Way]:
         yield coords[~np.isnan(coords[:, 0])], grade
 
 
+def _hardest(grades: dict[str, float]) -> Optional[str]:
+    return max(grades, key=GRADES.index, default=None)
+
+
 def _as_mapped(
     route: CanonicalRoute, approach: Optional[TrailApproach], coords: list
 ) -> list:
     """
     The part of a trail's line that imports grade: without the way there and the way
-    back that were added. A full hike has no entry on the map, so all of it counts.
+    back that were added, as near as the line tells. A full hike has no entry on the map, so all of it counts.
     """
     if route.osm_id is None:
         return coords
@@ -196,8 +200,13 @@ def add_grades(
             line = to_shape(route.geometry)
             if not area.covers(line):
                 continue
+            # Imports know which part of such a line is the trail on the map
+            has_more = route.way_back or (approach and approach.status == "joined")
+            if route.osm_id is not None and has_more and old is not None:
+                counts[_hardest(old)] += 1
+                continue
             found = graded.along(_as_mapped(route, approach, list(line.coords)))
-            counts[max(found, key=GRADES.index, default=None)] += 1
+            counts[_hardest(found)] += 1
             if found != old and not dry_run:
                 session.exec(
                     update(CanonicalRoute)

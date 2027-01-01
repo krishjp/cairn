@@ -146,3 +146,10 @@ def test_what_was_added_to_a_trail_is_left_out_as_in_imports(session):
     assert list(found[mapped]) == ["hiking"]
     assert list(found[full_hike]) == ["hiking", "alpine_hiking"]
     assert found[official] == {"hiking": 1.0}
+    # What an import found for a line with more on it is better than this
+    route = session.get(CanonicalRoute, mapped)
+    route.sac_scale = {"mountain_hiking": 5.0}
+    session.flush()
+    add_grades(session, graded, area)
+    session.refresh(route)
+    assert route.sac_scale == {"mountain_hiking": 5.0}

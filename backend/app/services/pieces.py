@@ -101,21 +101,27 @@ def find_pieces(
         mapped.sort(key=lambda route: (-route.length_m, route.id))
         numbers = numbered_aliases([route.id for route in mapped], session)
         found = _join_up(mapped, lines, numbers)
-        taken = {id for p in found for id in (p.drop.id, p.keep.id)}
-        gone = {p.drop.id for p in found}
-        whole = {**lines, **{p.keep.id: p.line for p in found}}
-        stay = [route for route in mapped if route.id not in gone]
-        found += _short_ones(stay, taken, whole, numbers)
         walks = [route for route in group if route.osm_id is None]
-        for piece in found:
-            piece.doubt = _doubt(piece, walks, lines, session, piece.drop.id in also)
         # Each line has the pieces before it, so those after one in doubt wait too
         waits = set()
         for piece in found:
-            if piece.line and piece.keep.id in waits and not piece.doubt:
+            is_approved = piece.drop.id in also
+            piece.doubt = _doubt(piece, walks, lines, session, is_approved)
+            if piece.keep.id in waits and not piece.doubt:
                 piece.doubt = "another piece of that trail has to be decided first"
-            if piece.line and piece.doubt:
+            if piece.doubt:
                 waits.add(piece.keep.id)
+        # Measured from the lines that trails will have, without those in doubt
+        sure = [p for p in found if not p.doubt]
+        taken = {id for p in found for id in (p.drop.id, p.keep.id)}
+        gone = {p.drop.id for p in sure}
+        whole = {**lines, **{p.keep.id: p.line for p in sure}}
+        stay = [route for route in mapped if route.id not in gone]
+        short = _short_ones(stay, taken, whole, numbers)
+        for piece in short:
+            is_approved = piece.drop.id in also
+            piece.doubt = _doubt(piece, walks, lines, session, is_approved)
+        found += short
         _plan_hikes(found, walks, lines, session)
         pieces += found
     return sorted(pieces, key=lambda p: p.keep.id)  # Keeps the order of each trail's

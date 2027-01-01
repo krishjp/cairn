@@ -223,3 +223,16 @@ def test_a_short_piece_goes_on_from_its_trail():
     ways = [path(1, "Creek Trail", W(0, 3.5)), path(2, "Creek", W(3.5, 4.5))]
     (trail,) = named_trails(ways, [])
     assert geodesic_length(join_ways(main_ways(trail))) == pytest.approx(450, abs=5)
+
+
+def test_a_number_in_another_name_counts():
+    first = path(7, "Creek Trail #1", W(0, 8))
+    other = path(8, "Creek Trail", W(8, 14), alt_name="Creek Trail #2")
+    assert len(named_trails([first, other], [])) == 2
+    other["tags"]["alt_name"] = "Creek Trail #1"
+    assert len(named_trails([first, other], [])) == 1
+    route = {"members": [{"type": "way", "ref": 7}]}
+    route["tags"] = {"name": "Creek Trail", "alt_name": "Creek Trail #2"}
+    assert len(named_trails([first], [route])) == 1
+    route["tags"]["alt_name"] = "Creek Trail #1"
+    assert named_trails([first], [route]) == []

@@ -8,7 +8,7 @@ from typing import Optional
 import shapely
 
 from app.services.trail_line import GEOD, geodesic_length
-from app.services.trail_names import have_same_name, name_key
+from app.services.trail_names import have_same_name, name_key, trail_number
 
 logger = logging.getLogger(__name__)
 
@@ -280,7 +280,7 @@ def named_trails(
     for relation in relations:
         for member in relation.get("members", []):
             if member.get("type") == "way" and "ref" in member:
-                routes_of[member["ref"]].add(relation.get("tags", {}).get("name", ""))
+                routes_of[member["ref"]].add(_names(relation.get("tags", {})))
     by_name = defaultdict(dict)
     for way in ways:
         tags = way.get("tags", {})
@@ -308,7 +308,7 @@ def named_trails(
                     pending.extend(near.tolist())
             members = [found[ids[i]][0] for i in sorted(group)]
             if any(
-                route and have_same_name(route, name)
+                route[0] and is_one_name([*route, *_names(way["tags"])])
                 for way in members
                 for route in routes_of[way["id"]]
             ):
@@ -326,6 +326,17 @@ def named_trails(
     ]
 
 
+def _names(tags: dict) -> tuple[str, ...]:
+    """A trail's name, and the same with a number if it has that as another name."""
+    name = tags.get("name", "").strip()
+    others = (other.strip() for other in tags.get("alt_name", "").split(";"))
+    return name, *(
+        other
+        for other in others
+        if trail_number(other) and name_key(other) == name_key(name)
+    )
+
+
 def _points(way: dict) -> Line:
     return [(p["lon"], p["lat"]) for p in way["geometry"] if p]
 
@@ -333,6 +344,11 @@ def _points(way: dict) -> Line:
 def _member(way: dict) -> dict:
     kept = {"tags": way["tags"], "geometry": way["geometry"]}
     return {"type": "way", "ref": way["id"], "role": "", **kept}
+
+
+def _names_of(ways: list[dict]) -> list[str]:
+    """The first is the name of the first way."""
+    return list(dict.fromkeys(name for way in ways for name in _names(way["tags"])))
 
 
 def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
@@ -355,12 +371,13 @@ def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
         pieces.sort(key=lambda piece: -geodesic_length(piece[0]))
         while pieces:
             line, ways = pieces.pop(0)
-            names, parts, i = [ways[0]["tags"]["name"]], [line], 0
+            names, parts, i = _names_of(ways), [line], 0
+            title = names[0]
             ways = list(ways)
             while i < len(pieces):
                 other, more = pieces[i]
-                name = more[0]["tags"]["name"]
-                whole = is_one_name([*names, name]) and join_pieces(line, other)
+                theirs = _names_of(more)
+                whole = is_one_name([*names, *theirs]) and join_pieces(line, other)
                 if whole:  # Their branches can make another way through the longest
                     by_id = sorted([*ways, *more], key=lambda way: way["id"])
                     every = join_ways([_points(way) for way in by_id])
@@ -370,13 +387,13 @@ def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
                     line, i = whole, 0
                     parts.append(other)
                     ways += more
-                    names.append(name)
+                    names += theirs
                     pieces.remove((other, more))
                 else:
                     i += 1
             ways.sort(key=lambda way: way["id"])
-            if len(names) > 1:  # Its first way gives the trail its name
-                tags = {**ways[0]["tags"], "name": names[0]}
+            if len(parts) > 1:  # Its first way gives the trail its name
+                tags = {**ways[0]["tags"], "name": title}
                 ways[0] = {**ways[0], "tags": tags}
             done.append(ways)
     return done

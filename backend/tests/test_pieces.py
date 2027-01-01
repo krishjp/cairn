@@ -161,3 +161,13 @@ def test_a_run_that_stops_leaves_whole_trails(session, stewart, add, monkeypatch
     )
     correct(session, dry_run=False)
     assert len(done) == 2 and 1 not in commits
+
+
+def test_a_piece_in_doubt_brings_no_other_nearer(session, add, people):  # noqa: F811
+    add("Rim Trail", north(48.0, 48.02), -50)
+    middle = add("Rim Trail", north(48.02, 48.024), -51)
+    short = add("Rim Trail", north(48.026, 48.0305), -52)
+    hike(session, people[0], middle)
+    correct(session, dry_run=False)
+    session.refresh(short)
+    assert not short.is_inactive
