@@ -76,6 +76,16 @@ def facing(line: LineString, other: LineString) -> LineString:
     return line if same <= turned else line.reverse()
 
 
+def line_of(geometry) -> LineString:
+    """
+    From a shapely line or a geometry column's value, which is still the text it was set
+    to until the row is loaded from the database.
+    """
+    if isinstance(geometry, str):
+        return wkt.loads(geometry.split(";")[-1])  # After any "SRID=4326;"
+    return geometry if isinstance(geometry, LineString) else to_shape(geometry)
+
+
 class TrailLine:
     """A line that can be measured, cut and searched by distance from its start."""
 
@@ -103,11 +113,14 @@ class TrailLine:
         longest = max(MAX_SEGMENT_M, float(steps.sum()) / MAX_ADDED_POINTS)
         parts = np.maximum(np.ceil(steps / longest), 1).astype(int)
         if parts.max(initial=1) > 1:
-            pieces = [
-                np.linspace(a, b, n, endpoint=False)
-                for a, b, n in zip(points[:-1], points[1:], parts)
-            ]
-            points = np.vstack([*pieces, points[-1:]])
+            split = np.repeat(points[:-1], parts, axis=0)
+            first = np.cumsum(parts) - parts
+            # Few are this long, even on a trail with 100,000 points
+            for i in np.flatnonzero(parts > 1):
+                split[first[i] : first[i] + parts[i]] = np.linspace(
+                    points[i], points[i + 1], parts[i], endpoint=False
+                )
+            points = np.vstack([split, points[-1:]])
             steps = np.repeat(steps / parts, parts)
         self.points = points
         self.steps = steps
@@ -115,15 +128,8 @@ class TrailLine:
 
     @classmethod
     def of(cls, geometry, breaks=None, name: str = "") -> "TrailLine":
-        """
-        From a shapely line or a geometry column's value, which is still the text it
-        was set to until the row is loaded from the database.
-        """
-        if isinstance(geometry, str):
-            geometry = wkt.loads(geometry.split(";")[-1])  # After any "SRID=4326;"
-        elif not isinstance(geometry, LineString):
-            geometry = to_shape(geometry)
-        return cls(geometry.coords, breaks, name)
+        """From a shapely line or a geometry column's value."""
+        return cls(line_of(geometry).coords, breaks, name)
 
     @property
     def length(self) -> float:

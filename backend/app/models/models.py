@@ -370,7 +370,7 @@ class TrailSearch(SQLModel, table=True):
                 postgresql_using="gin",
                 postgresql_ops={name: "gin_trgm_ops"},
             )
-            for name in ("names", "places")
+            for name in ("names", "places", "points")
         ),
         Index("ix_trail_search_start_at", "start_at", postgresql_using="gist"),
     )
@@ -386,6 +386,8 @@ class TrailSearch(SQLModel, table=True):
     # accents and punctuation, and with a space on both sides of every word
     names: str = Field(sa_column=Column(Text, nullable=False))
     places: str = Field(sa_column=Column(Text, nullable=False))
+    # The same of the peaks, viewpoints, waterfalls and passes along it, if any
+    points: str = Field(sa_column=Column(Text, nullable=False, server_default=""))
     area: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
     region: Optional[str] = Field(sa_column=Column(Text, index=True, nullable=True))
     parent_id: Optional[int] = Field(sa_column=Column(Integer, nullable=True))
@@ -399,7 +401,7 @@ class TrailSearch(SQLModel, table=True):
 
 
 class TrailWord(SQLModel, table=True):
-    """The words of trails and their places. A mistyped word is looked for in these."""
+    """The words of trails, their places and what they pass. A mistyped word is looked for in these."""
 
     __tablename__ = "trail_words"
     id: Optional[int] = Field(default=None, primary_key=True)

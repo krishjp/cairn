@@ -5,6 +5,7 @@ import { trailDistance, type TrailSummary } from '../lib/sections';
 
 /**
  * "3.4 mi one way • part of John Muir Trail", so a section isn't mistaken for the whole trail.
+ * After a search for a place along it, "passes Top of the World".
  * Under it the park and state, which tell trails with the same name apart.
  */
 export function TrailFacts({ trail }: { trail: TrailSummary }) {
@@ -12,6 +13,7 @@ export function TrailFacts({ trail }: { trail: TrailSummary }) {
   const facts = [
     trail.is_closed ? 'Closed now' : null,
     trailDistance(trail),
+    trail.matched_place ? `passes ${trail.matched_place}` : null,
     trail.parent ? `part of ${trail.parent.name}` : null,
     count > 0 ? `${count} ${count === 1 ? 'section' : 'sections'}` : null,
   ].filter(Boolean);
