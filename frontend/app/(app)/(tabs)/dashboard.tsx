@@ -7,7 +7,7 @@ import { PendingReviews } from '../../../components/PendingReviews';
 import { Colors } from '../../../constants/Colors';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityCard } from '../../../components/ActivityCard';
-import { CairnLogo } from '../../../components/CairnLogo';
+import { OmettoLogo } from '../../../components/OmettoLogo';
 import { MatchSheet } from '../../../components/MatchSheet';
 import { RecordingBanner } from '../../../components/RecordingBanner';
 import { SegmentedControl } from '../../../components/SegmentedControl';
@@ -269,7 +269,7 @@ export default function Dashboard() {
         {/* Minimal Nav */}
         <View style={styles.navBar}>
           <TouchableOpacity onPress={scrollToTop} style={styles.logoTouch} accessibilityRole="button" accessibilityLabel="Scroll to top">
-            <CairnLogo size={32} color={Colors.primary} />
+            <OmettoLogo size={32} color={Colors.primary} />
           </TouchableOpacity>
           <View style={styles.navRight}>
             <TouchableOpacity

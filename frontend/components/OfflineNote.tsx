@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/Colors';
 import { useIsOffline } from '../hooks/useIsOffline';
-import { canReachCairn } from '../lib/api';
+import { canReachServer } from '../lib/api';
 import { useHasBottomBar } from '../lib/bottomBar';
 import { ACTIONS_HEIGHT } from './TrailActions';
 
@@ -24,7 +24,7 @@ export function OfflineNote() {
     if (!isShown) return;
     // The answer itself takes the note away
     const check = () => {
-      if (AppState.currentState === 'active') canReachCairn();
+      if (AppState.currentState === 'active') canReachServer();
     };
     const timer = setInterval(check, CHECK_EVERY_MS);
     const subscription = AppState.addEventListener('change', check);

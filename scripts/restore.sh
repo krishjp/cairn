@@ -41,7 +41,7 @@ trap cleanup EXIT
 # Loaded beside the old one first, so a bad file leaves the database as it was
 in_db dropdb --if-exists --force --maintenance-db=postgres "$fresh" </dev/null
 in_db createdb --maintenance-db=postgres -T template0 "$fresh" </dev/null
-# Without pg_cron, which the database image adds, Cairn doesn't use, and Postgres allows
+# Without pg_cron, which the database image adds, Ometto doesn't use, and Postgres allows
 # only in a database with the original name
 in_db bash -c '
     dump="$(mktemp)"; trap "rm -f $dump $dump.list" EXIT

@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 *Updated December 31, 2026.*
 
 ## Works Today
-- **Released**: version 1.0 (build 4) is on the App Store. Explore on phones and the bar at the bottom are on the website, and come to the App Store with the next version.
+- **Released**: version 1.0 (build 4) is on the App Store. Explore on phones and the bar at the bottom are on the website, and come to the App Store with version 1.1.0 (build 5), which is uploaded but not submitted for review.
 - **Explore**: a map of every trail with search by trail, park, state or town, on the website and phones.
 - **Logging hikes**: by hand, with the phone recorder, from a GPX file, or from Strava, which is optional.
 - **Hiking with a map**: while recording, with progress and an off-trail warning on a chosen trail.

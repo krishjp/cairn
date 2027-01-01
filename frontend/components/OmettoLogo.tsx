@@ -7,7 +7,7 @@ interface Props {
   color?: string;
 }
 
-export const CairnLogo = ({ size = 100, color = Colors.text }: Props) => {
+export const OmettoLogo = ({ size = 100, color = Colors.text }: Props) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">
       <G fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeJoin="round">

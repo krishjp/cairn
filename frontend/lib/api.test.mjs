@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // The app's bundler finds files without their extension; Node needs it
 registerHooks({ resolve: (name, context, next) => next(/^\.\/(api|connection)$/.test(name) ? `${name}.ts` : name, context) });
-const { apiRequest, canReachCairn, timing } = await import('./api.ts');
+const { apiRequest, canReachServer, timing } = await import('./api.ts');
 const { answered, getIsOffline } = await import('./connection.ts');
 // A twentieth of the real waits
 Object.assign(timing, { readMs: 1000, checkMs: 100, giveUpMs: 400, failedCheckLastsMs: 100 });
@@ -98,7 +98,7 @@ test('a slow connection is called offline, but what it answers is used', async (
 test('a slow connection is not refused the next page either', async () => {
   await reset();
   slowHealth = slowPage = 300;
-  assert.equal(await canReachCairn(), false);
+  assert.equal(await canReachServer(), false);
   assert.equal(getIsOffline(), true);
   await wait(timing.failedCheckLastsMs);
   assert.deepEqual(await apiRequest('/strava/feed'), { ok: true });
@@ -131,7 +131,7 @@ test('a write is sent once, and waited for, whatever the check says', async () =
 test('an error from in front of the server counts as gone, and a hike is still sent', async () => {
   await reset();
   server = 'gateway';
-  assert.equal(await canReachCairn(), false);
+  assert.equal(await canReachServer(), false);
   assert.equal(getIsOffline(), true);
   server = 'up';
   calls = [];

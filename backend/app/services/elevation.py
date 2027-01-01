@@ -17,7 +17,7 @@ SERVICE_URL = (
     "https://elevation.nationalmap.gov/arcgis/rest/services/"
     "3DEPElevation/ImageServer/getSamples"
 )
-HEADERS = {"User-Agent": "CairnApp/1.0"}
+HEADERS = {"User-Agent": "OmettoApp/1.0"}
 POINTS_PER_REQUEST = 500
 TIMEOUT_SECONDS = 90
 RETRY_WAITS_S = (5, 20, 60)
