@@ -135,9 +135,8 @@ def scrub(db) -> None:
         )
         run(
             "UPDATE auth_identities SET subject = CASE provider WHEN 'email' "
-            "THEN :email ELSE :other END WHERE user_id = :id",
+            "THEN :email ELSE 'scrubbed-' || id END WHERE user_id = :id",
             email=f"hiker{number}@example.test",
-            other=f"scrubbed-{number}",
             id=user,
         )
         # Each person's dates move together, so their own order stays

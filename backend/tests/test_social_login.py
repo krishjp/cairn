@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import time
+import uuid
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,13 +15,20 @@ from jose import jwk, jwt
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_admin_user, get_current_user
 from app.core import secret_text
 from app.core.config import settings
 from app.main import app
-from app.models.models import AppleToken, AuthIdentity, User
+from app.models.models import AppleToken, AuthIdentity, Report, User
 from app.services import email_login, social_login
-from tests.test_email_login import auth, request_of, sign_up, start, verify
+from tests.test_email_login import (
+    auth,
+    request_of,
+    sign_up,
+    start,
+    token_of,
+    verify,
+)
 
 API = "/api/v1/auth"
 APP_URL = "cairn-app://auth/email"
@@ -422,6 +430,18 @@ def test_such_an_address_needs_a_code_to_join(anon, provider, session):
     assert again["user"]["id"] == made["user"]["id"]
 
 
+def test_the_link_in_the_email_connects_too(anon, provider):
+    made = sign_up(anon)
+    asked = enter(anon, provider, **ELSEWHERE)
+    sent, link, _ = start(anon, asked["email"])
+    opened = {"token": token_of(link), "connect": asked["connect"]}
+    # Not where it wasn't asked for, until they agree
+    assert verify(anon, **opened).json()["status"] == "confirm"
+    joined = verify(anon, **opened, request=request_of(sent)).json()
+    assert joined["user"]["id"] == made["user"]["id"]
+    assert joined["user"]["sign_in_methods"] == ["email", "google"]
+
+
 def test_such_an_address_needs_a_code_to_sign_up(anon, provider, session):
     asked = enter(anon, provider, name="Ada Lovelace", **ELSEWHERE)
     answer = prove(anon, asked)
@@ -696,6 +716,23 @@ def test_apple_is_told_later_if_it_didnt_answer(
         enter(anon, provider, "apple", sub="apple-ben", email="ben@example.com")
     else:
         leave(anon, sign_up(anon))
+    assert dict(provider.revoked) == tokens
+    assert apple_tokens(session) == {}
+
+
+def test_an_admin_deleting_the_account_ends_it_too(anon, provider, session):
+    made = create(anon, sheet(anon, provider).json())
+    tokens = apple_tokens(session)
+    reporter = User(display_name="Ben", username="ben")
+    session.add(reporter)
+    session.flush()
+    ada = uuid.UUID(made["user"]["id"])
+    report = Report(reporter_id=reporter.id, reported_id=ada, reason="spam")
+    session.add(report)
+    session.commit()
+    app.dependency_overrides[get_current_admin_user] = lambda: reporter
+    res = anon.post(f"/api/v1/admin/reports/{report.id}/delete-account")
+    assert res.status_code == 204, res.text
     assert dict(provider.revoked) == tokens
     assert apple_tokens(session) == {}
 

@@ -25,6 +25,8 @@ type Step = 'email' | 'code' | 'link' | 'name';
 // Proves that this device asked for the email. The code works only with it, and a link opened without it
 // asks first, so nobody can be signed in to someone else's account by a link they were sent.
 const REQUEST_KEY = 'cairn.emailRequest';
+// For when the link in that email is opened instead, maybe on a new page
+const CONNECT_KEY = 'ometto.emailConnect';
 const CODE_LENGTH = 6;
 /** The server waits this long between emails to an address. */
 const RESEND_SECONDS = 15;
@@ -82,10 +84,9 @@ export default function EmailAuth() {
   useEffect(() => {
     if (!linkToken) return;
     setStep('link');
-    storage
-      .get(REQUEST_KEY)
-      .catch(() => null)
-      .then((saved) => verify({ token: linkToken, request: saved }));
+    Promise.all([REQUEST_KEY, CONNECT_KEY].map((key) => storage.get(key).catch(() => null))).then(([saved, connecting]) =>
+      verify({ token: linkToken, request: saved, connect: connecting ?? undefined })
+    );
   }, [linkToken]);
 
   // Back from Google or Apple in a browser
@@ -99,7 +100,7 @@ export default function EmailAuth() {
       router.setParams({ handoff: undefined, social_error: undefined });
       try {
         const answer = readAnswer({ handoff, social_error: socialError });
-        if (answer) await comeIn(await finishHandoff(answer), true);
+        if (answer) await comeIn(await finishHandoff(answer));
         else setStep('email');
       } catch (e) {
         setStep('email');
@@ -126,42 +127,45 @@ export default function EmailAuth() {
 
   const finish = async (result: any, isNew = false) => {
     await storage.remove(REQUEST_KEY).catch(() => {});
+    await storage.remove(CONNECT_KEY).catch(() => {});
     signIn(toSessionUser(result.user, result.token));
     // A new account is shown around first. Its email is verified by now
     router.replace(isNew ? '/intro?isNew=1' : '/dashboard');
   };
 
-  const emailCode = async (address: string) => {
+  const emailCode = async (address: string, connecting?: string) => {
     const sent = await apiRequest('/auth/email/start', {
       method: 'POST',
       body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
     });
     request.current = sent.request;
     await storage.set(REQUEST_KEY, sent.request).catch(() => {});
+    await (connecting ? storage.set(CONNECT_KEY, connecting) : storage.remove(CONNECT_KEY)).catch(() => {});
     setCode('');
     setWait(RESEND_SECONDS);
     setStep('code');
   };
-  const sendEmail = () => run(() => emailCode(email.trim()));
   const isConnecting = connect?.email === email.trim();
+  const connectToken = isConnecting ? connect?.token : undefined;
+  const sendEmail = () => run(() => emailCode(email.trim(), connectToken));
 
-  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string; connect?: string }) =>
+  const verify = (body: ({ token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) & { connect?: string }) =>
     run(async () => {
       const result = await apiRequest('/auth/email/verify', { method: 'POST', body });
       if (result.status === 'confirm') setLinkEmail(result.email);
-      else await comeIn(result, 'connect' in body && !!body.connect);
+      else await comeIn(result);
     });
 
   /** Signed in, or someone new, who still has to choose a name. */
-  const comeIn = async (result: any, social: boolean) => {
+  const comeIn = async (result: any) => {
     if (result.status === 'signed_in') return finish(result);
     if (result.status === 'check_email') {
       setEmail(result.email);
       setConnect({ email: result.email, token: result.connect });
-      return emailCode(result.email);
+      return emailCode(result.email, result.connect);
     }
     setSignupToken(result.signup_token);
-    setIsSocial(social);
+    setIsSocial('name' in result); // Only Google or Apple suggest one
     setName(result.name ?? '');
     setIsPrivate(null); // A choice made for another email isn't carried over
     setStep('name');
@@ -172,14 +176,14 @@ export default function EmailAuth() {
       setBusyProvider(provider);
       try {
         const result = await continueWith(provider);
-        if (result) await comeIn(result, true);
+        if (result) await comeIn(result);
       } finally {
         setBusyProvider(null);
       }
     });
 
   const enterCode = (digits: string) =>
-    verify({ request: request.current, code: digits, connect: isConnecting ? connect?.token : undefined });
+    verify({ request: request.current, code: digits, connect: connectToken });
   const changeCode = (text: string) => {
     const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
@@ -195,6 +199,8 @@ export default function EmailAuth() {
   const startOver = () => {
     setError(null);
     setLinkEmail(null);
+    setConnect(null);
+    storage.remove(CONNECT_KEY).catch(() => {});
     setStep('email');
     router.setParams({ token: undefined });
   };
