@@ -180,3 +180,44 @@ def test_a_single_way_is_rarely_a_trail():
         ("relation", 1),
         ("way", 4),
     ]
+
+
+def test_pieces_spelled_another_way_go_on_as_one_trail():
+    ways = [
+        path(7, "Stewart", W(0, 600)),
+        path(5, "Stewart Trail", W(600, 2000)),
+        path(9, "Stewart Trail", W(2000, 2300)),
+    ]
+    (trail,) = named_trails(ways, [])
+    assert (trail["id"], trail["tags"]["name"]) == (-5, "Stewart Trail")
+    assert [member["ref"] for member in trail["members"]] == [5, 7, 9]
+    # Not a branch of it, one beside it, or two numbers
+    branch = path(7, "Stewart", [P(1000), P(1000, 600)])
+    beside = path(7, "Stewart", [P(700, 0.5), P(1900, 0.5)])
+    for other in (branch, beside):
+        assert len(named_trails([other, *ways[1:]], [])) == 2
+    numbers = [
+        path(1, "Peak Trail #1", W(0, 600)),
+        path(2, "Peak Trail", W(600, 2000)),
+        path(3, "Peak Trail #2", W(2000, 2700)),
+    ]
+    found = named_trails(numbers, [])
+    assert len(found) == 2
+    assert not any(len(trail["members"]) == 3 for trail in found)
+
+
+def test_spellings_stay_apart_if_a_branch_would_take_over():
+    def between(a, b):
+        points = [{"lon": p[0], "lat": p[1]} for p in (a, b)]
+        return {"geometry": points}
+
+    # The longest way through all of it would go along the branch, and lose the end
+    ways = [
+        path(1, "Elk Pass", W(0, 2000)),
+        {**path(2, "Elk Pass", []), **between(P(2000), P(2000, 900))},
+        {**path(3, "Elk Pass Trail", []), **between(P(2000, 0.5), P(2000, 901))},
+    ]
+    lengths = [
+        geodesic_length(join_ways(main_ways(trail))) for trail in named_trails(ways, [])
+    ]
+    assert sum(lengths) > 2890

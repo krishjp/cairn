@@ -6,6 +6,7 @@ An entry that goes is hidden, not deleted, so that links to it still work. What 
 did on it moves to the trail that stays.
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
@@ -38,7 +39,12 @@ from app.services.osm_lines import MIN_TRAIL_M
 from app.services.reviews import average, reviews_of
 from app.services.sections import UNKNOWN_PARTS
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine
-from app.services.trail_names import have_same_name, name_key, without_via
+from app.services.trail_names import (
+    have_same_name,
+    name_key,
+    trail_number,
+    without_via,
+)
 
 # An entry is part of another one if this much of it is this close to that
 PART_SHARE = 0.95
@@ -51,6 +57,8 @@ SAME_FULL_HIKE_SHARE = 0.93
 # OpenStreetMap's ids of ways are far past those of its routes, of which it has 21
 # million. A lower one can be either.
 WAYS_FROM = 30_000_000
+# What imports call a route without a name
+UNNAMED = re.compile(r"Unnamed Trail \d+$")
 
 
 # Trails whose lines are read at a time. All of them at once take too much memory.
@@ -221,18 +229,37 @@ def find_duplicates(session: Session, also: Collection[int] = ()) -> list[Duplic
             _keep_instead(found, after.keep, session)
     hikes = [route for route in hikes if route.id not in repeats]
     best |= repeats | _same_full_hikes(hikes, session)
-    _doubt_two_numbers(best.values(), also)
+    _doubt_two_numbers(best.values(), also, session)
     return sorted(best.values(), key=lambda found: (bool(found.doubt), found.drop.id))
 
 
-def _doubt_two_numbers(found: Iterable[Duplicate], also: Collection[int]) -> None:
+def numbered_aliases(ids: Iterable[int], session: Session) -> dict[int, list[str]]:
+    """The other names of trails with a number, such as of one that went into it."""
+    rows = session.exec(
+        select(CanonicalRoute.id, CanonicalRoute.aliases).where(
+            CanonicalRoute.id.in_(list(ids))
+        )
+    )
+    return {
+        id: [name for name in (aliases or "").split("\n") if trail_number(name)]
+        for id, aliases in rows
+    }
+
+
+def _doubt_two_numbers(
+    found: Iterable[Duplicate], also: Collection[int], session: Session
+) -> None:
     """#1 and #2 are two trails, even if both are like one without a number."""
     into = defaultdict(list)
     for each in found:
         if not each.doubt:
             into[each.keep.id].append(each)
-    for group in into.values():
+    aliases = numbered_aliases(into, session)
+    for keep_id, group in into.items():
         names = [each.drop.map_name for each in group]
+        # Only what may be this trail: others it is known by can have any number
+        key = name_key(group[0].keep.map_name)
+        names += [name for name in aliases[keep_id] if name_key(name) == key]
         for each in group:
             is_one = all(have_same_name(each.drop.map_name, name) for name in names)
             if not is_one and each.drop.id not in also:
@@ -297,7 +324,12 @@ def find_stubs(session: Session, duplicates: list[Duplicate]) -> list[Entry]:
     """
     shown = _shown(session)
     dropped = {found.drop.id for found in duplicates if not found.doubt}
-    stubs = [r for r in shown if _is_way(r) and r.length_m < MIN_TRAIL_M]
+    stubs = [
+        r
+        for r in shown
+        if r.length_m < MIN_TRAIL_M
+        and (_is_way(r) or (r.osm_id and UNNAMED.match(r.map_name)))
+    ]
     hikes = defaultdict(list)
     for route in shown:
         if _is_full_hike(route):

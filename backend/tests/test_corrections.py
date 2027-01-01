@@ -365,7 +365,8 @@ def test_two_numbers_never_go_into_one_trail(session, add):
     correct(session, dry_run=False)
     assert not any(hidden(session, route) for route in numbered)
     correct(session, dry_run=False, also={numbered[0].id})
-    assert [hidden(session, route) for route in numbered][0]
+    correct(session, dry_run=False)  # Still knows that #1 went there
+    assert [hidden(session, route) for route in numbered] == [True, False]
 
 
 def test_a_full_hike_of_a_longer_trail_is_not_one_to_its_last_path(session, add):

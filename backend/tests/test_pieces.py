@@ -1,0 +1,116 @@
+"""Putting pieces of one trail together that were saved as trails of their own."""
+
+import pytest
+from geoalchemy2.shape import to_shape
+from sqlmodel import select
+from test_corrections import add, hike, people  # noqa: F401
+
+from app.correct_trails import correct
+from app.models.models import Activity, TrailApproach, TrailPoint
+from app.services.pieces import find_pieces
+
+
+def north(start, end):
+    return [(-123.8, start), (-123.8, end)]
+
+
+@pytest.fixture
+def stewart(add):  # noqa: F811
+    keep = add("Stewart Trail", north(48.0, 48.02), -50, sac_scale={"hiking": 2000.0})
+    drop = add("Stewart", north(48.02, 48.026), -40, sac_scale={"hiking": 600.0})
+    return keep, drop
+
+
+def test_a_piece_goes_on_from_its_trail(session, stewart):
+    keep, drop = stewart
+    for route, name, at in ((keep, "Lake", 100.0), (drop, "Peak", 600.0)):
+        point = TrailPoint(route_id=route.id, name=name, kind="peak", distance_m=at)
+        session.add(point)
+    session.flush()
+    correct(session, dry_run=True)
+    assert keep.length_m < 2300 and not drop.is_inactive
+    correct(session, dry_run=False)
+    session.refresh(keep)
+    session.refresh(drop)
+    line = to_shape(keep.geometry)
+    assert (line.coords[0], line.coords[-1]) == ((-123.8, 48.0), (-123.8, 48.026))
+    assert keep.length_m == pytest.approx(2891, abs=5)
+    assert drop.is_inactive and "Stewart" in keep.aliases.split("\n")
+    assert keep.sac_scale == {"hiking": 2600.0}
+    # The next import knows it by its lowest path
+    assert (keep.osm_id, drop.osm_id) == (-40, -50)
+    points = session.exec(
+        select(TrailPoint)
+        .where(TrailPoint.route_id == keep.id)
+        .order_by(TrailPoint.distance_m)
+    ).all()
+    assert [point.name for point in points] == ["Lake", "Peak"]
+    assert points[1].distance_m == pytest.approx(2824, abs=10)
+    assert find_pieces(session) == []
+
+
+def test_several_pieces_make_one_line(session, stewart, add):  # noqa: F811
+    keep, _ = stewart
+    add("The Stewart Trail", north(47.99, 48.0), -60)
+    correct(session, dry_run=False)
+    session.refresh(keep)
+    line = to_shape(keep.geometry)
+    assert (line.coords[0][1], line.coords[-1][1]) == (47.99, 48.026)
+
+
+def test_pieces_that_people_hiked_are_for_a_person(session, stewart, people):  # noqa: F811
+    keep, drop = stewart
+    activity = hike(session, people[0], drop)
+    (piece,) = find_pieces(session)
+    assert "hiked" in piece.doubt
+    correct(session, dry_run=False)
+    assert not drop.is_inactive
+    correct(session, dry_run=False, also={drop.id})
+    session.refresh(drop)
+    assert drop.is_inactive
+    assert session.get(Activity, activity.id).canonical_route_id == keep.id
+
+
+def test_a_short_piece_across_a_gap_is_only_hidden(session, add):  # noqa: F811
+    keep = add("Rim Trail", north(48.0, 48.02), -50)
+    short = add("Rim Trail", north(48.022, 48.027), -40)
+    far = add("Rim Trail", north(48.03, 48.035), -41)
+    long = add("Rim Trail", north(47.985, 47.998), -42)
+    before = keep.length_m
+    correct(session, dry_run=False)
+    for route in (keep, short, far, long):
+        session.refresh(route)
+    assert short.is_inactive and keep.length_m == before and keep.osm_id == -50
+    assert not far.is_inactive and not long.is_inactive
+
+
+def test_mapped_routes_and_other_numbers_stay(session, add):  # noqa: F811
+    add("Peak Trail", north(48.0, 48.02), 3)
+    add("Peak", north(48.02, 48.03), 4)
+    add("Lake Trail #1", north(49.0, 49.02), -50)
+    add("Lake Trail #2", north(49.02, 49.025), -40)
+    assert find_pieces(session) == []
+
+
+def test_full_hikes_go_on_to_the_new_end(session, stewart, add):  # noqa: F811
+    def full_hike(way, line, trail):
+        route = add(f"{trail} via Road", line)
+        ways = [{"line": way, "via": "Road"}]
+        joined = TrailApproach(
+            route_id=route.id, status="joined", ways=ways, missing_share=0
+        )
+        session.add(joined)
+        session.flush()
+        return route
+
+    there = north(47.99, 48.0)
+    ours = full_hike(there, [there[0], *north(48.0, 48.02)], "Stewart Trail")
+    # To the place where the two met, which is halfway now
+    side = [(-123.81, 48.02), (-123.8, 48.02)]
+    other = full_hike(side, [side[0], *north(48.02, 48.026)], "Stewart")
+    correct(session, dry_run=False)
+    session.refresh(ours)
+    session.refresh(other)
+    line = to_shape(ours.geometry)
+    assert (line.coords[0][1], line.coords[-1][1]) == (47.99, 48.026)
+    assert other.is_inactive and not ours.is_inactive

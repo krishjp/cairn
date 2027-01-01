@@ -215,7 +215,7 @@ docker compose exec backend python -m app.correct_trails --skip 123 456
 docker compose exec backend python -m app.correct_trails --also 789
 ```
 
-Of two entries of one trail, it hides the one that imports wouldn't go on with. Its hikes with their reviews and photos, ratings, comparisons, bookmarks and notices move to the one that stays, and links to it still work. It lists those it isn't sure about, such as a short piece that somebody hiked, and merges them only with `--also`. Running it again is safe.
+Of two entries of one trail, it hides the one that imports wouldn't go on with. Its hikes with their reviews and photos, ratings, comparisons, bookmarks and notices move to the one that stays, and links to it still work. It also puts the pieces of one trail together where one goes on from the other, as imports do now ("Stewart" and "Stewart Trail"), and takes the full hikes along to the new end. A piece under 800 m with up to 300 m between it and its trail is hidden, since there is no mapped path across. Run it before the next import, which would otherwise find the whole trail beside its old pieces, and `add_sac_scale` after it. It lists those it isn't sure about, such as a short piece that somebody hiked, and merges them only with `--also`. Running it again is safe.
 
 ### How hard a trail is
 
@@ -226,7 +226,7 @@ docker compose exec backend python -m app.add_sac_scale --dry-run
 docker compose exec backend python -m app.add_sac_scale
 ```
 
-About a quarter of the trails have a grade. An empty value means that the map has none, and not that the trail is easy.
+About a quarter of the trails have a grade. An empty value means that the map has none, and not that the trail is easy. Trails outside the downloaded maps keep what they have.
 
 ### Searching by place
 

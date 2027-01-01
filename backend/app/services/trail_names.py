@@ -81,6 +81,11 @@ def _number(name: str) -> tuple[str, Optional[str]]:
     return rest, (found[1] or found[2]).casefold()
 
 
+def trail_number(name: str) -> Optional[str]:
+    """The number of a trail in its name, as of "Vultee Arch Trail #22"."""
+    return _number(name)[1]
+
+
 def have_same_name(a: str, b: str) -> bool:
     """
     Also when only one of them has a space, as in "Flat Top" and "Flattop", or a number,

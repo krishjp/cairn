@@ -450,7 +450,6 @@ def _add_trail(trail: CanonicalRoute, way: dict, name: str, session: Session) ->
         description_source=trail.description_source,
         images=trail.images,
         difficulty_rating=trail.difficulty_rating,
-        sac_scale=trail.sac_scale,
         rating_sigma=settings.RANKING_INITIAL_SIGMA,
         is_inactive=trail.is_inactive,
     )

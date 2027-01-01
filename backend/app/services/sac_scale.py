@@ -9,12 +9,14 @@ from typing import Any, Optional
 
 import numpy as np
 import osmium
-from sqlmodel import Session, select, update
+import shapely
 from geoalchemy2.shape import to_shape
+from shapely.geometry.base import BaseGeometry
+from sqlmodel import Session, select, update
 
 from app.models.models import CanonicalRoute
 from app.services.osm_lines import main_ways
-from app.services.trail_line import GEOD
+from app.services.trail_line import GEOD, geodesic_length
 
 # From a walk on a good path, to ground that needs hands, and then climbing skill. The
 # fourth, alpine_hiking, is steep and exposed, and not always a path.
@@ -31,14 +33,25 @@ BATCH = 2000
 # OpenStreetMap has places to 7 decimals
 SCALE = 10_000_000
 
+# How much longer the way over a place can be that is on a step
+ON_STEP_M = 0.01
+
 Way = tuple[list, str]
 
 
-def _steps(coords) -> np.ndarray:
-    """A number for each step between two points, the same in both directions."""
+def _points(coords) -> np.ndarray:
     places = np.round(np.asarray(coords, dtype=float)[:, :2] * SCALE).astype(np.int64)
     points = ((places[:, 0] + 180 * SCALE) << 31) + places[:, 1] + 90 * SCALE
-    points = points.astype(np.uint64)
+    return points.astype(np.uint64)
+
+
+def _place(point: np.uint64) -> tuple[float, float]:
+    lon, lat = divmod(int(point), 1 << 31)
+    return lon / SCALE - 180, lat / SCALE - 90
+
+
+def _steps(points: np.ndarray) -> np.ndarray:
+    """A number for each step between two points, the same in both directions."""
     low = np.minimum(points[:-1], points[1:])
     high = np.maximum(points[:-1], points[1:])
     return low * np.uint64(0x9E3779B97F4A7C15) ^ high  # Wraps round, as a hash
@@ -48,12 +61,21 @@ class Graded:
     """The steps of the paths that have a grade, to find those of a trail among."""
 
     def __init__(self, ways: Iterable[Way]):
-        steps, grades = [np.empty(0, np.uint64)], [np.empty(0, np.int8)]
+        none = np.empty(0, np.uint64)
+        steps, starts, ends, grades = [none], [none], [none], [np.empty(0, np.int8)]
         for coords, grade in ways:
             if grade in GRADES and len(coords) > 1:
-                found = _steps(coords)
-                steps.append(found)
-                grades.append(np.full(len(found), GRADES.index(grade), np.int8))
+                points = _points(coords)
+                starts.append(points[:-1])
+                ends.append(points[1:])
+                steps.append(_steps(points))
+                grades.append(np.full(len(points) - 1, GRADES.index(grade), np.int8))
+        # Each step from both of its points, for lines that stop halfway
+        both = np.concatenate([*starts, *ends])
+        order = np.argsort(both, kind="stable")
+        self.points = both[order]
+        self.next = np.concatenate([*ends, *starts])[order]
+        self.next_grades = np.concatenate([*grades, *grades])[order]
         self.steps, first = np.unique(np.concatenate(steps), return_index=True)
         self.grades = np.concatenate(grades)[first]
 
@@ -61,25 +83,43 @@ class Graded:
         """Metres of a line on each grade, easiest first. Without those that have none."""
         if not len(self.steps):
             return {}
-        steps = _steps(coords)
+        points = _points(coords)
+        steps = _steps(points)
         at = np.minimum(np.searchsorted(self.steps, steps), len(self.steps) - 1)
-        is_known = self.steps[at] == steps
+        grades = np.where(self.steps[at] == steps, self.grades[at], -1)
+        # A line that an admin ended between two points has only a part of that step
+        if grades[0] < 0:
+            grades[0] = self._part_from(points[1], coords[0])
+        if grades[-1] < 0:
+            grades[-1] = self._part_from(points[-2], coords[-1])
+        is_known = grades >= 0
         lons, lats = np.asarray(coords, dtype=float)[:, :2].T
         metres = GEOD.line_lengths(lons, lats)[: len(steps)]
-        on = np.bincount(
-            self.grades[at][is_known], metres[is_known], minlength=len(GRADES)
-        )
+        on = np.bincount(grades[is_known], metres[is_known], minlength=len(GRADES))
         return {grade: round(float(m), 1) for grade, m in zip(GRADES, on) if m > 0}
+
+    def _part_from(self, point: np.uint64, end) -> int:
+        """The grade of the step that goes from a point over this end, or else -1."""
+        first, last = (
+            np.searchsorted(self.points, point, s) for s in ("left", "right")
+        )
+        a, c = _place(point), (float(end[0]), float(end[1]))
+        for i in range(first, last):
+            b = _place(self.next[i])
+            there, rest = geodesic_length([a, c]), geodesic_length([c, b])
+            if there + rest - geodesic_length([a, b]) < ON_STEP_M:
+                return int(self.next_grades[i])
+        return -1
 
 
 def grades_of(element: dict[str, Any], coords) -> dict[str, float]:
     """The same for a trail as imports get it, along the line it was given."""
-    whole = element.get("tags", {}).get("sac_scale") if element["id"] > 0 else None
+    members = element.get("members", [])
     if element["type"] == "way":
-        return Graded([(coords, whole)]).along(coords)
+        members = [{**element, "role": ""}]
     ways = []
-    for member in element.get("members", []):
-        grade = member.get("tags", {}).get("sac_scale") or whole
+    for member in members:
+        grade = member.get("tags", {}).get("sac_scale")
         ways += [(line, grade) for line in main_ways({"members": [member]})]
     return Graded(ways).along(coords)
 
@@ -96,8 +136,14 @@ def read_ways(path: Path) -> Iterable[Way]:
         yield coords, way.tags["sac_scale"]
 
 
-def add_grades(session: Session, graded: Graded, dry_run: bool = False) -> dict:
-    """Sets it for every full trail. Returns how many trails have each grade."""
+def add_grades(
+    session: Session, graded: Graded, area: BaseGeometry, dry_run: bool = False
+) -> dict:
+    """
+    Sets it for every full trail in the area that the maps have. Returns how many trails
+    have each grade.
+    """
+    shapely.prepare(area)
     full = CanonicalRoute.parent_id.is_(None)
     ids = session.exec(select(CanonicalRoute.id).where(full)).all()
     counts: dict[Optional[str], int] = dict.fromkeys((*GRADES, None), 0)
@@ -108,7 +154,10 @@ def add_grades(session: Session, graded: Graded, dry_run: bool = False) -> dict:
             .order_by(CanonicalRoute.id)
         ).all()
         for id, geometry, old in rows:
-            found = graded.along(to_shape(geometry).coords)
+            line = to_shape(geometry)
+            if not area.covers(line):
+                continue
+            found = graded.along(line.coords)
             counts[max(found, key=GRADES.index, default=None)] += 1
             if found != old and not dry_run:
                 session.exec(

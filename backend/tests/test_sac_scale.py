@@ -3,7 +3,7 @@
 import osmium
 import pytest
 from geoalchemy2.shape import from_shape
-from shapely.geometry import LineString
+from shapely.geometry import LineString, box
 
 from app.models.models import CanonicalRoute
 from app.services.osm import import_trails
@@ -49,11 +49,19 @@ def test_only_what_is_on_its_line_counts():
     assert grades_of(element, WHOLE) == {}
 
 
-def test_a_grade_of_the_whole_route_is_for_parts_without_one():
-    element = storm_king()
-    element["tags"]["sac_scale"] = "hiking"
-    del element["members"][0]["tags"]["sac_scale"]
-    assert list(grades_of(element, WHOLE)) == ["hiking", "alpine_hiking"]
+def test_a_line_that_stops_between_two_points_has_that_part():
+    half = [*START, (-123.765, 48.05)]
+    found = grades_of(storm_king(), half)
+    whole = grades_of(storm_king(), WHOLE)
+    assert found["alpine_hiking"] == pytest.approx(whole["alpine_hiking"] / 2, abs=1)
+    away = [*START, (-123.765, 48.051)]
+    assert list(grades_of(storm_king(), away)) == ["demanding_mountain_hiking"]
+
+
+def test_the_way_to_a_trail_does_not_get_its_grade():
+    points = [{"lon": lon, "lat": lat} for lon, lat in END]
+    way = {"type": "way", "id": 5, "tags": {"sac_scale": "hiking"}, "geometry": points}
+    assert grades_of(way, WHOLE) == grades_of(way, END) != {}
 
 
 def test_an_import_stores_it(session):
@@ -79,10 +87,20 @@ def test_those_we_have_get_it_from_a_map_file(session, tmp_path):
     session.add_all([route, other])
     session.flush()
     graded = Graded(read_ways(map_file))
-    assert add_grades(session, graded, dry_run=True)["hiking"] == 1
+    area = box(-124, 48, -123, 49)
+    assert add_grades(session, graded, area, dry_run=True)["hiking"] == 1
     session.refresh(route)
     assert route.sac_scale is None
-    add_grades(session, graded)
+    far = CanonicalRoute(
+        name="No map",
+        geometry=from_shape(LineString([(0, 0), (0, 1)]), srid=4326),
+        sac_scale={"hiking": 1.0},
+    )
+    session.add(far)
+    session.flush()
+    add_grades(session, graded, area)
+    session.refresh(far)
+    assert far.sac_scale == {"hiking": 1.0}
     session.refresh(route)
     session.refresh(other)
     assert route.sac_scale == {"hiking": pytest.approx(1491, abs=5)}

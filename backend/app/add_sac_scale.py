@@ -10,6 +10,7 @@ import argparse
 import sys
 from itertools import chain
 
+import shapely
 from sqlmodel import Session
 
 from app.services import osm_files
@@ -21,13 +22,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Add the SAC scale of trails.")
     parser.add_argument("--dry-run", action="store_true", help="Only count them")
     args = parser.parse_args()
-    files = sorted(osm_files.MAPS.glob(f"*{osm_files.MAP_SUFFIX}"))
-    if not files:  # Or every trail would lose what it has
+    outlines = {
+        outline.with_name(outline.stem + osm_files.MAP_SUFFIX): outline
+        for outline in osm_files.MAPS.glob(f"*{osm_files.OUTLINE_SUFFIX}")
+    }
+    files = [map_file for map_file in sorted(outlines) if map_file.exists()]
+    if not files:
         sys.exit("There are no downloaded maps. Get one with app.get_map.")
     graded = Graded(chain.from_iterable(map(read_ways, files)))
+    area = shapely.union_all([osm_files.read_outline(outlines[f]) for f in files])
     try:
         with changing_trails() as connection, Session(connection) as session:
-            counts = add_grades(session, graded, args.dry_run)
+            counts = add_grades(session, graded, area, args.dry_run)
     except TrailsBusy as e:
         sys.exit(str(e))
     print("Trails by their hardest part:")
