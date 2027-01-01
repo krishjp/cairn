@@ -236,3 +236,13 @@ def test_a_number_in_another_name_counts():
     assert len(named_trails([first], [route])) == 1
     route["tags"]["alt_name"] = "Creek Trail #1"
     assert named_trails([first], [route]) == []
+
+
+def test_a_joined_trail_keeps_the_numbers_of_its_pieces():
+    ways = [
+        path(1, "Creek", W(0, 6), alt_name="Old Road"),
+        path(2, "Creek Trail", W(6, 14), alt_name="Creek Trail #1"),
+    ]
+    (trail,) = named_trails(ways, [])
+    assert trail["tags"]["name"] == "Creek Trail"
+    assert trail["tags"]["alt_name"] == "Old Road;Creek Trail #1;Creek"

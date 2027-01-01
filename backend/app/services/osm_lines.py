@@ -394,6 +394,10 @@ def _with_other_spellings(groups: list[list[dict]]) -> list[list[dict]]:
             ways.sort(key=lambda way: way["id"])
             if len(parts) > 1:  # Its first way gives the trail its name
                 tags = {**ways[0]["tags"], "name": title}
+                others = [*tags.get("alt_name", "").split(";"), *names]
+                others = dict.fromkeys(other.strip() for other in others)
+                # Also what the others are called, so that their numbers stay known
+                tags["alt_name"] = ";".join(n for n in others if n and n != title)
                 ways[0] = {**ways[0], "tags": tags}
             done.append(ways)
     return done
