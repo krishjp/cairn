@@ -33,6 +33,7 @@ from app.services.place_trails import (
     near_m,
     not_on_the_way,
     place_trails,
+    reach_of,
 )
 from app.services.trail_line import METERS_PER_DEGREE
 
@@ -754,6 +755,7 @@ def _tile_trails(
     named: List[Element] = []
     roads: List[List[int]] = []
     trails: List[tuple[str, LineString]] = []
+    around = reach_of(places)
     entities = osmium.osm.NODE | osmium.osm.WAY
     for way in osmium.FileProcessor(str(path), entities).with_locations():
         if not way.is_way():
@@ -771,6 +773,9 @@ def _tile_trails(
         if len(known) < 2:
             continue
         points = [at for _, at in known]
+        # Not held if too far from every place, as the paths of a city are very many
+        if is_one and not len(around.query(LineString(points), "intersects")):
+            continue
         trails += [(name, LineString(points)) for name in routes.get(way.id, [])]
         element = {"type": "way", "id": way.id, "tags": dict(way.tags)}
         element["geometry"] = _geometry(points)

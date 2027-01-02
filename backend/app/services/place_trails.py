@@ -69,15 +69,20 @@ def _metres(a: Spot, b: Spot) -> float:
     return math.hypot(east, b[1] - a[1]) * METERS_PER_DEGREE
 
 
-def _near_any(ways: Iterable[Element], places: list[Element]) -> list[Element]:
-    """The ways that a way to one of the places could go along. Most of a city can't."""
+def reach_of(places: list[Element]) -> shapely.STRtree:
+    """Boxes that hold every way to these places that isn't too long."""
     reach = [_degrees(MAX_WAY_M, place["lat"]) for place in places]
-    around = shapely.STRtree(
+    return shapely.STRtree(
         [
             box(p["lon"] - r, p["lat"] - r, p["lon"] + r, p["lat"] + r)
             for p, r in zip(places, reach)
         ]
     )
+
+
+def _near_any(ways: Iterable[Element], places: list[Element]) -> list[Element]:
+    """The ways that a way to one of the places could go along. Most of a city can't."""
+    around = reach_of(places)
     return [
         way
         for way in ways
