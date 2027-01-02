@@ -41,6 +41,9 @@ NODES = {
     # 71 and 214 m from it, at this latitude
     10: (6.001, 50.02, {"natural": "peak", "name": "Near Peak"}),
     11: (6.003, 50.02, {"natural": "peak", "name": "Far Peak"}),
+    # Near enough for a trail to go on to, at 214 m, and too far at 357 m
+    14: (6.003, 50.021, {"waterway": "waterfall", "name": "Near Falls"}),
+    15: (6.005, 50.021, {"waterway": "waterfall", "name": "Far Falls"}),
     # Beside the part of the route that is past the area
     12: (6.001, 50.19, {"tourism": "viewpoint", "name": "Last View"}),
     13: (6.0005, 50.0, {"highway": "bus_stop"}),
@@ -123,7 +126,7 @@ def test_reads_what_the_server_would_answer(map_file):
     assert long_walk["members"][0]["tags"]["name"] == "Lake Trail"
 
     assert {e["id"] for e in found.paths} == {101, 106}
-    assert names(found.context, "node") == {"Near Peak", "Last View"}
+    assert names(found.context, "node") == {"Near Peak", "Near Falls", "Last View"}
     assert names(found.context, "way") == {"Lake Trail", "Side Trail"}
     (lake,) = [e for e in found.context if e["type"] == "relation"]
     assert lake["center"] == pytest.approx({"lat": 50.031, "lon": 6.001})
