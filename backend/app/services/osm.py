@@ -453,8 +453,9 @@ def find_points(
     for other in context:
         tags = other.get("tags", {})
         name = tags.get("name", "").strip()
-        if not name or name.casefold() in own_names:
+        if not name:
             continue
+        is_own = name.casefold() in own_names
         if other["type"] == "node":
             kind = _point_kind(tags)
             lon, lat = other["lon"], other["lat"]
@@ -464,8 +465,14 @@ def find_points(
                 and south - margin <= lat <= north + margin
             ):
                 for at in trail.locate_all(lon, lat, POINT_REACH_M[kind]):
-                    found.append((at, name, kind))
-        elif other["type"] == "way" and other["id"] not in own_ways:
+                    # What a trail is named after isn't news along it, but at its end
+                    # it tells imports that the trail goes there
+                    if not is_own or (
+                        kind in ("viewpoint", "waterfall")
+                        and at >= trail.length - AT_PLACE_M
+                    ):
+                        found.append((at, name, kind))
+        elif other["type"] == "way" and other["id"] not in own_ways and not is_own:
             for p in other.get("geometry", []):
                 if p and (p["lon"], p["lat"]) in vertices:
                     at, _ = trail.locate(p["lon"], p["lat"])
