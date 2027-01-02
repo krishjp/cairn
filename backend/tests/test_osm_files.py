@@ -54,6 +54,8 @@ NODES = {
     31: (6.5, 49.5, {}),
     32: (6.5, 50.4, {}),
     33: (5.5, 50.4, {}),
+    42: (6.03, 50.01, {}),
+    43: (6.03, 50.012, {}),
     40: (6.0008, 50.001, {}),
     41: (6.0009, 50.001, {}),
 }
@@ -67,6 +69,7 @@ WAYS = {
     107: ([5, 6], {"highway": "footway"}),
     108: ([20, 21, 22, 20], {}),
     109: ([30, 31, 32, 33, 30], {"leisure": "park", "name": "Big Park"}),
+    111: ([42, 43], {"highway": "service", "motor_vehicle": "no"}),
     110: ([40, 41], {"amenity": "parking", "highway": "service"}),
 }
 RELATIONS = {
@@ -272,3 +275,9 @@ def test_says_when_memory_ran_out(monkeypatch):
 
     with pytest.raises(MapFileError, match="memory"):
         osm_files._osmium("extract")
+
+
+def test_the_roads_closed_to_drivers_are_known_as_such(map_file):
+    links = read_map(map_file, BBOX, 0.03).links
+    assert {107, 111} <= {link["id"] for link in links}
+    assert all(osm_files.is_link(link["tags"]) for link in links)

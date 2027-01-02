@@ -344,7 +344,6 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     for way in osmium.FileProcessor(str(path)).with_locations():
         if not way.is_way():
             continue
-        kind = way.tags.get("highway")
         is_gated = _is_gated_road(way.tags)
         if not is_gated and not _is_unnamed_path(way.tags):
             continue
@@ -355,9 +354,7 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
         line = LineString(points)
         if not line.intersects(area):
             continue
-        tags = {"highway": kind}
-        if is_gated and "name" in way.tags:
-            tags["name"] = way.tags["name"]
+        tags = dict(way.tags)  # They also tell which ones are gated
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
         found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
         if is_gated:
