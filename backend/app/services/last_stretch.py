@@ -34,6 +34,13 @@ logger = logging.getLogger(__name__)
 # How far the walk on from the trail's end can be, also as a share of the trail
 MAX_STRETCH_M = 300.0
 MAX_SHARE = 0.5
+<<<<<<< HEAD
+=======
+# A way with more places than this where another path leaves it is a guess
+MAX_FORKS = 2
+# A path this close to the place gets there, and so does a trail
+AT_PLACE_M = 30.0
+>>>>>>> trails-reach-their-view
 
 Spot = tuple[float, float]
 
@@ -88,7 +95,11 @@ def places_in(context: Iterable[dict[str, Any]]) -> Places:
 
 
 def _way_to_trail(
-    start: Spot, trail: Collection[Spot], network: PathNetwork, longest_m: float
+    start: Spot,
+    trail: Collection[Spot],
+    network: PathNetwork,
+    longest_m: float,
+    left_out: Collection[tuple],
 ) -> Optional[list[Spot]]:
     """The shortest way along paths without a name to the first point of the trail."""
     cost, came_from, queue = {start: 0.0}, {}, [(0.0, start)]
@@ -102,11 +113,21 @@ def _way_to_trail(
                 way.append(came_from[way[-1]])
             return way
         for other, step in network.unnamed.get(point, {}).items():
+            if (point, other) in left_out:
+                continue
             further = so_far + step
             if further <= longest_m and further < cost.get(other, math.inf):
                 cost[other], came_from[other] = further, point
                 heapq.heappush(queue, (further, other))
     return None
+
+
+def _forks(way: list[Spot], network: PathNetwork) -> int:
+    """How many places between the ends of a way have another path leaving it."""
+    return sum(
+        bool(network.links[point].keys() - {before, after})
+        for before, point, after in zip(way, way[1:], way[2:])
+    )
 
 
 def find_stretch(
@@ -130,9 +151,21 @@ def find_stretch(
     for place in near:
         if trail.locate(*place.at)[1] <= AT_PLACE_M:
             continue
+        # A trail that is named after the place is known to go there, by any way
+        is_its_own = place.name.casefold() in name.casefold()
+        left_out = network.pavements
+        if not is_its_own:
+            left_out = left_out | network.car_tracks
         around = network.points_near(place.at, AT_PLACE_M)
-        way = around and _way_to_trail(around[0], set(points), network, longest_m)
-        if way and way[0] == end and len(way) > 1:
+        way = around and _way_to_trail(
+            around[0], set(points), network, longest_m, left_out
+        )
+        if (
+            way
+            and way[0] == end
+            and len(way) > 1
+            and (is_its_own or _forks(way, network) <= MAX_FORKS)
+        ):
             found.append(Stretch(place, way))
     return min(found, key=lambda stretch: stretch.length_m, default=None)
 
@@ -194,7 +227,8 @@ def _stretches(
     ]
     tree, ways = shapely.STRtree(boxes), defaultdict(list)
     for way in osm_files.ways_within(map_file, boxes):
-        if osm_files.is_link(way.tags):
+        is_path = way.tags.get("highway") in (*osm_files.PATH_KINDS, "pedestrian")
+        if is_path or osm_files.is_link(way.tags):
             geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
             element = {"type": "way", "tags": way.tags, "geometry": geometry}
             for j in tree.query(way.line, "intersects"):

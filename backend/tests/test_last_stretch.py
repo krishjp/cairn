@@ -89,6 +89,35 @@ def test_no_guesses(ways, places):
     assert found(*ways, places=places) is None
 
 
+@pytest.mark.parametrize(
+    "tags", [{"highway": "track"}, {"highway": "service", "motor_vehicle": "no"}]
+)
+def test_along_a_car_track_only_if_named_after_the_place(tags):
+    track = way(902, STRETCH, **tags)
+    assert found(track) is None
+    assert found(track, name="The Lookout Trail").points == STRETCH
+
+
+@pytest.mark.parametrize("footway", ["sidewalk", "crossing"])
+def test_never_along_a_pavement(footway):
+    pavement = way(902, STRETCH, highway="footway", footway=footway)
+    for name in ("Rim Trail", "The Lookout Trail"):
+        assert found(pavement, name=name) is None
+
+
+@pytest.mark.parametrize("forks", [2, 3])
+def test_not_past_many_forks(forks):
+    line = [STRETCH[0], (6.0003, 50.0202), (6.0006, 50.0204), (6.0008, 50.0205)]
+    line += STRETCH[1:]
+    sides = [
+        way(910 + i, [at, (at[0] + 0.001, at[1] - 0.001)])
+        for i, at in enumerate(line[1 : 1 + forks])
+    ]
+    stretch = found(way(902, line), *sides)
+    assert (stretch is None) == (forks > 2)
+    assert found(way(902, line), *sides, name="The Lookout Trail")
+
+
 def test_one_that_the_trail_leads_past_is_not_its_end():
     line = [*TRAIL[:2], (6.001, 50.0215), TRAIL[2]]
     assert found(SPUR, line=line) is None

@@ -32,7 +32,9 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
     boxes = sorted(f"{a.south},{a.west},{a.north},{a.east}" for a in areas)
     session.commit()  # Holds nothing in the database during the slow part
     seen: set[int] = set()
-    for bbox in boxes:
+    for number, bbox in enumerate(boxes, 1):
+        # Reading takes a while, so say how far it is
+        print(f"Area {number} of {len(boxes)}: {bbox}", file=sys.stderr, flush=True)
         map_file = find_map(bbox)
         if not map_file:
             continue

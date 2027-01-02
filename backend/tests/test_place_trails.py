@@ -60,6 +60,7 @@ def test_or_from_a_road():
         {"places": [place(natural="saddle", name="West Gap")]},
         {"ways": [way(902, SPUR, informal="yes")]},
         {"ways": [way(902, SPUR, highway="footway")]},
+        {"ways": [way(902, SPUR, footway="crossing")]},
         {"ways": [way(902, SPUR, highway="track")]},
         {"ways": [way(902, SPUR, trail_visibility="no")]},
         # A trail is there already, or stops a little short of the place it is named for

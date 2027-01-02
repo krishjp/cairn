@@ -27,7 +27,7 @@ from app.models.models import (
     TrailNotice,
     TrailPoint,
 )
-from app.services.osm_files import is_link
+from app.services.osm_files import is_car_track, is_link, is_pavement
 from app.services.renaming import rename
 from app.services.sections import default_name, move_sections, trail_length
 from app.services.trail_line import (
@@ -155,6 +155,9 @@ class PathNetwork:
         # How long each step is on the ways without a name that are open to people. A
         # route's parts don't say which they are, but come as ways of their own too
         self.unnamed: dict[tuple, dict[tuple, float]] = defaultdict(dict)
+        # The steps of those that are along a car track, or a pavement or road crossing
+        self.car_tracks: set[tuple] = set()
+        self.pavements: set[tuple] = set()
         for element in paths:
             tags = element.get("tags", {})
             name = tags.get("name", "")
@@ -168,6 +171,10 @@ class PathNetwork:
                         if is_unnamed and a != b:
                             step, _ = self.links[a][b]
                             self.unnamed[a][b] = self.unnamed[b][a] = step
+                            if is_car_track(tags):
+                                self.car_tracks |= {(a, b), (b, a)}
+                            if is_pavement(tags):
+                                self.pavements |= {(a, b), (b, a)}
 
         self.roads: dict[tuple, str] = {}
         self.named, stops = [], []

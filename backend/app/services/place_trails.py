@@ -48,6 +48,8 @@ def is_for_hikers(tags: Mapping[str, str]) -> bool:
     """
     if is_inactive_way(tags) or tags.get("informal") == "yes":
         return False
+    if tags.get("footway") in ("sidewalk", "crossing"):
+        return False
     return (
         tags.get("highway") not in ("track", "service", "unclassified", "residential")
         or "sac_scale" in tags
