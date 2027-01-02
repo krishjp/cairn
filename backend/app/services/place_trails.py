@@ -142,6 +142,11 @@ def is_goal(tags: Mapping[str, str]) -> bool:
     )
 
 
+def place_id(trail: Element) -> int:
+    """The id of the node that one of these leads to."""
+    return -trail["id"] - FIRST_ID
+
+
 def place_trails(
     places: Iterable[Element],
     ways: Iterable[Element],
@@ -166,6 +171,8 @@ def place_trails(
 
     found = []
     for place in places:
+        if not is_goal(place["tags"]):
+            continue
         at, name = (place["lon"], place["lat"]), place["tags"]["name"].strip()
         if len(near(at, REACHED_M)):
             continue

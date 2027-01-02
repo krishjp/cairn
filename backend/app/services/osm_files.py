@@ -23,8 +23,8 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from app.services.areas import is_named_area, read_areas
-from app.services.osm_lines import named_trails, osm_element_to_line
-from app.services.place_trails import is_goal, place_trails
+from app.services.osm_lines import named_trails
+from app.services.place_trails import is_goal, place_id, place_trails
 from app.services.trail_line import METERS_PER_DEGREE
 
 logger = logging.getLogger(__name__)
@@ -360,9 +360,17 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
             continue
         tags = dict(way.tags)  # They also tell which ones are gated
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
-        found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
+        ids = [ref for ref, _ in nodes]
+        found.append(
+            {
+                "type": "way",
+                "id": way.id,
+                "nodes": ids,
+                "tags": tags,
+                "geometry": geometry,
+            }
+        )
         if is_gated:
-            ids = [ref for ref, _ in nodes]
             gated.append(_Way(way.id, tags, ids, points, line))
     return found, gated
 
@@ -574,6 +582,57 @@ def _by_id(things: Iterable) -> list:
     return sorted(things, key=lambda thing: thing.id)
 
 
+def _to_places(
+    local: _Map,
+    routes: _Map,
+    links: List[Element],
+    starts: Collection[tuple[float, float]],
+    area: BaseGeometry,
+) -> List[Element]:
+    """The trails to places in an area that only paths without a name lead to."""
+    around = area.buffer(AROUND_AREA)
+    hikes = [
+        relation
+        for relation in _by_id(routes.relations.values())
+        if relation.tags.get("route") == "hiking" and _touches(relation, routes, around)
+    ]
+    named = [
+        _way(way)
+        for way in _by_id(local.ways.values())
+        if way.line is not None and _is_named_path(way.tags)
+    ]
+    trails = [
+        (relation.tags.get("name", ""), way.line)
+        for relation in hikes
+        for way in _member_ways(relation, routes)
+        if way.line is not None
+    ]
+    trails += [
+        (trail["tags"]["name"], LineString(_lon_lats(way["geometry"])))
+        for trail in named_trails(named, [])
+        for way in trail["members"]
+    ]
+    goals = [
+        _node(id, tags, at)
+        for id, (tags, at) in sorted(local.nodes.items())
+        if is_goal(tags)
+    ]
+    inside = {goal["id"] for goal in goals if area.intersects(Point(_at(goal)))}
+    return [
+        trail
+        for trail in place_trails(goals, links, trails, starts)
+        if place_id(trail) in inside
+    ]
+
+
+def _at(node: Element) -> tuple[float, float]:
+    return node["lon"], node["lat"]
+
+
+def _lon_lats(geometry: Iterable[Element]) -> List[tuple[float, float]]:
+    return [_at(point) for point in geometry]
+
+
 def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     """
     What the import of an area needs. Routes are whole even if they go on far past it,
@@ -628,7 +687,11 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         }
         all_links, gated = _links(small, around)
         wider = area.buffer(edge_degrees, join_style="mitre")
-        links = [link for link in all_links if _line_of(link).intersects(wider)]
+        links = [
+            link
+            for link in all_links
+            if LineString(_lon_lats(link["geometry"])).intersects(wider)
+        ]
         gated = [way for way in gated if way.line.intersects(wider)]
         # A gate, where the road people drive on goes on as one they walk, is a start
         path_nodes = {
@@ -637,25 +700,28 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             for n, at in zip(way.nodes, way.coords)
         }
         link_nodes = {
-            n: (at["lon"], at["lat"])
+            n: _at(at)
             for link in all_links
             for n, at in zip(link["nodes"], link["geometry"])
         }
         all_roads = _roads_meeting(path_nodes.keys() | link_nodes.keys(), small)
         crossed = {node for road in all_roads for node in road["nodes"]}
         starts = {at for n, at in link_nodes.items() if n in crossed}
-        nearby = area.buffer(AROUND_AREA)
-        to_places = _trails_to_places(
-            local,
-            [r for r in _by_id(data.relations.values()) if _is_hike_near(r, data, nearby)],
-            data,
-            all_links,
-            starts,
-            area,
-        )
-        for trail in to_places:
-            for way in trail["members"]:
-                path_nodes |= {}
+        to_places = _to_places(local, data, all_links, starts, area)
+        ways_to_places = [
+            _Way(way["ref"], way["tags"], [], points, LineString(points))
+            for trail in to_places
+            for way in trail["members"]
+            for points in [_lon_lats(way["geometry"])]
+        ]
+        # Where they start is asked for like the start of any other trail
+        on_them = {way["ref"] for trail in to_places for way in trail["members"]}
+        path_nodes |= {
+            n: _at(at)
+            for link in all_links
+            if link["id"] in on_them
+            for n, at in zip(link["nodes"], link["geometry"])
+        }
         roads = [r for r in all_roads if not path_nodes.keys().isdisjoint(r["nodes"])]
 
     ways = _by_id(way for way in local.ways.values() if way.line is not None)
@@ -665,10 +731,9 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         for way in inside
         if way.tags.get("hiking") == "yes" or way.tags.get("route") == "hiking"
     ]
-    wider = area.buffer(edge_degrees, join_style="mitre")
 
     trails = {way.id: way for way in (*hikes, *named_paths)} | route_ways
-    near_trails = _Near(trails.values())
+    near_trails = _Near([*trails.values(), *ways_to_places])
     on_trails = {node for way in trails.values() for node in way.nodes}
     context = [
         _node(id, tags, at)
@@ -688,7 +753,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         for id in sorted(crossings)
     ]
     access += [road for road in roads if "name" in road["tags"]]
-    near_paths = _Near([*reached.values(), *gated])
+    near_paths = _Near([*reached.values(), *gated, *ways_to_places])
     access += _centered(local, _is_open_parking, near_paths, STOP_REACH_M)
     access += [
         _node(id, tags, at)
@@ -709,6 +774,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         access=access,
         areas=areas,
         links=links,
+        to_places=to_places,
         cut_off={relation.id for relation in routes if _is_cut_off(relation, data)},
         cut_off_areas=[
             area["tags"]["name"]
