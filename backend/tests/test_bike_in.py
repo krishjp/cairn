@@ -28,6 +28,16 @@ def test_the_ride_to_a_trail_past_a_gate(ways):
     assert (ride, end) == (pytest.approx(5566, abs=bike_in.REACH_M), 0)
 
 
+def test_parking_behind_the_gate_is_no_way_round_it(ways, monkeypatch):
+    monkeypatch.setattr(osm_files, "parkings_of", lambda _: [TRAIL[0]])
+    assert list(bike_in.find_bike_ins("map", {1: TRAIL})) == [1]
+
+
+def test_parking_away_from_any_track_is_by_a_road(ways, monkeypatch):
+    monkeypatch.setattr(osm_files, "parkings_of", lambda _: [TRAIL[1]])
+    assert bike_in.find_bike_ins("map", {1: TRAIL}) == {}
+
+
 def test_no_ride_to_a_trail_a_car_gets_to(ways):
     ways.append(({"highway": "residential"}, [(6.009, 50.06), (6.02, 50.06)]))
     assert bike_in.find_bike_ins("map", {1: TRAIL}) == {}

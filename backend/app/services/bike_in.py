@@ -143,27 +143,21 @@ def find_bike_ins(
         ways.cars.update(
             spot for spot in map(tuple, road.tolist()) if spot in ways.steps
         )
-    parkings = osm_files.parkings_of(map_file)
-    if parkings:
-        parked = shapely.STRtree(shapely.points(_flat(parkings, latitude)))
-        driven.update(
-            owner[i]
-            for i in tree.query(parked.geometries, "dwithin", distance=REACH_M)[1]
-        )
-        # Parking beside a closed road is no help to a driver
-        open_only = [s for s in ways.steps if s not in ways.ridden]
-        if open_only:
-            near = parked.query(
-                shapely.points(_flat(open_only, latitude)),
-                "dwithin",
-                distance=REACH_M,
-            )[0]
-            ways.cars.update(open_only[i] for i in near)
-
     spots = list(ways.steps)
     if not spots:
         return {}
     graph = shapely.STRtree(shapely.points(_flat(spots, latitude)))
+    # Parking says a car gets there, unless it is on a track or a closed road: then
+    # the ride tells, as such parking can be behind a gate
+    parkings = osm_files.parkings_of(map_file)
+    if parkings:
+        flat = shapely.points(_flat(parkings, latitude))
+        on_ways = set(graph.query(flat, "dwithin", distance=REACH_M)[0].tolist())
+        by_road = [at for i, at in enumerate(flat) if i not in on_ways]
+        driven.update(
+            owner[i]
+            for i in tree.query(np.array(by_road, dtype=object), "dwithin", distance=REACH_M)[1]
+        )
     found = {}
     for id in ids:
         if id in driven:

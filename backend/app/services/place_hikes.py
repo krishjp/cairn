@@ -471,10 +471,9 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
         del walks
         starts, came = find_starts(usable_here, roads, parkings, steps)
         del steps
-        # One no car gets to can be set out on from where a ride ends
-        rides = find_bike_ins(
-            map_file, {t.id: t.points for t in usable_here if t.id not in starts}
-        )
+        # One no car gets to is set out on from where a ride ends, whatever parking
+        # is mapped by it
+        rides = find_bike_ins(map_file, {t.id: t.points for t in usable_here})
         starts |= {id: {point: 0.0} for id, (_, point) in rides.items()}
         paths = _Paths(_near_any(ways, nodes))
         for hike in find_hikes(goals, paths, here, starts, came):
