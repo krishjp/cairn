@@ -92,7 +92,9 @@ def _partial_activity(route: CanonicalRoute, index: int) -> dict:
     )
 
 
-def _find_route(activity_id: int, session: Session) -> tuple[CanonicalRoute | None, bool]:
+def _find_route(
+    activity_id: int, session: Session
+) -> tuple[CanonicalRoute | None, bool]:
     """The trail a mock activity is on, and whether it covers only part of it."""
     is_partial = activity_id >= PARTIAL_ID_BASE
     base = PARTIAL_ID_BASE if is_partial else ACTIVITY_ID_BASE

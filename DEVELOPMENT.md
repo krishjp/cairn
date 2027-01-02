@@ -135,7 +135,7 @@ docker compose exec backend python -m app.add_place_trails
 docker compose exec backend python -m app.add_place_trails --bbox 34.15,-118.1,34.4,-117.75
 ```
 
-Some trails are past where cars can go, as when a road is closed after a washout. Imports note how far it is to ride to them, along roads closed to motor vehicles and open to bikes. It shows next to the trail's distance, not in it. For areas imported before:
+Some trails are past where cars can go, as when a road is closed after a washout. This notes how far it is to ride to them, along roads closed to motor vehicles and open to bikes. It shows next to the trail's distance, not in it. Check the list with `--dry-run` first:
 
 ```bash
 docker compose exec backend python -m app.add_bike_ins

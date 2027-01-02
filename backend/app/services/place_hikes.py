@@ -64,6 +64,9 @@ WALK_IN_M = 2_000.0
 WALK_COST = 1.02
 # Spots looked at together for a road or parking beside them
 CHUNK = 100_000
+# In metres: the shortest ride that gives a trail its start, and the walk that spares it
+START_RIDE_M = 1_000.0
+START_WALK_M = 2_000.0
 # Hikes to one place: at most this many, none this many times the shortest, and each
 # with less than this share of it along another
 MAX_ROUTES = 3
@@ -473,7 +476,13 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
         del steps
         # One no car gets to is set out on from where a ride ends, whatever parking
         # is mapped by it
-        rides = find_bike_ins(map_file, {t.id: t.points for t in usable_here})
+        # For a start, a short ride counts: it is where a walk in would not reach
+        rides = find_bike_ins(
+            map_file,
+            {t.id: t.points for t in usable_here},
+            min_m=START_RIDE_M,
+            on_foot_m=START_WALK_M,
+        )
         starts |= {id: {point: 0.0} for id, (_, point) in rides.items()}
         paths = _Paths(_near_any(ways, nodes))
         for hike in find_hikes(goals, paths, here, starts, came):
