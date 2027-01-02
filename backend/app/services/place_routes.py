@@ -127,7 +127,7 @@ def find_routes(map_file: Path, bbox: str, session: Session) -> list[Found]:
         rows = session.exec(
             select(CanonicalRoute.geometry).where(
                 CanonicalRoute.parent_id.is_(None),
-                CanonicalRoute.is_inactive.is_not(True),
+                # Hidden ones count too, so that one hidden isn't added again
                 func.ST_Intersects(
                     CanonicalRoute.geometry, func.ST_MakeEnvelope(*around, 4326)
                 ),

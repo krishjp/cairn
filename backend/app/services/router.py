@@ -115,8 +115,10 @@ class Network:
         self.cars: set[Spot] = set()
         # Steps along tracks fit for a car, which it still has to get to
         self.tracks: dict[Spot, set[Spot]] = defaultdict(set)
-        self.rides: dict[Spot, float] = {}  # How far a ride to each spot is
-        self.on_foot: set[Spot] = set()  # Spots a footpath from a car reaches
+        # Steps along roads and tracks shut to cars
+        self.gated: set[frozenset[Spot]] = set()
+        self.rides: dict[Spot, float] = {}  # How far a ride past a gate is
+        self.on_foot: dict[Spot, float] = {}  # How far a footpath from a car is
 
     def add(self, tags, coords: Sequence[Spot]) -> None:
         # Pavements beside streets aren't hikes, and in a city they are most paths
@@ -168,6 +170,8 @@ class Network:
                 track and tags.get("bicycle") not in osm_files.NO_ENTRY
             ):
                 self.ride[a][b] = self.ride[b][a] = far
+                if is_ridden(tags):
+                    self.gated.add(frozenset((a, b)))
 
     def drive(self) -> None:
         """A car goes on from the roads along good tracks, and no other way."""
@@ -184,7 +188,7 @@ class Network:
         where no car gets.
         """
         parkings, paths = list(parkings), list(self.walk)
-        closed = [s for s in {*self.ride, *self.tracks} if s not in self.cars]
+        closed = [s for s in self.rides if s not in self.cars]
         if not paths or not parkings:
             return
         latitude = paths[0][1]
@@ -201,20 +205,26 @@ class Network:
         self.cars.update(paths[i] for i in near)
 
     def find_rides(self, limit_m: float = 20_000.0) -> None:
-        """How far a ride from a public road to each spot on the closed ones is."""
+        """
+        How far a ride from a car to each spot past a gate is. An open track, however
+        rough, is no reason to ride.
+        """
         cost = {spot: 0.0 for spot in self.ride if spot in self.cars}
-        queue = [(0.0, spot) for spot in cost]
+        queue = [(0.0, spot, False) for spot in cost]
         heapq.heapify(queue)
+        self.rides = {}
         while queue:
-            so_far, here = heapq.heappop(queue)
+            so_far, here, past = heapq.heappop(queue)
             if so_far > cost[here]:
                 continue
+            if past:
+                self.rides[here] = so_far
             for other, step in self.ride.get(here, {}).items():
                 further = so_far + step
                 if further <= limit_m and further < cost.get(other, math.inf):
                     cost[other] = further
-                    heapq.heappush(queue, (further, other))
-        self.rides = cost
+                    gated = past or frozenset((here, other)) in self.gated
+                    heapq.heappush(queue, (further, other, gated))
 
     def find_on_foot(self) -> None:
         cost = {spot: 0.0 for spot in self.walk if spot in self.cars}
@@ -230,7 +240,7 @@ class Network:
                 if near and further < cost.get(other, math.inf):
                     cost[other] = further
                     heapq.heappush(queue, (further, other))
-        self.on_foot = set(cost)
+        self.on_foot = cost
 
 
 def network(
@@ -247,6 +257,7 @@ def network(
     for tags, coords in roads:
         found.add(tags, coords)
     found.drive()
+    found.find_rides()  # So that parking past a gate is known
     found.park(parkings)
     found.find_rides()
     found.find_on_foot()
@@ -274,6 +285,7 @@ def _search(
     how much work it is. Ground in `used` is steered off.
     """
     cost, came = {summit: 0.0}, {}
+    walked = {summit: 0.0}  # In metres, whatever the way is like
     queue = [(0.0, summit)]
     ends: list[tuple[Spot, float]] = []  # Where, how far the ride there is
     while queue:
@@ -290,14 +302,17 @@ def _search(
         ride = found.rides.get(here)
         off_road = before is not None and not before.on_road
         far = ride is not None and ride >= RIDE_MIN_M
-        if off_road and far and here not in found.on_foot:
+        # Not where a footpath from a car makes a walk short enough of it
+        afoot = walked[here] + found.on_foot.get(here, math.inf) <= MAX_WALK_M
+        if off_road and far and not afoot:
             ends.append((here, ride))
             continue
         for other, edge in found.walk.get(here, {}).items():
             step = edge.cost * PENALTY ** used.get(frozenset((here, other)), 0)
             further = so_far + step
-            if further <= MAX_WALK_M and further < cost.get(other, math.inf):
-                cost[other], came[other] = further, here
+            so_long = walked[here] + edge.metres
+            if so_long <= MAX_WALK_M and further < cost.get(other, math.inf):
+                cost[other], came[other], walked[other] = further, here, so_long
                 heapq.heappush(queue, (further, other))
 
     routes = []

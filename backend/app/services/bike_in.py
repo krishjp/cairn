@@ -144,7 +144,10 @@ def _flat(points: Sequence[Spot], latitude: float) -> np.ndarray:
 
 
 def find_bike_ins(
-    map_file: Path, trails: dict[int, list[Spot]]
+    map_file: Path,
+    trails: dict[int, list[Spot]],
+    min_m: float = MIN_M,
+    on_foot_m: float = ON_FOOT_M,
 ) -> dict[int, tuple[float, int]]:
     """
     For each trail no car can get to, how far the ride to it is, and which of its
@@ -229,7 +232,7 @@ def find_bike_ins(
             ride = min(reached, default=None)
             if ride is not None and (best is None or ride < best[0]):
                 best = (ride, end)
-        if not best or best[0] < MIN_M:
+        if not best or best[0] < min_m:
             continue
         # One that is itself the closed road is walked from where that begins
         # Evenly by length, however closely parts of it are drawn
@@ -239,7 +242,7 @@ def find_bike_ins(
         on_road = len(set(graph.query(along, "dwithin", distance=ON_M)[0].tolist()))
         if on_road >= ON_ROAD * len(along):
             continue
-        reach = max(ON_FOOT_M, best[0])
+        reach = max(on_foot_m, best[0]) if on_foot_m >= ON_FOOT_M else on_foot_m
         if walkers:
             near = on_foot.query(along, "dwithin", distance=REACH_M)[1]
             if any(walked[walkers[i]] <= reach for i in near):
