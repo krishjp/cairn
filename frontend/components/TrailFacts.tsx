@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { Colors } from '../constants/Colors';
-import { trailDistance, type TrailSummary } from '../lib/sections';
+import { bikeIn, trailDistance, type TrailSummary } from '../lib/sections';
 
 /**
  * "3.4 mi one way • part of John Muir Trail", so a section isn't mistaken for the whole trail.
@@ -13,6 +13,7 @@ export function TrailFacts({ trail }: { trail: TrailSummary }) {
   const facts = [
     trail.is_closed ? 'Closed now' : null,
     trailDistance(trail),
+    bikeIn(trail),
     trail.matched_place ? `passes ${trail.matched_place}` : null,
     trail.parent ? `part of ${trail.parent.name}` : null,
     count > 0 ? `${count} ${count === 1 ? 'section' : 'sections'}` : null,

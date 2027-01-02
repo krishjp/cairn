@@ -169,6 +169,11 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
   return `${elevationFeet(up_m)} elevation gain${differs ? `, ${elevationFeet(down_m)} the other way` : ''}`;
 }
 
+/** "2.3 mi bike in each way", for a trail cars can't get to. */
+export function bikeIn(trail: Length): string | null {
+  return trail.bike_in_m ? `${(trail.bike_in_m / METERS_PER_MILE).toFixed(1)} mi bike in each way` : null;
+}
+
 /**
  * For a trail's page: its distance and climb. Which short trails people hike through, with a
  * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft elevation gain"
@@ -177,7 +182,7 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
 export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
   const facts = [trailDistance(trail), trailClimb(trail)].filter((fact) => fact !== null);
   // Ridden to where the walk starts, so not part of its distance
-  const ride = trail.bike_in_m ? [`${(trail.bike_in_m / METERS_PER_MILE).toFixed(1)} mi bike in each way`] : [];
+  const ride = [bikeIn(trail)].filter((fact) => fact !== null);
   if (!trail.length_m || howHiked(trail) !== 'round trip') return [...facts, ...ride];
   const roundTrip = facts.join(', ');
   const walk = trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
