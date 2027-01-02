@@ -28,6 +28,7 @@ export interface TrailSummary {
   loop_m?: number | null;
   /** How far along the line that loop starts. Without it, the loop is at the far end. */
   loop_start_m?: number | null;
+  bike_in_m?: number | null;
   /** It is a loop, and a part of it isn't on the map. */
   is_open_loop?: boolean;
   /** The full trail, when this is a section of one. */
@@ -175,9 +176,12 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
  */
 export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
   const facts = [trailDistance(trail), trailClimb(trail)].filter((fact) => fact !== null);
-  if (!trail.length_m || howHiked(trail) !== 'round trip') return facts;
+  // Ridden to where the walk starts, so not part of its distance
+  const ride = trail.bike_in_m ? [`${(trail.bike_in_m / METERS_PER_MILE).toFixed(1)} mi bike in each way`] : [];
+  if (!trail.length_m || howHiked(trail) !== 'round trip') return [...facts, ...ride];
   const roundTrip = facts.join(', ');
-  return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
+  const walk = trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
+  return [...walk, ...ride];
 }
 
 // The server's smallest change that counts as climbing: see services/elevation.py

@@ -22,6 +22,7 @@ from app.models.models import (
     TrailPoint,
 )
 from app.services.areas import Area, areas_query, read_areas, set_areas
+from app.services.bike_in import set_bike_ins
 from app.services.approaches import (
     PathNetwork,
     join_way,
@@ -1034,6 +1035,13 @@ def import_map_data(
     if data.areas is not None:
         set_areas(data.areas, data.bbox, session, data.has_all_areas)
         session.commit()
+    map_file = find_map(data.bbox) if data.bbox else None
+    if map_file:
+        try:
+            set_bike_ins(map_file, data.bbox, session)
+            session.commit()
+        except MapFileError as e:
+            logger.warning(f"Couldn't tell how far the rides to trails are: {e}")
     return count
 
 

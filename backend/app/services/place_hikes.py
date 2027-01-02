@@ -13,7 +13,7 @@ import logging
 import math
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -27,6 +27,7 @@ from sqlmodel import Session, func, select
 from app.core.config import settings
 from app.models.models import CanonicalRoute, TrailEnd, TrailNotice, TrailPoint
 from app.services import osm_files
+from app.services.bike_in import find_bike_ins
 from app.services.approaches import ACCESS_REACH_M
 from app.services.last_stretch import _is_named_after
 from app.services.place_trails import (
@@ -101,6 +102,7 @@ class Hike:
     forward: bool = True  # The way the trail goes, or back along it
     round_m: float = 0.0  # How far round the base is, if it ends where it starts
     walk_in_m: float = 0.0  # From the car to the base trail
+    bike_in_m: Optional[float] = None  # Ridden first, where cars can't go
 
     def along(self, distance_m: float) -> float:
         """How far into the hike a point that far along the base trail is."""
@@ -469,8 +471,16 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
         del walks
         starts, came = find_starts(usable_here, roads, parkings, steps)
         del steps
+        # One no car gets to can be set out on from where a ride ends
+        rides = find_bike_ins(
+            map_file, {t.id: t.points for t in usable_here if t.id not in starts}
+        )
+        starts |= {id: {point: 0.0} for id, (_, point) in rides.items()}
         paths = _Paths(_near_any(ways, nodes))
-        found += find_hikes(goals, paths, here, starts, came)
+        for hike in find_hikes(goals, paths, here, starts, came):
+            if hike.base.id in rides:
+                hike = replace(hike, bike_in_m=round(rides[hike.base.id][0]))
+            found.append(hike)
     return found
 
 
@@ -536,6 +546,7 @@ def _save(hike: Hike, session: Session) -> bool:
         name=hike.name,
         geometry=from_shape(line, srid=4326),
         length_m=TrailLine.of(line).length,
+        bike_in_m=hike.bike_in_m,
         area=base.area,
         rating_sigma=settings.RANKING_INITIAL_SIGMA,
     )

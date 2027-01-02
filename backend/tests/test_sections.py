@@ -856,5 +856,6 @@ def test_a_section_is_one_way_even_with_a_loop_in_it(session):
         "loop_m": None,
         "loop_start_m": None,
         "is_open_loop": False,
+        "bike_in_m": None,
         "shape": "out_and_back",
     }

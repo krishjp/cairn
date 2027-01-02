@@ -135,6 +135,12 @@ docker compose exec backend python -m app.add_place_trails
 docker compose exec backend python -m app.add_place_trails --bbox 34.15,-118.1,34.4,-117.75
 ```
 
+Some trails are past where cars can go, as when a road is closed after a washout. Imports note how far it is to ride to them, along roads closed to motor vehicles and open to bikes. It shows next to the trail's distance, not in it. For areas imported before:
+
+```bash
+docker compose exec backend python -m app.add_bike_ins
+```
+
 A named peak, viewpoint or waterfall that is more than about 300 ft (90 m) off a trail along a path without a name gets a hike of its own, such as "West Baldy via Baldy Bowl Trail": along the trail from where that is shortest, then the path. A walk of up to 2 km from a road or parking to the trail counts in the hike. A place can have up to three hikes, each over mostly other ground. The trail stays as it is. Nearer places are on the way, and search finds them by the trail. See `services/place_hikes.py`. Imports don't do this, so after an import or `add_place_trails`, read the list first, then run `add_places`, `add_sac_scale` and `add_elevation`:
 
 ```bash

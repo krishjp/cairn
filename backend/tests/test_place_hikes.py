@@ -162,6 +162,7 @@ def map_file(monkeypatch, tmp_path):
     monkeypatch.setattr(osm_files, "MAPS", tmp_path)
     monkeypatch.setattr(osm_files, "read_outline", lambda _: box(5, 49, 7, 51))
     monkeypatch.setattr(place_hikes, "_goals", lambda _: [TOP])
+    monkeypatch.setattr(place_hikes, "find_bike_ins", lambda *_: {})
     monkeypatch.setattr(osm_files, "parkings_of", lambda _: [TRAIL[0]])
     ways = [_Way(901, {"highway": "path"}, [], SPUR, LineString(SPUR))]
     monkeypatch.setattr(osm_files, "ways_within", lambda *_: ways)
