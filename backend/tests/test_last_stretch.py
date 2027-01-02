@@ -60,6 +60,12 @@ def test_a_hiking_route_along_the_last_stretch_changes_nothing():
     assert find_stretch("Rim", LineString(TRAIL), places, network).points == STRETCH
 
 
+def test_what_only_a_route_without_a_name_goes_along_is_not_known_to_be_open():
+    route = {"type": "relation", "id": 7, "tags": {"ref": "12"}}
+    route["members"] = [{"type": "way", "ref": 902, "geometry": SPUR["geometry"]}]
+    assert found(route) is None
+
+
 FAR = [STRETCH[0], (6.0, 50.0225), STRETCH[-1]]  # 430 m, to the same place
 
 
@@ -92,7 +98,7 @@ def test_not_from_a_loop_or_a_trail_as_short_as_the_way_on():
     loop = [TRAIL[2], (6.0, 50.01), (6.01, 50.01), TRAIL[2]]
     assert found(SPUR, line=loop) is None
     assert found(SPUR, line=[(6.0, 50.018), TRAIL[2]]) is None
-    for name in ("Rim Loop Trail", "Rim Loop Trail via Creek Trail"):
+    for name in ("Rim Loop Trail", "Rim Loop Trail VIA Creek Trail"):
         assert found(SPUR, name=name) is None  # With a gap on the map
     assert found(SPUR, name="Rim Trail via Creek Loop")
 
@@ -197,6 +203,8 @@ def test_the_command_does_the_same_as_an_import(session, map_file):
         ({"highway": "track", "motor_vehicle": "no"}, True),
         ({"highway": "path", "name": "Rim Trail"}, False),
         ({"highway": "path", "access": "private"}, False),
+        ({"highway": "path", "access": "private", "foot": "yes"}, True),
+        ({"highway": "path", "access": "yes", "foot": "no"}, False),
         ({"highway": "residential"}, False),
     ],
 )

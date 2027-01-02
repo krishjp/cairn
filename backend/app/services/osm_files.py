@@ -68,6 +68,8 @@ NO_ENTRY = ("no", "private")
 DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 # How near a trail places, lakes, and parking or stops are looked for, in metres
 PLACE_REACH_M = 150.0
+# Trails can go on to one of these: see services.last_stretch
+DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
 STOP_REACH_M = 75.0
 # What is read around an area and the whole of its routes, in degrees. Paths that begin
@@ -300,10 +302,7 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     for way in osmium.FileProcessor(str(map_file)).with_locations():
         if not way.is_way() or way.tags.get("highway") not in kinds:
             continue
-        foot = way.tags.get("foot")
-        if foot in NO_ENTRY or (
-            way.tags.get("access") in NO_ENTRY and foot not in ("yes", "designated")
-        ):
+        if not _is_open_on_foot(way.tags):
             continue
         nodes = [(n.ref, n.lon, n.lat) for n in way.nodes if n.location.valid()]
         if len(nodes) > 1 and LineString([n[1:] for n in nodes]).intersects(area):
@@ -317,11 +316,18 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     return found
 
 
+def _is_open_on_foot(tags) -> bool:
+    """What is said of people on foot goes before what is said of everyone."""
+    foot = tags.get("foot")
+    if foot in NO_ENTRY:
+        return False
+    return tags.get("access") not in NO_ENTRY or foot in ("yes", "designated")
+
+
 def _is_unnamed_path(tags) -> bool:
     """A path without a name that is open to people."""
-    closed = {tags.get("access"), tags.get("foot")} & set(NO_ENTRY)
     is_path = tags.get("highway") in (*PATH_KINDS, "pedestrian")
-    return "name" not in tags and is_path and not closed
+    return "name" not in tags and is_path and _is_open_on_foot(tags)
 
 
 def is_link(tags) -> bool:
@@ -462,6 +468,13 @@ def _is_place(tags: Dict[str, str]) -> bool:
         or tags.get("highway") == "trailhead"
         or tags.get("information") == "guidepost"
     )
+
+
+def _reach_of(tags: Dict[str, str]) -> float:
+    is_destination = (
+        tags.get("waterway") == "waterfall" or tags.get("tourism") == "viewpoint"
+    )
+    return DESTINATION_REACH_M if is_destination else PLACE_REACH_M
 
 
 def _is_named_water(tags: Dict[str, str]) -> bool:
@@ -636,7 +649,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     context = [
         _node(id, tags, at)
         for id, (tags, at) in sorted(local.nodes.items())
-        if _is_place(tags) and near_trails.has(Point(at), PLACE_REACH_M)
+        if _is_place(tags) and near_trails.has(Point(at), _reach_of(tags))
     ]
     context += [
         _way(way)

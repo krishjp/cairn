@@ -300,7 +300,8 @@ def fetch_links(bbox: str) -> Optional[List[Dict[str, Any]]]:
     query = f"""
     [out:json][timeout:180];
     (way["highway"~"^({kinds})$"][!"name"]
-      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});{gated});
+      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});
+    way["highway"~"^({kinds})$"][!"name"]["foot"~"^(yes|designated)$"]({bbox});{gated});
     out geom;
     """
     return _overpass(query)
@@ -371,8 +372,8 @@ def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:
     (
       node(around.w:150)["name"]["natural"~"^(peak|saddle)$"];
       node(around.w:150)["name"]["mountain_pass"="yes"];
-      node(around.w:150)["name"]["waterway"="waterfall"];
-      node(around.w:150)["name"]["tourism"="viewpoint"];
+      node(around.w:300)["name"]["waterway"="waterfall"];
+      node(around.w:300)["name"]["tourism"="viewpoint"];
       node(around.w:150)["name"]["highway"="trailhead"];
       node(around.w:150)["name"]["information"="guidepost"];
     );

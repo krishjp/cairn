@@ -27,6 +27,7 @@ from app.models.models import (
     TrailNotice,
     TrailPoint,
 )
+from app.services.osm_files import is_link
 from app.services.renaming import rename
 from app.services.sections import default_name, move_sections, trail_length
 from app.services.trail_line import (
@@ -151,18 +152,20 @@ class PathNetwork:
             area = shapely.box(west, south, east, north)
             self.known_area = area.buffer(-MAX_WALK_TO_END_M / METERS_PER_DEGREE)
         self.links: dict[tuple, dict[tuple, tuple[float, str]]] = defaultdict(dict)
-        # How long each step is on the ways without a name of their own, also where a
-        # hiking route goes along them
+        # How long each step is on the ways without a name that are open to people. A
+        # route's parts don't say which they are, but come as ways of their own too
         self.unnamed: dict[tuple, dict[tuple, float]] = defaultdict(dict)
         for element in paths:
-            name = element.get("tags", {}).get("name", "")
+            tags = element.get("tags", {})
+            name = tags.get("name", "")
+            is_unnamed = element["type"] == "way" and is_link(tags)
             for way in element.get("members", [element]):
                 points = way.get("geometry") or []
                 for a, b in zip(points, points[1:]):
                     if a and b:
                         a, b = (a["lon"], a["lat"]), (b["lon"], b["lat"])
                         self._link(a, b, name)
-                        if not name and a != b:
+                        if is_unnamed and a != b:
                             step, _ = self.links[a][b]
                             self.unnamed[a][b] = self.unnamed[b][a] = step
 

@@ -26,7 +26,7 @@ from app.models.models import CanonicalRoute, OfficialTrail, TrailEnd, TrailPoin
 from app.services import osm_files
 from app.services.approaches import PathNetwork
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
-from app.services.trail_names import is_loop_name
+from app.services.trail_names import is_loop_name, without_via
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +114,7 @@ def find_stretch(
     name: str, line: LineString, places: Places, network: PathNetwork
 ) -> Optional[Stretch]:
     """What a trail misses to the nearest place past its far end, if anything."""
-    if is_loop_name(name.split(" via ")[0]):
+    if is_loop_name(without_via(name)):
         return None  # It goes on round, and the map misses a part
     points = [tuple(point[:2]) for point in line.coords]
     end = points[-1]
