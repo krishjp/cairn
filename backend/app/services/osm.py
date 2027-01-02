@@ -131,6 +131,33 @@ APPROACHES = {
     16315186: ((1244828,), (-119.55778, 37.73282)),
 }
 LEAD_IDS = {id for ids, _ in APPROACHES.values() for id in ids}
+# Hikes whose last stretch to the place they are for has no name on OpenStreetMap. By the
+# id of the trail: the name people know the hike by, and the points from its end there.
+LAST_STRETCHES = {
+    # Canyon Acres Trail, up to the viewpoint above Laguna Beach
+    45845530: (
+        "Top of the World via Canyon Acres Trail",
+        (
+            (-117.76082, 33.55684),
+            (-117.76082, 33.55703),
+            (-117.761, 33.55711),
+            (-117.76102, 33.55719),
+            (-117.76108, 33.55727),
+            (-117.76116, 33.55738),
+            (-117.76121, 33.55749),
+            (-117.76121, 33.5576),
+            (-117.76118, 33.55769),
+            (-117.76109, 33.55779),
+            (-117.76101, 33.55783),
+            (-117.76093, 33.55781),
+            (-117.76086, 33.55776),
+            (-117.76084, 33.5577),
+            (-117.76086, 33.5576),
+        ),
+    ),
+}
+# The trail must still end this close to where its last stretch starts
+LAST_STRETCH_REACH_M = 10.0
 # A trail's start must be this close to the trail that leads to it, and that trail this
 # close to where people set out
 APPROACH_REACH_M = 100.0
@@ -395,7 +422,19 @@ def osm_element_to_line(element: Dict[str, Any]) -> Optional[LineString]:
         return None
     if geodesic_length(coords) == 0:
         return None
-    return LineString(coords)
+    return LineString(_with_last_stretch(element["id"], coords))
+
+
+def _with_last_stretch(osm_id: int, coords: list) -> list:
+    """On to the place in LAST_STRETCHES, unless the trail's end isn't there any more."""
+    if abs(osm_id) not in LAST_STRETCHES:
+        return coords
+    _, (joins, *rest) = LAST_STRETCHES[abs(osm_id)]
+    if geodesic_length([coords[-1], joins]) <= LAST_STRETCH_REACH_M:
+        return [*coords, *rest]
+    if geodesic_length([coords[0], joins]) <= LAST_STRETCH_REACH_M:
+        return [*reversed(rest), *coords]
+    return coords
 
 
 def osm_element_to_wkt(element: Dict[str, Any]) -> Optional[str]:
@@ -740,6 +779,8 @@ def import_trail(
     is_new = route is None
     route = route or CanonicalRoute(osm_id=osm_id, name=name, geometry=None)
     aliases = _aliases(tags, name)
+    if abs(osm_id) in LAST_STRETCHES:
+        aliases.append(LAST_STRETCHES[abs(osm_id)][0])
     # Where an admin picked the start, the name says which way it goes
     picked = approach and approach.status == "joined" and approach.decided_at
     mapped = name_via(name, way) if picked else name

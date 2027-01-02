@@ -120,6 +120,8 @@ Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ra
 
 Each trail is saved when it's done. If an import is stopped, by Ctrl+C, a restart of the database or a map service that is down, no trail is left half changed, and running the same command again does the rest. Only one import, `seed_demo` or `add_areas` runs at a time: a second one says so and does nothing. `add_elevation` can run beside them.
 
+Some hikes end at a place that the map reaches only by an unnamed path. For those, `LAST_STRETCHES` in `services/osm.py` has the rest of the line, which imports add, and the name people know the hike by. If the map names that path later, or the trail's end moves, the entry does nothing and can go.
+
 Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]
