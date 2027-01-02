@@ -134,6 +134,13 @@ docker compose exec backend python -m app.add_place_trails --dry-run
 docker compose exec backend python -m app.add_place_trails
 ```
 
+A named peak, viewpoint or waterfall that is more than about 300 ft (90 m) off a trail along a path without a name gets a hike of its own, such as "West Baldy via Baldy Bowl Trail": along the trail from the nearest road, then the path. The trail stays as it is. Nearer places are on the way, and search finds them by the trail. See `services/place_hikes.py`. Imports don't do this, so after an import or `add_place_trails`, read the list first, then run `add_places`, `add_sac_scale` and `add_elevation`:
+
+```bash
+docker compose exec backend python -m app.add_place_hikes --dry-run --area "Angeles National Forest"
+docker compose exec backend python -m app.add_place_hikes --area "Angeles National Forest"
+```
+
 Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]
