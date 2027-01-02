@@ -134,7 +134,13 @@ class Network:
         ]
         if public:
             if tags.get("highway") != "track":
-                self.cars.update(line)
+                # Only where a path or track meets it matters, and a city has very
+                # many roads: they are added last, by their own corners
+                known = (self.walk, self.ride, self.tracks)
+                self.cars.update(
+                    p for p in map(tuple, coords) if any(p in k for k in known)
+                )
+                return
             for a, b in zip(line, line[1:]):
                 self.tracks[a].add(b)
                 self.tracks[b].add(a)
@@ -206,7 +212,13 @@ def network(
 ) -> Network:
     """`ways` are their tags and points."""
     found = Network()
+    roads = []
     for tags, coords in ways:
+        if tags.get("highway") != "track" and _is_public_road(tags):
+            roads.append((tags, coords))
+        else:
+            found.add(tags, coords)
+    for tags, coords in roads:
         found.add(tags, coords)
     found.drive()
     found.park(parkings)
