@@ -316,6 +316,10 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     return found
 
 
+# Of paths without a name: see is_link, is_car_track and is_pavement
+LINK_TAGS = ("highway", "name", "footway", "access", "foot", *DRIVING_TAGS[1:])
+
+
 def _is_open_on_foot(tags) -> bool:
     """What is said of people on foot goes before what is said of everyone."""
     foot = tags.get("foot")
@@ -369,7 +373,8 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
         line = LineString(points)
         if not line.intersects(area):
             continue
-        tags = dict(way.tags)  # They also tell which ones are gated
+        # Only what the ways there are told by, as there are very many of them
+        tags = {key: way.tags[key] for key in LINK_TAGS if key in way.tags}
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
         found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
         if is_gated:
