@@ -171,14 +171,17 @@ def test_a_big_area_is_read_in_pieces():
 def test_a_piece_that_fails_does_not_stop_the_rest(monkeypatch, capsys):
     ran = []
 
-    def run(command):
-        ran.append(command[command.index("--bbox") + 1])
-        return SimpleNamespace(returncode=-9 if len(ran) == 1 else 0)
+    def run(command, **_):
+        ran.append(command[3].removeprefix("--bbox="))
+        code = -9 if len(ran) == 1 else 0
+        return SimpleNamespace(returncode=code, stdout="7 | Falls | 1 mi\n")
 
     monkeypatch.setattr(add_place_trails.subprocess, "run", run)
     boxes = add_place_trails.pieces("34.0,-118.0,34.5,-117.5")
     assert add_place_trails._each_apart(boxes, dry_run=True) == boxes[:1]
     assert ran == boxes
+    # Found by every piece, and listed once
+    assert capsys.readouterr().out.count("7 | Falls") == 1
 
 
 def test_one_saved_before_still_counts_as_passing(session, monkeypatch):

@@ -485,6 +485,7 @@ def _is_added(hike: Hike, session: Session) -> bool:
     )
     named = select(CanonicalRoute).where(
         CanonicalRoute.name.contains(" via "),
+        CanonicalRoute.parent_id.is_(None),  # A part of a hike is no hike
         func.ST_Intersects(CanonicalRoute.geometry, by_it),
     )
     there = [

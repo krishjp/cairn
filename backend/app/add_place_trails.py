@@ -81,6 +81,7 @@ def _saved_near(piece: str, session: Session) -> dict[int, dict]:
     rows = session.exec(
         select(CanonicalRoute.osm_id, CanonicalRoute.geometry).where(
             CanonicalRoute.osm_id <= -FIRST_ID,
+            CanonicalRoute.is_inactive.is_not(True),
             func.ST_Intersects(CanonicalRoute.geometry, around),
         )
     ).all()
@@ -155,11 +156,27 @@ def _each_apart(boxes: list[str], dry_run: bool) -> list[str]:
     still held for the next. Returns those that failed.
     """
     failed = []
+    listed: set[str] = set()
     for number, piece in enumerate(boxes, 1):
         print(f"Piece {number} of {len(boxes)}", file=sys.stderr, flush=True)
-        command = [sys.executable, "-m", "app.add_place_trails", "--bbox", piece]
-        if subprocess.run(command + ["--dry-run"] * dry_run).returncode:
+        # With "=", or a box south of the equator reads as an option
+        command = [sys.executable, "-m", "app.add_place_trails", f"--bbox={piece}"]
+        if dry_run:
+            # Nothing is saved, so only this can tell that two pieces found one trail
+            ran = subprocess.run(
+                command + ["--dry-run"], stdout=subprocess.PIPE, text=True
+            )
+            for line in ran.stdout.splitlines():
+                place, bar, _ = line.partition(" | ")
+                if bar and place not in listed:
+                    listed.add(place)
+                    print(line, flush=True)
+        else:
+            ran = subprocess.run(command)
+        if ran.returncode:
             failed.append(piece)
+    if dry_run:
+        print(f"{len(listed)} would be added or updated")
     return failed
 
 
@@ -175,7 +192,7 @@ def main() -> None:
         failed = _each_apart(boxes, args.dry_run)
         print(f"{len(boxes) - len(failed)} of {len(boxes)} pieces done")
         for piece in failed:
-            print(f"Failed: {piece}. Run again with --bbox {piece}")
+            print(f"Failed: {piece}. Run again with --bbox={piece}")
         sys.exit(1 if failed else 0)
     failed = []
     try:
