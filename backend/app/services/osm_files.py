@@ -335,6 +335,21 @@ def is_link(tags) -> bool:
     return "name" not in tags and (_is_unnamed_path(tags) or _is_gated_road(tags))
 
 
+def is_car_track(tags) -> bool:
+    """A track, or a road closed to drivers, rather than a path for walking."""
+    return tags.get("highway") not in (
+        "path",
+        "footway",
+        "steps",
+        "bridleway",
+        "pedestrian",
+    )
+
+
+def is_pavement(tags) -> bool:
+    return tags.get("footway") in ("sidewalk", "crossing")
+
+
 def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     """
     What else the way to a trail can go along, in an area: paths without a name that
