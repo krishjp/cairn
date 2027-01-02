@@ -84,6 +84,8 @@ PLACE_REACH_M = 150.0
 TILE = 0.25
 # A path that ends this near parking starts there, in metres
 PARKED_M = 75.0
+# In degrees, under 50 m: how far apart the spots along a parking outline are
+EDGE_STEP = 0.0004
 # Trails can go on to one of these: see services.last_stretch
 DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
@@ -664,8 +666,10 @@ def open_parkings(path: Path) -> List[tuple[float, float]]:
                 if member.type == "w"
                 for at in lines.get(member.ref, [])
             ]
-        # The whole outline, since the middle of a big one is far from its edges
-        found += points
+        # Spots all round it, since the middle of a big one is far from its edges
+        if len(points) > 1:
+            points = shapely.segmentize(LineString(points), EDGE_STEP).coords
+        found += [tuple(point) for point in points]
     return found
 
 
@@ -813,22 +817,15 @@ def _lon_lats(geometry: Iterable[Element]) -> List[tuple[float, float]]:
     return [_at(point) for point in geometry]
 
 
-def read_map(
-    map_file: Path, bbox: str, edge_degrees: float, with_places: bool = True
-) -> FileAnswers:
+def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     """
     What the import of an area needs. Routes are whole even if they go on far past it,
     except those that go on past the end of the file, which are in `cut_off`.
-    `with_places` also looks for trails to places.
     """
     area = _box(bbox)
     with tempfile.TemporaryDirectory() as folder:
         big, small = Path(folder, "routes.osm.pbf"), Path(folder, "area.osm.pbf")
-        to_places, place_nodes = (
-            _apart(_places_of_area, map_file, area, Path(folder))
-            if with_places
-            else ([], {})
-        )
+        to_places, place_nodes = _apart(_places_of_area, map_file, area, Path(folder))
         _osmium("tags-filter", str(map_file), *ROUTES_AND_AREAS, "-o", str(big))
         data = _load(big)
         big.unlink()

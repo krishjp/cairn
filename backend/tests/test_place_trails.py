@@ -139,7 +139,7 @@ def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
     short = {**far, "id": far["id"] - 1, "at": SPUR[1]}
     trails = {"49.0,5.0,49.25,5.25": [far], "50.75,5.0,51.0,5.25": [short]}
 
-    def read(_, bbox, *__):
+    def read(_, bbox, __):
         if bbox.startswith("49"):
             raise add_place_trails.MapFileError("No")
         return FileAnswers([], [], [], [], [])

@@ -61,8 +61,6 @@ MAX_PAST_M = 300.0
 WALK_IN_M = 2_000.0
 # A walk in is taken over the same distance on the trail only if it saves this much
 WALK_COST = 1.02
-# In degrees: only ways this near a trail are looked at for a walk to it
-BY_A_TRAIL = 0.025
 # Spots looked at together for a road or parking beside them
 CHUNK = 100_000
 # Hikes to one place: at most this many, none this many times the shortest, and each
@@ -369,6 +367,23 @@ def find_starts(
                 cost[other], came[other] = further, here
                 heapq.heappush(queue, (further, other))
 
+    # A trail's line can end a little off the map's ways, as an agency's does
+    reached = list(cost)
+    near_reached = shapely.STRtree(
+        shapely.points(np.array(reached or [(0, 0)]) * scale)
+    )
+    for trail in trails:
+        for end in (trail.points[0], trail.points[-1]):
+            if end in cost or not reached:
+                continue
+            at = shapely.Point(np.array(end) * scale)
+            close = near_reached.query(at, "dwithin", distance=AT_PLACE_M)
+            steps = [
+                (cost[reached[i]] + _metres(reached[i], end), reached[i]) for i in close
+            ]
+            if steps and (best := min(steps))[0] <= WALK_IN_M:
+                cost[end], came[end] = best
+
     found: dict[int, dict[int, float]] = {}
     for trail in trails:
         at_stop = by_a_stop(trail.points)
@@ -424,11 +439,10 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
         if not any(trail.usable for trail in here):
             continue
         # A long trail can be set out on far from the place, and a walk to it starts
-        # this far off it at most
+        # this far off it at most. In degrees east, which are the shorter
+        reach = _degrees(WALK_IN_M, around.bounds[3])
         corridors = [
-            lines[i].simplify(0.001).buffer(BY_A_TRAIL)
-            for i in numbers
-            if trails[i].usable
+            lines[i].simplify(0.001).buffer(reach) for i in numbers if trails[i].usable
         ]
         by_trail = shapely.STRtree([lines[i] for i in numbers if trails[i].usable])
         ways, roads, walks = [], [], []
@@ -436,9 +450,10 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
             tags = way.tags
             if osm_files._is_road(tags):
                 roads.append(way.line)
-            if not osm_files.is_walked(tags):
+            # A named path can be closed to people on foot
+            if not (osm_files.is_walked(tags) and osm_files._is_open_on_foot(tags)):
                 continue
-            if len(by_trail.query(way.line, "dwithin", BY_A_TRAIL)):
+            if len(by_trail.query(way.line, "dwithin", reach)):
                 walks.append(way.coords)
             if (
                 osm_files.is_link(tags)
@@ -460,19 +475,31 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
 
 
 def _is_added(hike: Hike, session: Session) -> bool:
-    """Whether a hike to the place over mostly this ground is there already."""
-    start = f"{hike.goal.name} via "
-    named = select(CanonicalRoute).where(
-        CanonicalRoute.name.startswith(start, autoescape=True)
+    """
+    Whether a hike to the place over mostly this ground is there already, or as many
+    hikes to it as there can be.
+    """
+    lon, lat = hike.goal.at
+    by_it = func.ST_MakeEnvelope(
+        lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001, 4326
     )
-    return any(
-        _is_same_ground(hike.points, coords)
+    named = select(CanonicalRoute).where(
+        CanonicalRoute.name.contains(" via "),
+        func.ST_Intersects(CanonicalRoute.geometry, by_it),
+    )
+    there = [
+        coords
         for route in session.exec(named).all()
+        # However the place's name was spelled then
+        if have_same_name(route.name.split(" via ")[0], hike.goal.name)
         for coords in [[p[:2] for p in to_shape(route.geometry).coords]]
         if any(
             geodesic_length([end, hike.goal.at]) <= AT_PLACE_M
             for end in (coords[0], coords[-1])
         )
+    ]
+    return len(there) >= MAX_ROUTES or any(
+        _is_same_ground(hike.points, coords) for coords in there
     )
 
 
@@ -627,12 +654,17 @@ def add_place_hikes(
         done |= {trail.id for trail in here}
         for hike in hikes:
             # A place can be mapped twice, as a peak and as a viewpoint
-            if any(
-                have_same_name(hike.goal.name, other.goal.name)
-                and geodesic_length([hike.goal.at, other.goal.at]) <= REACHED_M
-                and _is_same_ground(hike.points, other.points)
+            others = [
+                other
                 for other in found
-            ) or _is_added(hike, session):
+                if have_same_name(hike.goal.name, other.goal.name)
+                and geodesic_length([hike.goal.at, other.goal.at]) <= REACHED_M
+            ]
+            if (
+                len(others) >= MAX_ROUTES
+                or any(_is_same_ground(hike.points, o.points) for o in others)
+                or _is_added(hike, session)
+            ):
                 continue
             if dry_run or _save(hike, session):
                 found.append(hike)

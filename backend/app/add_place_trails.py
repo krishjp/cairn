@@ -124,7 +124,7 @@ def add_place_trails(
             if not new:
                 continue
             if not dry_run:
-                found = read_map(map_file, piece, EDGE_DEGREES, False)
+                found = read_map(map_file, piece, EDGE_DEGREES)
         except MapFileError as e:
             logger.error(f"{piece}: {e}")
             if failed is not None:
