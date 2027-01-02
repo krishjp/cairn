@@ -133,7 +133,7 @@ export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion
 }
 
 /** What a trail's length needs to be read. */
-type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'is_open_loop' | 'parent'>;
+type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'is_open_loop' | 'parent' | 'bike_in_m'>;
 
 /** Short one-way trails are hiked there and back. The distance and the climb have to agree on this. */
 export function howHiked({ length_m, is_one_way, loop_m, is_open_loop, parent }: Length) {
