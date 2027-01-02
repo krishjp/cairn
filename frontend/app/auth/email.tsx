@@ -14,9 +14,10 @@ import { signUp } from '../../lib/signUp';
 import { continueWith, finishHandoff } from '../../lib/socialLogin';
 import { storage } from '../../lib/storage';
 import { STRAVA_ENABLED } from '../../lib/strava';
-import { HEADING_SCALE, Radius, SIGN_IN_BUTTON, Spacing } from '../../constants/Layout';
+import { HEADING_SCALE, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSignInSize } from '../../hooks/useSignInSize';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Step = 'email' | 'code' | 'link' | 'name';
@@ -374,15 +375,16 @@ function Field({ style, ...props }: TextInputProps) {
 
 /** `isSignIn` is for the one above Apple's and Google's, to be their size. */
 function PrimaryButton({ label, onPress, isBusy, disabled, isSignIn }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean; isSignIn?: boolean }) {
+  const { height, fontSize } = useSignInSize();
   return (
     <TouchableOpacity
-      style={[styles.button, isSignIn && { height: SIGN_IN_BUTTON.height }, (disabled || isBusy) && { opacity: 0.5 }]}
+      style={[styles.button, isSignIn && { height }, (disabled || isBusy) && { opacity: 0.5 }]}
       onPress={onPress}
       disabled={disabled || isBusy}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={[styles.buttonText, isSignIn && { fontSize: SIGN_IN_BUTTON.fontSize }]} maxFontSizeMultiplier={isSignIn ? HEADING_SCALE : undefined}>{label}</Text>}
+      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={[styles.buttonText, isSignIn && { fontSize }]} allowFontScaling={!isSignIn}>{label}</Text>}
     </TouchableOpacity>
   );
 }

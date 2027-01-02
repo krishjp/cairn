@@ -347,7 +347,7 @@ To try either one on your computer, set `PUBLIC_API_URL` to the address that you
 
 **Apple's logo:** the button has to use Apple's own file, whose licence doesn't let it be shared, so it isn't in this repository. Without it, the button shows a stand-in, which App Review may reject. Get *Sign in with Apple Logo* from [Apple's design resources](https://developer.apple.com/design/resources/), open it and accept the licence. Then run this from the repository, before building the app:
 ```bash
-echo "EXPO_PUBLIC_APPLE_LOGO=$(base64 -i '/Volumes/Logo-Sign-in-with-Apple/Sign in with Apple - Left Aligned/SVG/Logo - SIWA - Left-aligned - White - Medium.svg')" >> frontend/.env.local
+echo "EXPO_PUBLIC_APPLE_LOGO=$(base64 -i '/Volumes/Logo-Sign-in-with-Apple/Sign in with Apple - Left Aligned/SVG/Logo - SIWA - Left-aligned - Black - Medium.svg')" >> frontend/.env.local
 ```
 For the website, add the same line to `.env.production` if your server builds it, or the same name and value as a build variable on Cloudflare.
 
