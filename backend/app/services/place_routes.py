@@ -27,8 +27,8 @@ from app.services.trail_names import have_same_name
 logger = logging.getLogger(__name__)
 
 # Degrees: places are done this many at a time, with the ways this far around them
-TILE = 0.25
-AROUND = 0.2
+TILE = 0.125
+AROUND = 0.15
 # A place this near a trail is reached by it, in metres
 AT_M = 90.0
 # A way mostly along a trail that reaches the place is that trail's way

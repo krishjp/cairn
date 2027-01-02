@@ -49,7 +49,7 @@ STEP_DEGREES = 0.0005
 HARD_TO_SEE = ("bad", "horrible", "no")
 
 
-@dataclass
+@dataclass(slots=True)  # There are millions of them around a city
 class Edge:
     metres: float
     cost: float  # Metres, longer for what people would rather not walk
@@ -116,7 +116,8 @@ class Network:
         self.rides: dict[Spot, float] = {}  # How far a ride to each spot is
 
     def add(self, tags, coords: Sequence[Spot]) -> None:
-        if len(coords) < 2:
+        # Pavements beside streets aren't hikes, and in a city they are most paths
+        if len(coords) < 2 or tags.get("footway") in ("sidewalk", "crossing"):
             return
         road = tags.get("highway") in (*osm_files.ROAD_KINDS, "track")
         public = road and _is_public_road(tags)
