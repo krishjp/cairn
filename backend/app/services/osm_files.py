@@ -386,15 +386,7 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
         tags = {key: way.tags[key] for key in LINK_TAGS if key in way.tags}
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
         ids = [ref for ref, _ in nodes]
-        found.append(
-            {
-                "type": "way",
-                "id": way.id,
-                "nodes": ids,
-                "tags": tags,
-                "geometry": geometry,
-            }
-        )
+        found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
         if is_gated:
             gated.append(_Way(way.id, tags, ids, points, line))
     return found, gated
