@@ -114,7 +114,7 @@ def find_stretch(
     name: str, line: LineString, places: Places, network: PathNetwork
 ) -> Optional[Stretch]:
     """What a trail misses to the nearest place past its far end, if anything."""
-    if is_loop_name(name):
+    if is_loop_name(name.split(" via ")[0]):
         return None  # It goes on round, and the map misses a part
     points = [tuple(point[:2]) for point in line.coords]
     end = points[-1]

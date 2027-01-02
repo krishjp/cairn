@@ -92,7 +92,9 @@ def test_not_from_a_loop_or_a_trail_as_short_as_the_way_on():
     loop = [TRAIL[2], (6.0, 50.01), (6.01, 50.01), TRAIL[2]]
     assert found(SPUR, line=loop) is None
     assert found(SPUR, line=[(6.0, 50.018), TRAIL[2]]) is None
-    assert found(SPUR, name="Rim Loop Trail") is None  # With a gap on the map
+    for name in ("Rim Loop Trail", "Rim Loop Trail via Creek Trail"):
+        assert found(SPUR, name=name) is None  # With a gap on the map
+    assert found(SPUR, name="Rim Trail via Creek Loop")
 
 
 def load(session, *elements, context=(), known=True):
