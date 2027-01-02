@@ -10,6 +10,7 @@ that end is where people leave the trail for it. Imports do this every time.
 import heapq
 import logging
 import math
+import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ import osmium
 import shapely
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.models.models import CanonicalRoute, OfficialTrail, TrailEnd, TrailPoint
 from app.services import osm_files
@@ -35,6 +36,8 @@ MAX_STRETCH_M = 300.0
 MAX_SHARE = 0.5
 # A way with more places than this where another path leaves it is a guess
 MAX_FORKS = 2
+# Lines this close are along the same ground
+SAME_LINE_M = 2.0
 # A path this close to the place gets there, and so does a trail
 AT_PLACE_M = 30.0
 
@@ -126,6 +129,12 @@ def _forks(way: list[Spot], network: PathNetwork) -> int:
     )
 
 
+def _is_named_after(name: str, place: str) -> bool:
+    """As whole words: "Arch Trail" is for the Arch, and "Larch Trail" isn't."""
+    words = rf"(?<!\w){re.escape(place)}(?!\w)"
+    return bool(re.search(words, without_via(name), re.IGNORECASE))
+
+
 def find_stretch(
     name: str, line: LineString, places: Places, network: PathNetwork
 ) -> Optional[Stretch]:
@@ -148,21 +157,20 @@ def find_stretch(
         if trail.locate(*place.at)[1] <= AT_PLACE_M:
             continue
         # A trail that is named after the place is known to go there, by any way
-        is_its_own = place.name.casefold() in name.casefold()
+        is_its_own = _is_named_after(name, place.name)
         left_out = network.pavements
         if not is_its_own:
             left_out = left_out | network.car_tracks
-        around = network.points_near(place.at, AT_PLACE_M)
-        way = around and _way_to_trail(
-            around[0], set(points), network, longest_m, left_out
-        )
-        if (
-            way
-            and way[0] == end
-            and len(way) > 1
-            and (is_its_own or _forks(way, network) <= MAX_FORKS)
-        ):
-            found.append(Stretch(place, way))
+        # Any point of a path this near can be the one to go from
+        for near_place in network.points_near(place.at, AT_PLACE_M):
+            way = _way_to_trail(near_place, set(points), network, longest_m, left_out)
+            if (
+                way
+                and way[0] == end
+                and len(way) > 1
+                and (is_its_own or _forks(way, network) <= MAX_FORKS)
+            ):
+                found.append(Stretch(place, way))
     return min(found, key=lambda stretch: stretch.length_m, default=None)
 
 
@@ -173,14 +181,27 @@ def with_stretch(line: LineString, stretch: Stretch) -> LineString:
 def as_before(line: LineString, old: LineString) -> LineString:
     """
     The line with the last stretch that the trail has, for imports that couldn't find out
-    where the paths around it go.
+    where the paths around it go. Only for a trail that ends at a place, or any part the
+    map took off its end would come back.
     """
+    trail = TrailLine.of(old)
     points = [tuple(point[:2]) for point in line.coords]
-    had = [tuple(point[:2]) for point in old.coords]
-    rest = had[len(points) - 1 :]
-    if had[: len(points)] != points or geodesic_length(rest) > MAX_STRETCH_M:
+    # The map may have more or fewer points along the same ground
+    where = [trail.locate(*point) for point in points]
+    ends_at = where[-1][0]
+    left_m = trail.length - ends_at
+    if (
+        any(away > SAME_LINE_M for _, away in where)
+        or where[0][0] > SAME_LINE_M
+        or not SAME_LINE_M < left_m <= MAX_STRETCH_M
+    ):
         return line
-    return LineString(had)
+    rest = [
+        tuple(point[:2])
+        for point, at in zip(old.coords, trail.vertices_at)
+        if at > ends_at + SAME_LINE_M
+    ]
+    return LineString([*points, *rest])
 
 
 @dataclass
@@ -223,8 +244,7 @@ def _stretches(
     ]
     tree, ways = shapely.STRtree(boxes), defaultdict(list)
     for way in osm_files.ways_within(map_file, boxes):
-        is_path = way.tags.get("highway") in (*osm_files.PATH_KINDS, "pedestrian")
-        if is_path or osm_files.is_link(way.tags):
+        if osm_files.is_walked(way.tags):
             geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
             element = {"type": "way", "tags": way.tags, "geometry": geometry}
             for j in tree.query(way.line, "intersects"):
@@ -253,13 +273,15 @@ def _save(route_id: int, line: LineString, stretch: Stretch, session: Session) -
     route.geometry = from_shape(whole, srid=4326)
     route.length_m = TrailLine.of(whole).length
     # It may have been on the old line already, where that came nearest
-    old_m = TrailLine.of(line).length
+    old = TrailLine.of(line)
+    nearest_m = old.locate(*stretch.place.at)[0]
     passed = session.exec(
         select(TrailPoint).where(
             TrailPoint.route_id == route_id,
             TrailPoint.name == stretch.place.name,
             TrailPoint.kind == stretch.place.kind,
-            TrailPoint.distance_m > old_m - 2 * MAX_STRETCH_M,
+            # Not another place of the same name further back
+            func.abs(TrailPoint.distance_m - nearest_m) <= AT_PLACE_M,
         )
     ).all()
     for point in passed:

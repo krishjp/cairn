@@ -354,6 +354,15 @@ def is_pavement(tags) -> bool:
     return tags.get("footway") in ("sidewalk", "crossing")
 
 
+def is_walked(tags) -> bool:
+    """
+    Whether imports know of a way as one people can walk, and so where another way can
+    leave it: a named path, a path without a name that is open, or a gated road.
+    """
+    is_named_path = "name" in tags and tags.get("highway") in PATH_KINDS
+    return is_named_path or is_link(tags) or _is_gated_road(tags)
+
+
 def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     """
     What else the way to a trail can go along, in an area: paths without a name that

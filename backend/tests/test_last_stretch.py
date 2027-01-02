@@ -118,6 +118,63 @@ def test_not_past_many_forks(forks):
     assert found(way(902, line), *sides, name="The Lookout Trail")
 
 
+def test_another_path_through_the_place_changes_nothing():
+    at = (6.001, 50.0216)  # 11 m past the end of the path
+    crossing = way(903, [at, (6.003, 50.0216)], name="Other Path")
+    assert found(SPUR, crossing, places=[place(at)]).points == STRETCH
+
+
+def test_a_name_within_another_word_is_not_the_trails():
+    track = way(902, STRETCH, highway="track")
+    arch = [place(tourism="viewpoint", name="Arch")]
+    assert found(track, places=arch, name="Larch Trail") is None
+    assert found(track, places=arch, name="Arch Trail")
+
+
+def test_what_the_trail_had_is_kept_only_along_the_same_ground():
+    whole = LineString([*TRAIL, *STRETCH[1:]])
+    more = LineString([TRAIL[0], (6.0, 50.005), *TRAIL[1:]])
+    kept = list(last_stretch.as_before(more, whole).coords)
+    assert kept == [*more.coords, *STRETCH[1:]]
+    moved = LineString([TRAIL[0], (6.001, 50.01), TRAIL[2]])
+    assert last_stretch.as_before(moved, whole).equals(moved)
+
+
+def test_what_the_map_takes_off_a_trail_stays_off(session):
+    load(session, RIM)
+    shorter = way(901, [*TRAIL[:2], (6.0, 50.0185)], name="Rim Trail")
+    osm.import_trails([shorter], None, session)
+    (trail,) = session.exec(select(CanonicalRoute)).all()
+    assert list(to_shape(trail.geometry).coords)[-1] == (6.0, 50.0185)
+
+
+def test_a_place_of_the_same_name_further_back_stays(session, map_file):
+    trail = load(session, RIM)
+    for at in (1668, 2200):
+        session.add(
+            TrailPoint(
+                route_id=trail.id, name="The Lookout", kind="viewpoint", distance_m=at
+            )
+        )
+    session.commit()
+    assert len(last_stretch.add_stretches(session)) == 1
+    kept = sorted(p.distance_m for p in session.exec(select(TrailPoint)))
+    assert kept[0] == pytest.approx(1668) and len(kept) == 2
+
+
+@pytest.mark.parametrize(
+    "tags,is_one",
+    [
+        ({"highway": "service", "motor_vehicle": "no", "name": "Dam Road"}, True),
+        ({"highway": "path", "name": "Rim Trail"}, True),
+        ({"highway": "path", "foot": "no"}, False),
+        ({"highway": "residential", "name": "Main Street"}, False),
+    ],
+)
+def test_where_another_way_can_leave(tags, is_one):
+    assert osm_files.is_walked(tags) == is_one
+
+
 def test_one_that_the_trail_leads_past_is_not_its_end():
     line = [*TRAIL[:2], (6.001, 50.0215), TRAIL[2]]
     assert found(SPUR, line=line) is None

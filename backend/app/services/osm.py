@@ -39,6 +39,7 @@ from app.services.official import (
 )
 from app.services.hiding import may_hide
 from app.services.last_stretch import (
+    AT_PLACE_M,
     Places,
     as_before,
     find_stretch,
@@ -635,7 +636,11 @@ def _from_trailhead(
 
 
 def _on_to_a_place(
-    name: str, line: LineString, route: Optional[CanonicalRoute], run: ImportRun
+    name: str,
+    line: LineString,
+    route: Optional[CanonicalRoute],
+    run: ImportRun,
+    session: Session,
 ) -> LineString:
     """The line, and on from its end to a viewpoint or waterfall, if one is close."""
     if run.network and run.places:
@@ -648,7 +653,21 @@ def _on_to_a_place(
                 stretch = find_stretch(name, there, run.places, run.network)
                 line = there if stretch else line
         return with_stretch(line, stretch) if stretch else line
-    return as_before(line, to_shape(route.geometry)) if route else line
+    if route and _ends_at_a_place(route, session):
+        return as_before(line, to_shape(route.geometry))
+    return line
+
+
+def _ends_at_a_place(route: CanonicalRoute, session: Session) -> bool:
+    """Whether a viewpoint or waterfall we know of is where the trail ends."""
+    point = session.exec(
+        select(TrailPoint.id).where(
+            TrailPoint.route_id == route.id,
+            TrailPoint.kind.in_(("viewpoint", "waterfall")),
+            TrailPoint.distance_m >= TrailLine.of(route.geometry).length - AT_PLACE_M,
+        )
+    ).first()
+    return point is not None
 
 
 def import_trail(
@@ -729,7 +748,7 @@ def import_trail(
         line = _from_trailhead(line, route, run, session)
         trail = TrailLine.of(line)
     if not chosen_end(route, session) and not used_line(route, session):
-        line = _on_to_a_place(name, line, route, run)
+        line = _on_to_a_place(name, line, route, run, session)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
         if same.id in run.done or not have_same_name(same.map_name or same.name, name):
