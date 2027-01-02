@@ -669,6 +669,9 @@ def open_parkings(path: Path) -> List[tuple[float, float]]:
         # Each part by itself, as there is no parking between two
         for points in outlines:
             if len(points) > 1:
+                # And the middle, for a path that starts inside a big one
+                middle = shapely.MultiPoint(points).centroid
+                found.append((middle.x, middle.y))
                 points = shapely.segmentize(LineString(points), EDGE_STEP).coords
             found += [tuple(point) for point in points]
     return found
