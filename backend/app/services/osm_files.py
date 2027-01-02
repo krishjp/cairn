@@ -12,6 +12,7 @@ import logging
 import subprocess
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -662,9 +663,8 @@ def open_parkings(path: Path) -> List[tuple[float, float]]:
                 if member.type == "w"
                 for at in lines.get(member.ref, [])
             ]
-        if points:
-            west, south, east, north = shapely.MultiPoint(points).bounds
-            found.append(((west + east) / 2, (south + north) / 2))
+        # The whole outline, since the middle of a big one is far from its edges
+        found += points
     return found
 
 
@@ -693,7 +693,10 @@ def _apart(function: Callable, *args):
     """
     spawn = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(1, mp_context=spawn) as process:
-        return process.submit(function, *args).result()
+        try:
+            return process.submit(function, *args).result()
+        except BrokenProcessPool:
+            raise MapFileError("Reading the map was stopped, perhaps out of memory.")
 
 
 def _cut(source: Path, area: BaseGeometry, target: Path) -> None:
@@ -793,7 +796,8 @@ def _tile_trails(
             for at in nodes.values()
             if near_m(stops, at, PARKED_M)
         }
-    return place_trails(places, links, trails, starts), link_nodes
+    # Which are on the way to another is told once all tiles are read
+    return place_trails(places, links, trails, starts, False), link_nodes
 
 
 def _at(node: Element) -> tuple[float, float]:
@@ -804,15 +808,22 @@ def _lon_lats(geometry: Iterable[Element]) -> List[tuple[float, float]]:
     return [_at(point) for point in geometry]
 
 
-def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
+def read_map(
+    map_file: Path, bbox: str, edge_degrees: float, with_places: bool = True
+) -> FileAnswers:
     """
     What the import of an area needs. Routes are whole even if they go on far past it,
     except those that go on past the end of the file, which are in `cut_off`.
+    `with_places` also looks for trails to places.
     """
     area = _box(bbox)
     with tempfile.TemporaryDirectory() as folder:
         big, small = Path(folder, "routes.osm.pbf"), Path(folder, "area.osm.pbf")
-        to_places, place_nodes = _apart(_places_of_area, map_file, area, Path(folder))
+        to_places, place_nodes = (
+            _apart(_places_of_area, map_file, area, Path(folder))
+            if with_places
+            else ([], {})
+        )
         _osmium("tags-filter", str(map_file), *ROUTES_AND_AREAS, "-o", str(big))
         data = _load(big)
         big.unlink()

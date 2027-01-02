@@ -135,15 +135,15 @@ def test_the_command_adds_those_of_imported_areas_once(session, monkeypatch, cap
 def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
     (far,) = made()
     short = {**far, "id": far["id"] - 1, "at": SPUR[1]}
-    trails = {"49.0": [far], "50.0": [short]}
+    trails = {"49.0,5.0,49.5,5.5": [far], "50.5,5.0,51.0,5.5": [short]}
 
-    def read(_, bbox, __):
+    def read(_, bbox, *__):
         if bbox.startswith("49"):
             raise add_place_trails.MapFileError("No")
         return FileAnswers([], [], [], [], [])
 
     monkeypatch.setattr(
-        add_place_trails, "trails_to_places", lambda _, b: trails[b[:4]]
+        add_place_trails, "trails_to_places", lambda _, b: trails.get(b, [])
     )
     monkeypatch.setattr(add_place_trails, "find_map", lambda _: "here")
     monkeypatch.setattr(add_place_trails, "read_map", read)
@@ -154,3 +154,10 @@ def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
     assert add_place_trails.add_place_trails(session) == 1
     (route,) = session.exec(select(CanonicalRoute)).all()
     assert route.osm_id == short["id"]
+
+
+def test_a_big_area_is_read_in_pieces():
+    assert add_place_trails.pieces("34.0,-118.0,34.5,-117.5") == [
+        "34.0,-118.0,34.5,-117.5"
+    ]
+    assert len(add_place_trails.pieces("33.5,-118.7,34.6,-117.5")) == 9

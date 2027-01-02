@@ -197,11 +197,13 @@ def place_trails(
     ways: Iterable[Element],
     trails: Iterable[tuple[str, LineString]],
     starts: Collection[Spot],
+    drop_on_the_way: bool = True,
 ) -> list[Element]:
     """
     As the import gets hiking routes. `places` are nodes, `ways` the paths without a
     name, `trails` the names and lines of those there are,
-    and `starts` the spots where the ways meet a road or parking.
+    and `starts` the spots where the ways meet a road or parking. Places on the way to a
+    further one are left out, unless the caller does that over more than these.
     """
     names, lines = [], []
     for name, line in trails:
@@ -247,7 +249,7 @@ def place_trails(
         }
         for _, id, name, at, _, members in found
     ]
-    return not_on_the_way(made)
+    return not_on_the_way(made) if drop_on_the_way else made
 
 
 def line_of(trail: Element) -> list[Spot]:

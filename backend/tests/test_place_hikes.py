@@ -31,8 +31,13 @@ def paths(*lines):
     )
 
 
+def at(*points):
+    """Starts beside a road."""
+    return {n: 0.0 for n in points}
+
+
 def found(goal=TOP, trails=(RIDGE,), starts=None, lines=(SPUR,)):
-    starts = {1: {0}} if starts is None else starts
+    starts = {1: at(0)} if starts is None else starts
     return find_hikes([goal], paths(*lines), list(trails), starts)
 
 
@@ -44,10 +49,10 @@ def test_along_the_trail_and_then_off_it():
 
 
 def test_it_sets_out_from_the_nearest_road_before_there():
-    (hike,) = found(starts={1: {0, 2}})
+    (hike,) = found(starts={1: at(0, 2)})
     assert hike.points[0] in (TRAIL[0], TRAIL[2])
     # From the far end only: the other way along the trail
-    (hike,) = found(starts={1: {2}})
+    (hike,) = found(starts={1: at(2)})
     assert hike.points == [TRAIL[2], TRAIL[1], *SPUR[1:]]
     assert hike.from_m > hike.to_m
 
@@ -64,7 +69,7 @@ def test_a_place_on_the_way_gets_no_hike():
         # A trail passes it
         (TOP, (RIDGE, Trail(2, "Top Road", [(6.0028, 50.0), (6.0028, 50.02)])), None),
         # There is a hike to it
-        (TOP, (RIDGE, Trail(2, "Top Path", SPUR)), {1: {0}, 2: {0}}),
+        (TOP, (RIDGE, Trail(2, "Top Path", SPUR)), {1: at(0), 2: at(0)}),
         # The trail is named after it, though it stops short
         (TOP, (Trail(1, "West Top Trail", TRAIL),), None),
     ],
@@ -88,14 +93,49 @@ def test_one_nobody_can_set_out_on_is_walked_past():
 
 def test_where_hikes_can_set_out():
     road = LineString([(5.999, 50.02), (6.001, 50.02)])
-    assert find_starts([RIDGE], [road], [], paths()) == {1: {2}}
-    # Up a closed road from parking
-    closed = paths([(6.0, 49.997), TRAIL[0]])
-    assert find_starts([RIDGE], [], [(6.0, 49.997)], closed) == {1: {0}}
+    assert find_starts([RIDGE], [road], [], paths()) == ({1: {2: 0.0}}, {})
     # Parking as near, with no way to walk from it
-    assert find_starts([RIDGE], [], [(6.0, 49.997)], paths()) == {}
-    longer = paths([(6.0, 49.994), TRAIL[0]])
-    assert find_starts([RIDGE], [], [(6.0, 49.994)], longer) == {}
+    assert find_starts([RIDGE], [], [(6.0, 49.997)], paths()) == ({}, {})
+    # A walk of 2 km at most
+    assert find_starts(
+        [RIDGE], [], [(6.0, 49.98)], paths([(6.0, 49.98), TRAIL[0]])
+    ) == (
+        {},
+        {},
+    )
+
+
+def test_the_walk_from_parking_counts_in_the_hike():
+    car = (6.0, 49.991)  # 1 km down a closed road from the trail
+    starts, came = find_starts([RIDGE], [], [car], paths([car, TRAIL[0]]))
+    assert starts[1][0] == pytest.approx(1000, abs=5)
+    (hike,) = find_hikes([TOP], paths(SPUR), [RIDGE], starts, came)
+    assert hike.points == [car, *TRAIL[:2], *SPUR[1:]]
+    assert hike.walk_in_m == pytest.approx(geodesic_length([car, TRAIL[0]]))
+
+
+def test_a_walk_to_the_middle_of_a_trail():
+    car = (5.995, 50.01)  # West of the trail, across from the spur
+    starts, came = find_starts([RIDGE], [], [car], paths([car, TRAIL[1]]))
+    (hike,) = find_hikes([TOP], paths(SPUR), [RIDGE], starts, came)
+    assert hike.points == [car, TRAIL[1], *SPUR[1:]]
+    assert hike.base_m == 0
+
+
+def test_each_other_way_up_is_a_hike_of_its_own():
+    other_side = [(6.0056, 50.0), (6.0056, 50.01), (6.0056, 50.02)]
+    east = Trail(2, "East Trail", other_side)
+    from_east = [other_side[1], (6.0042, 50.01), SPUR[-1]]
+    hikes = found(
+        trails=(RIDGE, east), starts={1: at(0), 2: at(0)}, lines=(SPUR, from_east)
+    )
+    assert [h.name for h in hikes] == [
+        "West Top via Ridge Trail",
+        "West Top via East Trail",
+    ]
+    # The same ground from a second trail that shares it is one hike
+    twin = Trail(3, "Twin Trail", TRAIL)
+    assert len(found(trails=(RIDGE, twin), starts={1: at(0), 3: at(0)})) == 1
 
 
 def test_round_a_loop_the_shorter_way():
@@ -103,7 +143,7 @@ def test_round_a_loop_the_shorter_way():
     loop = Trail(3, "Pond Loop", [*corners, corners[0]])
     spur = [corners[0], (6.0, 50.0114), (6.0, 50.0128)]
     # Set out two corners back, or one: the line's end is no wall
-    (hike,) = found(Goal("Knob", "peak", spur[-1]), (loop,), {3: {3}}, (spur,))
+    (hike,) = found(Goal("Knob", "peak", spur[-1]), (loop,), {3: at(3)}, (spur,))
     assert hike.points == [corners[3], corners[0], *spur[1:]]
     assert hike.base_m == pytest.approx(geodesic_length([corners[3], corners[0]]))
     assert hike.along(hike.from_m) == 0
