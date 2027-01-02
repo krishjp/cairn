@@ -51,7 +51,7 @@ MAX_PAST_M = 300.0
 # Places to leave from that are about as near, among which the shortest hike is taken
 ABOUT_AS_NEAR_M = 30.0
 # People walk this far up a road closed to drivers to where a trail starts
-GATED_M = 1_000.0
+GATED_M = 400.0
 # Degrees: places are done a square at a time, with the paths this far around it
 TILE = 0.25
 AROUND_TILE = 0.1
@@ -97,7 +97,10 @@ def _degrees(metres: float, latitude: float) -> float:
 
 
 def _ways_off(
-    paths: _Paths, spot: Spot, on_trail: Collection[Spot]
+    paths: _Paths,
+    spot: Spot,
+    on_trails: Mapping[Spot, Sequence[int]],
+    left_out: Collection[int],
 ) -> list[tuple[float, list[Spot]]]:
     """
     The shortest ways to a place from the trails nearest to it along the paths, each
@@ -111,7 +114,7 @@ def _ways_off(
             break
         if so_far > cost[here]:
             continue
-        if here in on_trail:
+        if any(i not in left_out for i in on_trails.get(here, ())):
             way = [here]
             while way[-1] != spot:
                 way.append(next_to[way[-1]])
@@ -141,10 +144,13 @@ def find_hikes(
         reach = _degrees(metres, at[1])
         return {int(i) for i in tree.query(Point(at), "dwithin", reach)}
 
+    # The points of the trails that can be set out on. Others, such as a short one deep in
+    # the hills, are walked past on the way to one of these
     on_any: dict[Spot, list[int]] = defaultdict(list)
     for i, trail in enumerate(trails):
-        for point in dict.fromkeys(trail.points):
-            on_any[point].append(i)
+        if starts.get(trail.id):
+            for point in dict.fromkeys(trail.points):
+                on_any[point].append(i)
     measured: dict[int, np.ndarray] = {}
 
     def at_m(i: int) -> np.ndarray:
@@ -169,17 +175,16 @@ def find_hikes(
         spot = paths.nearest(goal.at)
         if not spot:
             continue
-        on_trail = {p: at for p, at in on_any.items() if set(at) - ending}
-        ways = _ways_off(paths, spot, on_trail)
+        ways = _ways_off(paths, spot, on_any, ending)
         if not ways or ways[0][0] <= ON_THE_WAY_M:
             continue
         if ways[0][0] > MAX_PAST_M and near(goal.at, REACHED_M) - ending:
             continue
         hikes = []
         for length, way in ways:
-            for i in on_trail[way[0]]:
+            for i in on_any[way[0]]:
                 trail = trails[i]
-                if i in ending or not starts.get(trail.id):
+                if i in ending:
                     continue
                 junction, along_m = trail.points.index(way[0]), at_m(i)
                 start = min(

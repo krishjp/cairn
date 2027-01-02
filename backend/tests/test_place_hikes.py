@@ -78,12 +78,20 @@ def test_a_short_trail_to_it_from_the_hills_is_not_a_hike_to_it():
     assert hike.base.id == 1
 
 
+def test_one_nobody_can_set_out_on_is_walked_past():
+    # Between the road trail and the top, a short one from deep in the hills
+    stub = Trail(2, "Saddle Path", [(6.0014, 50.01), (6.0014, 50.012)])
+    (hike,) = found(trails=(RIDGE, stub))
+    assert hike.base.id == 1
+    assert hike.points == [*TRAIL[:2], *SPUR[1:]]
+
+
 def test_where_hikes_can_set_out():
     road = LineString([(5.999, 50.02), (6.001, 50.02)])
     assert find_starts([RIDGE], [road], []) == {1: {2}}
     # Up a closed road from parking
-    assert find_starts([RIDGE], [], [(6.0, 49.994)]) == {1: {0}}
-    assert find_starts([RIDGE], [], [(6.0, 49.98)]) == {}
+    assert find_starts([RIDGE], [], [(6.0, 49.997)]) == {1: {0}}
+    assert find_starts([RIDGE], [], [(6.0, 49.994)]) == {}
 
 
 @pytest.fixture
