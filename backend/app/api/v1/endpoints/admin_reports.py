@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlmodel import Session, delete, func, select
 
 from app.api.deps import get_current_admin_user
@@ -20,6 +20,7 @@ from app.models.models import (
 )
 from app.services.account_data import delete_account
 from app.services.review_photos import avatar_urls, photos_of
+from app.services.social_login import revoke_apple_tokens
 
 # Every endpoint here is only for admins
 router = APIRouter(dependencies=[Depends(get_current_admin_user)])
@@ -111,8 +112,13 @@ def remove_content(report_id: uuid.UUID, session: Session = Depends(get_session)
 
 
 @router.post("/reports/{report_id}/delete-account", status_code=204)
-def delete_reported(report_id: uuid.UUID, session: Session = Depends(get_session)):
+def delete_reported(
+    report_id: uuid.UUID,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
     user = session.get(User, _found(report_id, session).reported_id)
     if user.is_admin:
         raise HTTPException(status_code=400, detail="That account is an admin's.")
     delete_account(user, session)
+    background.add_task(revoke_apple_tokens, session.get_bind())

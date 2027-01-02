@@ -92,9 +92,9 @@ Unlike restaurants, hikes are lines, not points.
 ## 4. Security & Identity
 - **JWT-Based Session Management**: Endpoints that show or change a hiker's data require a valid JWT bearer token, and take their identity from it. Signing in, trail search and the Explore map's data, the public leaderboard and trending list, and Strava's callback and webhook work without one. Photos open by their signed addresses.
 - **Caching**: API answers are sent with `Cache-Control: no-store`, so browsers and proxies keep none of them. Two kinds differ: map tiles, which are the same for everyone, may be kept for 10 minutes, and photos for a day, by the viewer's own browser only.
-- **Sign-in**: By an emailed link or six-digit code, or with Strava. Codes last 5 minutes and work only where they were asked for.
+- **Sign-in**: By an emailed link or six-digit code, with Google or Apple where the server has their keys, or with Strava. Codes last 5 minutes and work only where they were asked for. A verified email from Google or Apple opens the account that has it, after an emailed code if it comes from Google and isn't a Gmail or Workspace address, and a new account can be opened by email too. What comes back from their pages works only on the device that asked. Deleting an account ends Apple's access.
 - **Hike Pages**: Each ranked hike has its own page, opened from a review or the feed. Whoever may see the ranking sees the review, date, distance, time and a map. The map shows just the part on the trail and side trips up to 100 m from it, so the way there and back stays private. A review shows a small map icon when its hike has a map the viewer may see. Hikes from Strava show only their review to others, as Strava's terms require.
-- **Privacy Controls**: A new hiker who signs up by email chooses a public or private account. Strava notes and unranked activities are private. The hiker chooses who can see each ranking, with its review and hike: everyone, or friends only. Friends are followers of a private account, and for a public account, which anyone can follow, the followers its owner follows back. The choice starts as the account is set, and can be changed later. When an account goes private, followers its owner doesn't follow back become requests, since nobody approved them. Lists give others no more about a hike than its page does.
+- **Privacy Controls**: A new hiker who signs up by email, Google or Apple chooses a public or private account. Strava notes and unranked activities are private. The hiker chooses who can see each ranking, with its review and hike: everyone, or friends only. Friends are followers of a private account, and for a public account, which anyone can follow, the followers its owner follows back. The choice starts as the account is set, and can be changed later. When an account goes private, followers its owner doesn't follow back become requests, since nobody approved them. Lists give others no more about a hike than its page does.
 
 ## 5. Database Schema
 `backend/app/models/models.py` is the full definition, and Alembic holds the history. These are the tables and what matters about each:
@@ -102,7 +102,8 @@ Unlike restaurants, hikes are lines, not points.
 | Table | Holds |
 | --- | --- |
 | `users` | Name, unique username, `is_private`, `is_admin`, and `token_version`, which signs out every device when raised |
-| `auth_identities` | Ways to sign in to an account, such as an email address |
+| `auth_identities` | Ways to sign in to an account: an email address, or an id from Google or Apple |
+| `apple_tokens` | Encrypted, and used only to end Apple's access when an account is deleted. One without an account is still to be ended |
 | `email_logins` | Sign-in links and codes, stored as hashes |
 | `strava_accounts` | The Strava connection and its tokens, encrypted whenever they are saved, for those who have one |
 | `follows` | Who follows whom, `pending` or `accepted` |

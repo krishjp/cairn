@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiError, ApiOptions } from '../lib/api';
 import { gotFresh, isUnreachable, keptName, showedKept } from '../lib/keptAnswers';
+import { forgetHandoffs } from '../lib/handoff';
 import { clearCached, readCached, writeCached } from '../lib/pageCache';
 import { createSession } from '../lib/session';
 import { storage } from '../lib/storage';
@@ -12,6 +13,8 @@ interface User {
   isAdmin: boolean;
   isPrivate: boolean;
   email: string | null;
+  /** Such as "email" and "google". Missing in a session saved by an older version. */
+  signInMethods?: string[];
   stravaLinked: boolean;
   token?: string;
 }
@@ -40,6 +43,7 @@ export function toSessionUser(profile: any, token: string): User {
     isAdmin: profile.is_admin,
     isPrivate: profile.is_private,
     email: profile.email,
+    signInMethods: profile.sign_in_methods,
     stravaLinked: profile.strava_linked,
     token,
   };
@@ -54,7 +58,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       storage,
       show: (next) => {
         // Signed out: what was kept of their pages goes too
-        if (!next) clearCached();
+        if (!next) {
+          clearCached();
+          forgetHandoffs();
+        }
         setUser(next);
       },
       toUser: toSessionUser,

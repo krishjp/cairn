@@ -37,7 +37,7 @@ KEPT = {
     "trail_words",
     "section_suggestions",
 }
-EMPTIED = ["email_logins", "strava_accounts", "data_exports", "blocks", "reports"]
+EMPTIED = ["email_logins", "strava_accounts", "data_exports", "blocks", "reports", "apple_tokens"]
 # Every column of the tables that hold something personal, whether it changes or not
 COLUMNS = {
     "activities": "id user_id strava_activity_id raw_polyline name sport_type distance "
@@ -45,6 +45,7 @@ COLUMNS = {
     "canonical_route_id match_confidence source track_breaks part_of_id track_times "
     "on_trail_m on_trail_s recording_id is_off_trail elapsed_time recorded_start "
     "date_edited time_edited",
+    "apple_tokens": "id user_id subject client_id refresh_token created_at",
     "auth_identities": "id user_id provider subject created_at",
     "canonical_routes": "id osm_id name geometry difficulty_rating rating_score "
     "rating_mu rating_sigma description images aliases length_m parent_id start_m "
@@ -134,9 +135,8 @@ def scrub(db) -> None:
         )
         run(
             "UPDATE auth_identities SET subject = CASE provider WHEN 'email' "
-            "THEN :email ELSE :other END WHERE user_id = :id",
+            "THEN :email ELSE 'scrubbed-' || id END WHERE user_id = :id",
             email=f"hiker{number}@example.test",
-            other=f"scrubbed-{number}",
             id=user,
         )
         # Each person's dates move together, so their own order stays

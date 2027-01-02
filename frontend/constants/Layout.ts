@@ -17,6 +17,12 @@ export const Spacing = {
 /** The words on every small button. The large ones across a page are a size up. */
 export const BUTTON_TEXT = { fontSize: 14, fontWeight: '600' } as const;
 
+/**
+ * The buttons that sign you in. Apple wants its own no smaller than the others, with text 43% of its height.
+ * https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple
+ */
+export const SIGN_IN_BUTTON = { height: 44, fontSize: 19 } as const;
+
 /** How far big headings and avatar letters follow the phone's text size. Body text follows it all the way. */
 export const HEADING_SCALE = 1.3;
 export const AVATAR_SCALE = 1.2;

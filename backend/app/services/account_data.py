@@ -10,6 +10,7 @@ from sqlmodel import Session, delete, or_, select, update
 from app.models.models import (
     UserAvatar,
     Activity,
+    AppleToken,
     AuthIdentity,
     Block,
     Bookmark,
@@ -46,6 +47,7 @@ OWNED = (
     Follow.followed_id,
     StravaAccount.user_id,
     AuthIdentity.user_id,
+    AppleToken.user_id,  # Let go of first, see below
     UserAvatar.user_id,
     DataExport.user_id,  # Not in the download itself
 )
@@ -64,6 +66,12 @@ def delete_account(user: User, session: Session) -> None:
         update(EmailLogin)
         .where(EmailLogin.email.in_(emails))
         .values(email="", used_at=datetime.utcnow())
+    )
+    # Kept without an owner until Apple has been told, see revoke_apple_tokens
+    session.exec(
+        update(AppleToken)
+        .where(AppleToken.user_id == user.id)
+        .values(user_id=None, subject=None)
     )
     for column in OWNED:
         session.exec(delete(column.class_).where(column == user.id))

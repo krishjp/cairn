@@ -1,10 +1,11 @@
 import logging
-from typing import Optional
+import re
+from typing import Literal, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, field_validator
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, update
 from app.core.client_ip import client_ip
@@ -17,7 +18,7 @@ from app.core.security import (
     read_purpose_token,
 )
 from app.api.deps import get_current_user
-from app.services import email_login
+from app.services import email_login, social_login
 from app.services.content_filter import REFUSAL, is_refused
 from app.services.accounts import (
     EMAIL_PROVIDER,
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 NOT_IN_EMAIL = set(',;<>"')
 SIGNUP_PURPOSE = "email-signup"
 SIGNUP_EXPIRE_MINUTES = 15
+
+Provider = Literal["google", "apple"]
 
 
 def _normalize_email(value: str) -> str:
@@ -62,6 +65,7 @@ class EmailVerify(BaseModel):
     token: Optional[str] = None
     code: Optional[str] = None
     confirmed: bool = False  # The person agreed to a "confirm" answer
+    connect: Optional[str] = None  # From a "check_email" answer
 
 
 class EmailSignup(BaseModel):
@@ -156,6 +160,9 @@ def verify_email_login(body: EmailVerify, session: Session = Depends(get_session
     if not email:
         raise HTTPException(status_code=400, detail=problem)
 
+    person = body.connect and social_login.read_connect_token(body.connect, email)
+    if person:
+        return _come_in(person, session)
     user = find_user_by_email(email, session)
     if user:
         return _signed_in(user, session)
@@ -169,9 +176,10 @@ def verify_email_login(body: EmailVerify, session: Session = Depends(get_session
 
 @router.post("/email/signup")
 def finish_email_signup(body: EmailSignup, session: Session = Depends(get_session)):
-    """Create the account for a verified address."""
+    """Create the account for a verified address, or for someone Google or Apple knows."""
     claims = read_purpose_token(SIGNUP_PURPOSE, body.signup_token)
-    if not claims:
+    person = None if claims else social_login.read_signup_token(body.signup_token)
+    if not claims and not person:
         raise HTTPException(
             status_code=400, detail="This sign-up has expired. Please start again."
         )
@@ -183,8 +191,10 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
     if is_refused(body.display_name):
         raise HTTPException(status_code=400, detail=REFUSAL)
 
-    email = claims["email"]
-    user = find_user_by_email(email, session)
+    if person:
+        user = social_login.find_user(person, session)
+    else:
+        user = find_user_by_email(claims["email"], session)
     if user:  # Submitted twice
         return _signed_in(user, session)
     user = User(
@@ -194,14 +204,163 @@ def finish_email_signup(body: EmailSignup, session: Session = Depends(get_sessio
     session.add(user)
     try:
         session.flush()
-        session.add(
-            AuthIdentity(user_id=user.id, provider=EMAIL_PROVIDER, subject=email)
-        )
+        if person:
+            social_login.add_identities(person, user, session)
+        else:
+            session.add(
+                AuthIdentity(
+                    user_id=user.id, provider=EMAIL_PROVIDER, subject=claims["email"]
+                )
+            )
         session.commit()
     except IntegrityError:  # Someone took the username or address in the meantime
         session.rollback()
         raise HTTPException(status_code=409, detail="Please try that again.")
     return _signed_in(user, session)
+
+
+@router.get("/providers")
+def sign_in_providers():
+    """Which ways to sign in, besides email, are set up."""
+    return social_login.available()
+
+
+def _require(name: str) -> None:
+    if not social_login.available()[name]:
+        raise HTTPException(
+            status_code=503, detail="That way to sign in isn't available right now."
+        )
+
+
+def _come_in(person: social_login.Person, session: Session) -> dict:
+    """
+    Sign in, or for someone new return a token to finish signing up with. If the
+    provider can't say that the email is still theirs, they have to enter a code first.
+    """
+    user = social_login.find_user(person, session)
+    if user:
+        return _signed_in(user, session)
+    if person.email and person.needs_code:
+        return {
+            "status": "check_email",
+            "email": person.email,
+            "connect": social_login.connect_token(person),
+        }
+    return {
+        "status": "new",
+        "signup_token": social_login.signup_token(person),
+        "name": " ".join((person.name or "").split())[:50],
+    }
+
+
+@router.get("/{provider}/authorize")
+def authorize(provider: Provider, redirect_uri: str, challenge: str):
+    """The provider's sign-in page, for a browser."""
+    _require(provider)
+    require_allowed_redirect(redirect_uri)
+    if not re.fullmatch(r"[0-9a-f]{64}", challenge):
+        raise HTTPException(status_code=400, detail="challenge must be a SHA-256")
+    return {"url": social_login.authorize_url(provider, redirect_uri, challenge)}
+
+
+def _back_to_app(
+    provider: str, state: str, code: str, error: str, name: Optional[str] = None
+):
+    _require(provider)
+    asked = social_login.read_state(provider, state)
+    if not asked:  # So there is nowhere that is safe to go back to
+        return PlainTextResponse(
+            "This sign-in has expired. Go back to Ometto and try again.", 400
+        )
+    if error or not code:
+        is_cancelled = error in ("access_denied", "user_cancelled_authorize")
+        answer = {"social_error": "cancelled" if is_cancelled else "failed"}
+    else:
+        try:
+            person = social_login.person_from_code(provider, code, asked["nonce"])
+            person.name = person.name or name
+            answer = {"handoff": social_login.hand_off(person, asked["challenge"])}
+        except social_login.SocialLoginError as e:
+            logger.error(f"Could not sign in with {provider}: {e}")
+            answer = {"social_error": "failed"}
+    target = asked["redirect_uri"]
+    separator = "&" if "?" in target else "?"
+    # 303, so that Apple's form isn't posted again to the app
+    return RedirectResponse(f"{target}{separator}{urlencode(answer)}", 303)
+
+
+@router.get("/google/callback")
+def google_callback(state: str = "", code: str = "", error: str = ""):
+    return _back_to_app(social_login.GOOGLE, state, code, error)
+
+
+@router.post("/apple/callback")
+def apple_callback(
+    state: str = Form(""),
+    code: str = Form(""),
+    error: str = Form(""),
+    user: str = Form(""),
+):
+    name = social_login.read_apple_name(user)
+    return _back_to_app(social_login.APPLE, state, code, error, name)
+
+
+class SocialFinish(BaseModel):
+    handoff: str
+    verifier: str
+
+
+@router.post("/social/finish")
+def finish_social_login(
+    body: SocialFinish,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
+    """What the browser came back with, and the secret of the device that sent it."""
+    person = social_login.take_handoff(body.handoff, body.verifier)
+    if not person:
+        raise HTTPException(
+            status_code=400, detail="This sign-in has expired. Please try again."
+        )
+    if person.provider == social_login.APPLE:  # It can be reached again
+        background.add_task(social_login.revoke_apple_tokens, session.get_bind())
+    return _come_in(person, session)
+
+
+@router.post("/apple/sheet/start")
+def start_apple_sheet():
+    """For the iOS app, before it shows Apple's own sheet."""
+    _require("apple_native")
+    return social_login.start_apple_sheet()
+
+
+class AppleSheet(BaseModel):
+    request: str
+    identity_token: str
+    authorization_code: str
+    # Apple gives it to the app alone, and only the first time
+    name: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/apple/sheet/finish")
+def finish_apple_sheet(
+    body: AppleSheet,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
+    _require("apple_native")
+    try:
+        person = social_login.person_from_apple_sheet(
+            body.request, body.identity_token, body.authorization_code
+        )
+    except social_login.SocialLoginError as e:
+        logger.error(f"Could not sign in with apple: {e}")
+        raise HTTPException(
+            status_code=400, detail="Apple couldn't sign you in. Please try again."
+        )
+    person.name = body.name
+    background.add_task(social_login.revoke_apple_tokens, session.get_bind())
+    return _come_in(person, session)
 
 
 @router.post("/sign-out-everywhere", status_code=204)

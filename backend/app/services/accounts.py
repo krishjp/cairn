@@ -35,6 +35,9 @@ def own_profile(user: User, session: Session) -> dict:
             AuthIdentity.user_id == user.id, AuthIdentity.provider == EMAIL_PROVIDER
         )
     ).first()
+    methods = session.exec(
+        select(AuthIdentity.provider).where(AuthIdentity.user_id == user.id).distinct()
+    ).all()
     strava = session.exec(
         select(StravaAccount.strava_id).where(StravaAccount.user_id == user.id)
     ).first()
@@ -42,6 +45,7 @@ def own_profile(user: User, session: Session) -> dict:
     return {
         **profile,
         "email": email,
+        "sign_in_methods": sorted(methods),
         "strava_linked": strava is not None,
         "avatar": avatar_urls([user.id], session).get(user.id),
     }

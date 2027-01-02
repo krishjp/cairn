@@ -40,7 +40,7 @@ const SECTIONS: LegalSection[] = [
   },
   {
     title: 'Your account',
-    paragraphs: ['Keep your email account secure, since it signs you in. You can delete your account in Settings at any time.'],
+    paragraphs: ['Keep your email account, and any Google or Apple account you use here, secure, since they sign you in. You can delete your account in Settings at any time.'],
   },
   {
     title: 'Maps and trail data',

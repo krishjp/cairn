@@ -1,27 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, StyleProp, StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { PageScroll } from '../../components/PageScroll';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigationContainerRef } from 'expo-router';
 import { SCROLL_EDGES, Screen } from '../../components/Screen';
+import { SocialButtons } from '../../components/SocialButtons';
 import { Colors } from '../../constants/Colors';
 import { toSessionUser, useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
+import { offered, type Provider, type Providers, readAnswer } from '../../lib/handoff';
 import { signUp } from '../../lib/signUp';
+import { continueWith, finishHandoff } from '../../lib/socialLogin';
 import { storage } from '../../lib/storage';
 import { STRAVA_ENABLED } from '../../lib/strava';
-import { Radius, Spacing } from '../../constants/Layout';
+import { HEADING_SCALE, Radius, Spacing } from '../../constants/Layout';
 import { useFocusBorder } from '../../hooks/useFocusBorder';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useSignInSize } from '../../hooks/useSignInSize';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HEADING_SCALE } from '../../constants/Layout';
 
 type Step = 'email' | 'code' | 'link' | 'name';
 
 // Proves that this device asked for the email. The code works only with it, and a link opened without it
 // asks first, so nobody can be signed in to someone else's account by a link they were sent.
 const REQUEST_KEY = 'cairn.emailRequest';
+// For when the link in that email is opened instead, maybe on a new page
+const CONNECT_KEY = 'ometto.emailConnect';
 const CODE_LENGTH = 6;
 /** The server waits this long between emails to an address. */
 const RESEND_SECONDS = 15;
@@ -29,13 +34,14 @@ const RESEND_SECONDS = 15;
 const INTRO: Record<Step, { word: string; part: string; definition: string }> = {
   email: { word: 'sign in', part: 'verb', definition: "Enter your email and we'll send you a link and a code. No password needed." },
   code: { word: 'check your email', part: 'verb', definition: '' },
-  link: { word: 'sign in', part: 'verb', definition: 'Checking your link.' },
+  link: { word: 'sign in', part: 'verb', definition: 'Signing you in.' },
   name: { word: 'welcome', part: 'noun', definition: 'Your email is verified. What should other hikers call you?' },
 };
 const PRIVACY = [
   { isPrivate: false, title: 'Public', detail: 'Anyone can follow you. New rankings are for everyone by default.' },
   { isPrivate: true, title: 'Private', detail: 'You approve who follows you. New rankings are for friends only by default.' },
 ];
+const SOCIAL_INTRO = { word: 'welcome', part: 'noun', definition: 'One last step. What should other hikers call you?' };
 // The same steps either way: the address is checked before there is any account
 const CREATE_INTRO = { word: 'create account', part: 'verb', definition: "Enter your email. We'll send a link and a code to check it's yours before the account is made." };
 
@@ -43,8 +49,18 @@ export default function EmailAuth() {
   const { signIn } = useAuth();
   usePageTitle('Sign in');
   const insets = useSafeAreaInsets();
-  const { token: linkToken } = useLocalSearchParams<{ token?: string }>();
-  const [step, setStep] = useState<Step>(linkToken ? 'link' : 'email');
+  const { token: linkToken, handoff, social_error: socialError } = useLocalSearchParams<{ token?: string; handoff?: string; social_error?: string }>();
+  const [step, setStep] = useState<Step>(linkToken || handoff ? 'link' : 'email');
+  const [providers, setProviders] = useState<Providers | null>(null);
+  // Signing up with Google or Apple rather than an emailed link or code
+  const [isSocial, setIsSocial] = useState(false);
+  // Google can't say that this address is still theirs, so a code has to
+  const [connect, setConnect] = useState<{ email: string; token: string } | null>(null);
+  const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
+  useEffect(() => {
+    // Without an answer there is still email
+    apiRequest<Providers>('/auth/providers').then(setProviders, () => {});
+  }, []);
   const [isCreating, setIsCreating] = useState(false);
   // Until another email can be asked for
   const [wait, setWait] = useState(0);
@@ -61,6 +77,8 @@ export default function EmailAuth() {
   const [signupToken, setSignupToken] = useState('');
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
   const request = useRef<string | null>(null);
+  // Kept for when the link has to be confirmed first
+  const linkConnect = useRef<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const busy = useRef(false);
@@ -68,11 +86,31 @@ export default function EmailAuth() {
   useEffect(() => {
     if (!linkToken) return;
     setStep('link');
-    storage
-      .get(REQUEST_KEY)
-      .catch(() => null)
-      .then((saved) => verify({ token: linkToken, request: saved }));
+    Promise.all([REQUEST_KEY, CONNECT_KEY].map((key) => storage.get(key).catch(() => null))).then(([saved, connecting]) => {
+      linkConnect.current = connecting ?? undefined;
+      verify({ token: linkToken, request: saved, connect: linkConnect.current });
+    });
   }, [linkToken]);
+
+  // Back from Google or Apple in a browser
+  const navigation = useNavigationContainerRef();
+  useEffect(() => {
+    if (!handoff && !socialError) return;
+    run(async () => {
+      // The page was just loaded, and nothing can navigate before all of it is there
+      while (!navigation.isReady()) await new Promise((done) => setTimeout(done, 20));
+      // First, so that it isn't left in the address, or put on the page that comes next
+      router.setParams({ handoff: undefined, social_error: undefined });
+      try {
+        const answer = readAnswer({ handoff, social_error: socialError });
+        if (answer) await comeIn(await finishHandoff(answer));
+        else setStep('email');
+      } catch (e) {
+        setStep('email');
+        throw e;
+      }
+    });
+  }, [handoff, socialError]);
 
   /** Runs one request at a time and shows its error. */
   const run = async (action: () => Promise<void>) => {
@@ -92,43 +130,67 @@ export default function EmailAuth() {
 
   const finish = async (result: any, isNew = false) => {
     await storage.remove(REQUEST_KEY).catch(() => {});
+    await storage.remove(CONNECT_KEY).catch(() => {});
     signIn(toSessionUser(result.user, result.token));
     // A new account is shown around first. Its email is verified by now
     router.replace(isNew ? '/intro?isNew=1' : '/dashboard');
   };
 
-  const sendEmail = () =>
-    run(async () => {
-      const address = email.trim();
-      const sent = await apiRequest('/auth/email/start', {
-        method: 'POST',
-        body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
-      });
-      request.current = sent.request;
-      await storage.set(REQUEST_KEY, sent.request).catch(() => {});
-      setCode('');
-      setWait(RESEND_SECONDS);
-      setStep('code');
+  const emailCode = async (address: string, connecting?: string) => {
+    const sent = await apiRequest('/auth/email/start', {
+      method: 'POST',
+      body: { email: address, redirect_uri: Linking.createURL('/auth/email') },
     });
+    request.current = sent.request;
+    await storage.set(REQUEST_KEY, sent.request).catch(() => {});
+    await (connecting ? storage.set(CONNECT_KEY, connecting) : storage.remove(CONNECT_KEY)).catch(() => {});
+    setCode('');
+    setWait(RESEND_SECONDS);
+    setStep('code');
+  };
+  const isConnecting = connect?.email === email.trim();
+  const connectToken = isConnecting ? connect?.token : undefined;
+  const sendEmail = () => run(() => emailCode(email.trim(), connectToken));
 
-  const verify = (body: { token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) =>
+  const verify = (body: ({ token: string; request?: string | null; confirmed?: boolean } | { request: string | null; code: string }) & { connect?: string }) =>
     run(async () => {
       const result = await apiRequest('/auth/email/verify', { method: 'POST', body });
-      if (result.status === 'signed_in') {
-        await finish(result);
-      } else if (result.status === 'confirm') {
-        setLinkEmail(result.email);
-      } else {
-        setSignupToken(result.signup_token);
-        setIsPrivate(null); // A choice made for another email isn't carried over
-        setStep('name');
+      if (result.status === 'confirm') setLinkEmail(result.email);
+      else await comeIn(result);
+    });
+
+  /** Signed in, or someone new, who still has to choose a name. */
+  const comeIn = async (result: any) => {
+    if (result.status === 'signed_in') return finish(result);
+    if (result.status === 'check_email') {
+      setEmail(result.email);
+      setConnect({ email: result.email, token: result.connect });
+      return emailCode(result.email, result.connect);
+    }
+    setSignupToken(result.signup_token);
+    setIsSocial('name' in result); // Only Google or Apple suggest one
+    setName(result.name ?? '');
+    setIsPrivate(null); // A choice made for another email isn't carried over
+    setStep('name');
+  };
+
+  const useProvider = (provider: Provider) =>
+    run(async () => {
+      setBusyProvider(provider);
+      try {
+        const result = await continueWith(provider);
+        if (result) await comeIn(result);
+      } finally {
+        setBusyProvider(null);
       }
     });
 
+  const enterCode = (digits: string) =>
+    verify({ request: request.current, code: digits, connect: connectToken });
   const changeCode = (text: string) => {
     const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
     setCode(digits);
-    if (digits.length === CODE_LENGTH && digits !== code) verify({ request: request.current, code: digits });
+    if (digits.length === CODE_LENGTH && digits !== code) enterCode(digits);
   };
 
   const createAccount = () =>
@@ -140,6 +202,9 @@ export default function EmailAuth() {
   const startOver = () => {
     setError(null);
     setLinkEmail(null);
+    setConnect(null);
+    linkConnect.current = undefined;
+    storage.remove(CONNECT_KEY).catch(() => {});
     setStep('email');
     router.setParams({ token: undefined });
   };
@@ -156,7 +221,7 @@ export default function EmailAuth() {
     else router.replace('/');
   };
 
-  const intro = step === 'email' && isCreating ? CREATE_INTRO : INTRO[step];
+  const intro = step === 'email' && isCreating ? CREATE_INTRO : step === 'name' && isSocial ? SOCIAL_INTRO : INTRO[step];
   return (
     <Screen edges={SCROLL_EDGES}>
       <PageScroll contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
@@ -166,7 +231,9 @@ export default function EmailAuth() {
         <Text style={styles.word} accessibilityRole="header" maxFontSizeMultiplier={HEADING_SCALE}>{intro.word}</Text>
         <Text style={styles.part}>{intro.part} • <Text style={styles.sub}>ometto</Text></Text>
         <Text style={styles.definition}>
-          {step === 'code' ? (
+          {step === 'code' && isConnecting ? (
+            <>To check that it's yours, we sent a code to <Text style={styles.strong}>{email.trim()}</Text>. Enter it within 5 minutes. You only need to do this once.</>
+          ) : step === 'code' ? (
             <>We sent a link and a code to <Text style={styles.strong}>{email.trim()}</Text>. Open the link on this device, or enter the code within 5 minutes.</>
           ) : step === 'link' && linkEmail ? (
             <>This link signs you in as <Text style={styles.strong}>{linkEmail}</Text>. Continue only if that's you.</>
@@ -189,13 +256,11 @@ export default function EmailAuth() {
               textContentType="emailAddress"
               autoCapitalize="none"
               autoCorrect={false}
+              // On a phone the keyboard would cover the other ways to sign in
+              autoFocus={Platform.OS === 'web'}
             />
-            <PrimaryButton label={isCreating ? 'Verify email' : 'Email me a link'} onPress={sendEmail} isBusy={isBusy} disabled={!email.trim()} />
-            {!isCreating && (
-              <TouchableOpacity style={styles.outlined} onPress={() => switchTo(true)} accessibilityRole="button">
-                <Text style={styles.outlinedText}>Create account</Text>
-              </TouchableOpacity>
-            )}
+            <PrimaryButton label={isCreating ? 'Verify email' : 'Email me a link'} onPress={sendEmail} isBusy={isBusy && !busyProvider} disabled={isBusy || !email.trim()} isSignIn />
+            <SocialButtons providers={offered(providers, Platform.OS === 'ios')} onPress={useProvider} disabled={isBusy} busy={busyProvider} />
           </>
         )}
         {step === 'code' && (
@@ -213,14 +278,14 @@ export default function EmailAuth() {
             />
             <PrimaryButton
               label={isCreating ? 'Verify email' : 'Sign in'}
-              onPress={() => verify({ request: request.current, code })}
+              onPress={() => enterCode(code)}
               isBusy={isBusy}
               disabled={code.length < CODE_LENGTH}
             />
           </>
         )}
         {step === 'link' && linkToken && linkEmail && !error && (
-          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true })} isBusy={isBusy} />
+          <PrimaryButton label="Sign in" onPress={() => verify({ token: linkToken, confirmed: true, connect: linkConnect.current })} isBusy={isBusy} />
         )}
         {step === 'name' && (
           <>
@@ -272,7 +337,9 @@ export default function EmailAuth() {
         {step === 'code' && (
           <QuietButton label={wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code'} onPress={sendEmail} disabled={wait > 0} />
         )}
-        {(step === 'code' || linkEmail || error) && step !== 'email' && <QuietButton label="Use a different email" onPress={startOver} />}
+        {(step === 'code' || linkEmail || error) && step !== 'email' && !(step === 'name' && isSocial) && <QuietButton label="Use a different email" onPress={startOver} />}
+        {step === 'name' && isSocial && <QuietButton label="Already have an account? Sign in another way" onPress={startOver} disabled={isBusy} />}
+        {step === 'email' && !isCreating && <QuietButton label="New to Ometto? Create account" onPress={() => switchTo(true)} />}
         {step === 'email' && isCreating && <QuietButton label="Already have an account? Sign in" onPress={() => switchTo(false)} />}
         {STRAVA_ENABLED && step === 'email' && !isCreating && (
           <QuietButton label="Joined with Strava? Sign in with Strava" onPress={() => router.push('/auth/strava')} />
@@ -306,16 +373,18 @@ function Field({ style, ...props }: TextInputProps) {
   );
 }
 
-function PrimaryButton({ label, onPress, isBusy, disabled }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean }) {
+/** `isSignIn` is for the one above Apple's and Google's, to be their size. */
+function PrimaryButton({ label, onPress, isBusy, disabled, isSignIn }: { label: string; onPress: () => void; isBusy: boolean; disabled?: boolean; isSignIn?: boolean }) {
+  const { height, fontSize } = useSignInSize();
   return (
     <TouchableOpacity
-      style={[styles.button, (disabled || isBusy) && { opacity: 0.5 }]}
+      style={[styles.button, isSignIn && { height }, (disabled || isBusy) && { opacity: 0.5 }]}
       onPress={onPress}
       disabled={disabled || isBusy}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={styles.buttonText}>{label}</Text>}
+      {isBusy ? <ActivityIndicator color={Colors.onPrimary} /> : <Text style={[styles.buttonText, isSignIn && { fontSize }]} allowFontScaling={!isSignIn}>{label}</Text>}
     </TouchableOpacity>
   );
 }
@@ -341,8 +410,6 @@ const styles = StyleSheet.create({
   code: { fontSize: 24 },
   button: { height: 56, borderRadius: Radius.control, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: Colors.onPrimary, fontSize: 16, fontWeight: '600' },
-  outlined: { height: 56, borderRadius: Radius.control, borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  outlinedText: { color: Colors.primary, fontSize: 16, fontWeight: '600' },
   error: { color: Colors.error, fontSize: 14, marginTop: 16 },
   question: { color: Colors.text, fontSize: 16, fontWeight: '600', marginTop: 12, marginBottom: 12 },
   options: { gap: 8 },

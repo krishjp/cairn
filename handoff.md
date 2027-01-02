@@ -14,7 +14,7 @@ Where the project stands, for someone picking it up. How things work is in [spec
 - **Matching**: whole trails, sections of long trails, several trails from one hike, and routes named by hikers and approved by an admin.
 - **Ranking**: a bucket, then comparisons. Every choice holds, and a hike can be ranked again.
 - **People**: following, private accounts, a feed, and circle and global scores that don't give private hikers away.
-- **Accounts**: sign-in by emailed link or code, data export, account deletion, and signing out every device.
+- **Accounts**: sign-in by emailed link or code, or with Google or Apple once their keys are set, data export, account deletion, and signing out every device.
 - **Safety**: reporting and blocking, with a page for admins to answer reports.
 - **Trail data**: hiking routes and named paths from OpenStreetMap, with credited photos.
 - **Trail notices**: permits, closures and cautions on trail pages, each linked to its official page. Admins manage them on a page of their own.

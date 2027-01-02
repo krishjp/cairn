@@ -183,6 +183,12 @@ export default function Settings() {
               <Text style={styles.itemValue}>{user.email}</Text>
             </View>
           )}
+          {!!user?.signInMethods?.length && (
+            <View style={styles.item}>
+              <Text style={styles.itemLabel}>Sign in with</Text>
+              <Text style={styles.itemValue}>{user.signInMethods.map((method) => method[0].toUpperCase() + method.slice(1)).join(', ')}</Text>
+            </View>
+          )}
           <View style={styles.item}>
             <View style={{ flex: 1 }}>
               <Text style={styles.itemLabel}>Private Account</Text>

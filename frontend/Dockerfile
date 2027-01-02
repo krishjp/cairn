@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# Apple's logo for its sign-in button. See DEVELOPMENT.md
+ARG EXPO_PUBLIC_APPLE_LOGO
 # No EXPO_PUBLIC_API_URL: the website calls the address it was loaded from
 RUN npx expo export -p web --output-dir /site
 

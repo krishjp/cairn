@@ -329,7 +329,29 @@ A code lasts 5 minutes and works only in the browser or app that asked for it. A
 - Sign-in limits use the visitor's address from Cloudflare (`CLIENT_IP_HEADER`). With another proxy, change it, or everyone shares one limit.
 - `/docs` is served only in development.
 
-Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`, so another provider (such as Apple or Google) needs no change to `users`.
+Strava is optional and is connected in **Settings**. Each way to sign in is a row in `auth_identities`.
+
+#### Google and Apple
+Each is offered once the server has all of its values, so the app needs no new build to turn one on or off. On iOS, Google shows only if Apple does too, as the App Store asks. `services/social_login.py` has the server's part, and `lib/socialLogin.ts` the app's.
+
+The same email means the same account, whichever way someone comes in, if Google or Apple says that it has verified the address. One that isn't verified is ignored. Google answers only for Gmail and Workspace addresses. For any other, someone has to enter an emailed code once before it is connected. Apple can hide the address: that account is opened only with Apple.
+
+**Google** ([Google Cloud console](https://console.cloud.google.com/auth/clients)): make an OAuth client of type *Web application*. It serves the phone app too. Add the redirect address `<API address>/api/v1/auth/google/callback`, and publish the consent screen, or only test users get in. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+**Apple** ([developer account](https://developer.apple.com/account/resources)):
+1. Turn on *Sign in with Apple* for the app's id, `com.krishjp.cairn`.
+2. Make a key with *Sign in with Apple*. Set `APPLE_KEY_ID` to the key's id and `APPLE_TEAM_ID` to your team's. Set `APPLE_PRIVATE_KEY` to the text of the key's `.p8` file, in double quotes on one line with `\n` for the line breaks. This is enough for the iOS app.
+3. For the website, make a *Services ID* grouped with the app's id, with the website's domain and the return address `<API address>/api/v1/auth/apple/callback`, which has to be `https`. Set `APPLE_SERVICES_ID`.
+
+To try either one on your computer, set `PUBLIC_API_URL` to the address that you gave them, such as your ngrok URL. The server makes the return address from it.
+
+**Apple's logo:** the button has to use Apple's own file, whose licence doesn't let it be shared, so it isn't in this repository. Without it, the button shows a stand-in, which App Review may reject. Get *Sign in with Apple Logo* from [Apple's design resources](https://developer.apple.com/design/resources/), open it and accept the licence. Then run this from the repository, before building the app:
+```bash
+echo "EXPO_PUBLIC_APPLE_LOGO=$(base64 -i '/Volumes/Logo-Sign-in-with-Apple/Sign in with Apple - Left Aligned/SVG/Logo - SIWA - Left-aligned - White - Medium.svg')" >> frontend/.env.local
+```
+For the website, add the same line to `.env.production` if your server builds it, or the same name and value as a build variable on Cloudflare.
+
+The key is also used when an account is deleted, to end Apple's access, which Apple requires. So keep it while anyone signs in with Apple. Changing `SECRET_KEY` loses the stored tokens for that.
 
 ### Adding Hikes Without Strava
 Every activity has a `source`: `manual` ("I hiked this", which has no track), `gpx` (an uploaded file, or a hike from the phone recorder) or `strava`.
