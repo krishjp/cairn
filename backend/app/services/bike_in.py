@@ -6,7 +6,7 @@ to bikes. Kept apart from the trail's length, which is the walk.
 
 import heapq
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Optional
 
@@ -32,6 +32,15 @@ AROUND = 0.27
 # Degrees: how far apart the spots along a way are, under 60 m
 STEP = 0.0005
 BIKES = ("yes", "designated", "permissive")
+# A footpath from a car this long, or as long as the ride, is how people go instead
+ON_FOOT_M = 5_000.0
+# A trail with this much of it along closed roads is walked from where they begin
+ON_ROAD = 0.5
+# This near a spot on a road is on it, in metres
+ON_M = 35.0
+FOOT_KINDS = ("path", "footway", "steps", "bridleway")
+# Degrees: trails are looked at this many at a time, to hold fewer ways at once
+TILE = 0.25
 
 
 def _metres(a: Spot, b: Spot) -> float:
@@ -67,6 +76,7 @@ class _Ways:
         self.steps: dict[Spot, dict[Spot, float]] = {}
         self.drivable: dict[Spot, set[Spot]] = {}  # Steps along open tracks
         self.cars: set[Spot] = set()
+        self.paths: dict[Spot, dict[Spot, float]] = {}  # Footpaths, for walkers only
 
     def add(self, coords: Sequence[Spot], ridden: bool) -> None:
         line = [tuple(p) for p in shapely.segmentize(LineString(coords), STEP).coords]
@@ -76,6 +86,28 @@ class _Ways:
                 self.steps.setdefault(here, {})[there] = far
                 if not ridden:
                     self.drivable.setdefault(here, set()).add(there)
+
+    def add_path(self, coords: Sequence[Spot]) -> None:
+        line = [tuple(p) for p in coords]
+        for a, b in zip(line, line[1:]):
+            far = _metres(a, b)
+            self.paths.setdefault(a, {})[b] = self.paths.setdefault(b, {})[a] = far
+
+    def on_foot(self, limit_m: float) -> dict[Spot, float]:
+        """How far each spot is from a car by footpaths."""
+        cost = {spot: 0.0 for spot in self.paths if spot in self.cars}
+        queue = [(0.0, spot) for spot in cost]
+        heapq.heapify(queue)
+        while queue:
+            so_far, here = heapq.heappop(queue)
+            if so_far > cost[here]:
+                continue
+            for other, step in self.paths[here].items():
+                further = so_far + step
+                if further <= limit_m and further < cost.get(other, math.inf):
+                    cost[other] = further
+                    heapq.heappush(queue, (further, other))
+        return cost
 
     def drive(self) -> None:
         """
@@ -89,23 +121,21 @@ class _Ways:
                     self.cars.add(other)
                     queue.append(other)
 
-    def ride(self, starts: Collection[Spot]) -> Optional[float]:
-        """The shortest ride from where a car can be to any of these spots."""
-        cost = {spot: 0.0 for spot in starts}
+    def rides(self) -> dict[Spot, float]:
+        """The shortest ride to each spot from where a car can be."""
+        cost = {spot: 0.0 for spot in self.steps if spot in self.cars}
         queue = [(0.0, spot) for spot in cost]
         heapq.heapify(queue)
         while queue:
             so_far, here = heapq.heappop(queue)
-            if here in self.cars:
-                return so_far
             if so_far > cost[here]:
                 continue
-            for other, step in self.steps.get(here, {}).items():
+            for other, step in self.steps[here].items():
                 further = so_far + step
                 if further <= MAX_M and further < cost.get(other, math.inf):
                     cost[other] = further
                     heapq.heappush(queue, (further, other))
-        return None
+        return cost
 
 
 def _flat(points: Sequence[Spot], latitude: float) -> np.ndarray:
@@ -150,9 +180,13 @@ def find_bike_ins(
             line = LineString(_flat(coords, latitude))
             hits = tree.query(line, "dwithin", distance=REACH_M)
             driven.update(owner[i] for i in hits)
+        elif tags.get("highway") in FOOT_KINDS and osm_files._is_open_on_foot(tags):
+            ways.add_path(coords)
     for road in roads:
         ways.cars.update(
-            spot for spot in map(tuple, road.tolist()) if spot in ways.steps
+            spot
+            for spot in map(tuple, road.tolist())
+            if spot in ways.steps or spot in ways.paths
         )
     ways.drive()
     spots = list(ways.steps)
@@ -172,6 +206,10 @@ def find_bike_ins(
                 np.array(by_road, dtype=object), "dwithin", distance=REACH_M
             )[1]
         )
+    rides = ways.rides()
+    walked = ways.on_foot(MAX_M)
+    walkers = list(walked)
+    on_foot = shapely.STRtree(shapely.points(_flat(walkers or [(0, 0)], latitude)))
     found = {}
     for id in ids:
         if id in driven:
@@ -181,11 +219,24 @@ def find_bike_ins(
         for end in {0, len(line) - 1}:
             at = shapely.points(_flat([line[end]], latitude))[0]
             close = graph.query(at, "dwithin", distance=REACH_M)
-            ride = ways.ride([spots[i] for i in close])
+            reached = [rides[spots[i]] for i in close if spots[i] in rides]
+            ride = min(reached, default=None)
             if ride is not None and (best is None or ride < best[0]):
                 best = (ride, end)
-        if best and best[0] >= MIN_M:
-            found[id] = best
+        if not best or best[0] < MIN_M:
+            continue
+        # One that is itself the closed road is walked from where that begins
+        spaced = shapely.segmentize(LineString(line), STEP).coords
+        along = shapely.points(_flat([tuple(p) for p in spaced], latitude))
+        on_road = len(set(graph.query(along, "dwithin", distance=ON_M)[0].tolist()))
+        if on_road >= ON_ROAD * len(along):
+            continue
+        reach = max(ON_FOOT_M, best[0])
+        if walkers:
+            near = on_foot.query(along, "dwithin", distance=REACH_M)[1]
+            if any(walked[walkers[i]] <= reach for i in near):
+                continue
+        found[id] = best
     return found
 
 
@@ -205,7 +256,14 @@ def set_bike_ins(
         )
     ).all()
     lines = {r.id: [p[:2] for p in to_shape(r.geometry).coords] for r in rows}
-    found = find_bike_ins(map_file, lines)
+    tiles: dict[tuple[int, int], dict] = {}
+    for id, line in lines.items():
+        lon, lat = line[0]
+        key = (math.floor(lon / TILE), math.floor(lat / TILE))
+        tiles.setdefault(key, {})[id] = line
+    found = {}
+    for _, here in sorted(tiles.items()):
+        found |= find_bike_ins(map_file, here)
     changed = []
     for row in rows:
         ride = round(found[row.id][0]) if row.id in found else None

@@ -1,6 +1,7 @@
 """
 Works out how far it is to ride to the trails that cars can't get to. See
-services.bike_in. Imports do it for their area.
+services.bike_in. Look through what it lists before saving it: where a road is walked
+from a gate, it can be wrong.
 
     python -m app.add_bike_ins --dry-run
     python -m app.add_bike_ins --bbox 48.1,-121.9,48.25,-121.6
