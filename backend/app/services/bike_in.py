@@ -130,9 +130,11 @@ def find_bike_ins(
     ways = _Ways()
     driven: set[int] = set()  # Trails a car gets to
     roads: list[np.ndarray] = []
+    # A degree of longitude is shorter the further north
+    across = AROUND / math.cos(math.radians(latitude))
     around = shapely.union_all(
         [
-            box(x - AROUND, y - AROUND, x + AROUND, y + AROUND)
+            box(x - across, y - AROUND, x + across, y + AROUND)
             for id in ids
             for x, y in (trails[id][0], trails[id][-1])
         ]
@@ -143,7 +145,11 @@ def find_bike_ins(
             continue
         if is_ridden(tags):
             ways.add(coords, True)
-        elif tags.get("highway") == "track" and is_open_to_cars(tags):
+        elif (
+            tags.get("highway") == "track"
+            and tags.get("bicycle") != "no"
+            and is_open_to_cars(tags)
+        ):
             ways.add(coords, False)
         elif osm_files._is_road(tags):
             roads.append(np.asarray(coords))
