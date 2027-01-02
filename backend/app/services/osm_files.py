@@ -27,7 +27,13 @@ from shapely.geometry.base import BaseGeometry
 
 from app.services.areas import is_named_area, read_areas
 from app.services.osm_lines import named_trails
-from app.services.place_trails import is_goal, not_on_the_way, place_id, place_trails
+from app.services.place_trails import (
+    is_goal,
+    near_m,
+    not_on_the_way,
+    place_id,
+    place_trails,
+)
 from app.services.trail_line import METERS_PER_DEGREE
 
 logger = logging.getLogger(__name__)
@@ -75,6 +81,8 @@ DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 PLACE_REACH_M = 150.0
 # Trails to places are looked for in pieces this big, in degrees
 TILE = 0.25
+# A path that ends this near parking starts there, in metres
+PARKED_M = 75.0
 # Trails can go on to one of these: see services.last_stretch
 DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
@@ -617,11 +625,63 @@ def trails_to_places(map_file: Path, bbox: str) -> List[Element]:
         return _places_of_area(map_file, _box(bbox), Path(folder))[0]
 
 
+def _around(area: BaseGeometry) -> BaseGeometry:
+    """As far past an area as a way to a place goes. Degrees east get short up north."""
+    west, south, east, north = area.bounds
+    shrink = cos(radians(min(max(abs(south), abs(north)) + AROUND_AREA, 80.0)))
+    return box(
+        west - AROUND_AREA / shrink,
+        south - AROUND_AREA,
+        east + AROUND_AREA / shrink,
+        north + AROUND_AREA,
+    )
+
+
+def open_parkings(path: Path) -> List[tuple[float, float]]:
+    """
+    Where cars can be left, mapped as a spot or an outline. For a small file, or one
+    with little but parking in it.
+    """
+    lines: Dict[int, List[tuple[float, float]]] = {}
+    found = []
+    for thing in osmium.FileProcessor(str(path)).with_locations():
+        if thing.is_way():
+            lines[thing.id] = [
+                (n.lon, n.lat) for n in thing.nodes if n.location.valid()
+            ]
+        if not _is_open_parking(thing.tags):
+            continue
+        if thing.is_node():
+            found.append((thing.location.lon, thing.location.lat))
+            continue
+        if thing.is_way():
+            points = lines[thing.id]
+        else:
+            points = [
+                at
+                for member in thing.members
+                if member.type == "w"
+                for at in lines.get(member.ref, [])
+            ]
+        if points:
+            west, south, east, north = shapely.MultiPoint(points).bounds
+            found.append(((west + east) / 2, (south + north) / 2))
+    return found
+
+
+def parkings_of(map_file: Path) -> List[tuple[float, float]]:
+    """All of them in a map file, however big."""
+    with tempfile.TemporaryDirectory() as folder:
+        only = Path(folder, "parking.osm.pbf")
+        _osmium("tags-filter", str(map_file), "nwr/amenity=parking", "-o", str(only))
+        return open_parkings(only)
+
+
 def _places_of_area(
     map_file: Path, area: BaseGeometry, folder: Path
 ) -> tuple[List[Element], Dict[int, tuple[float, float]]]:
     around = folder / "places.osm.pbf"
-    _cut(map_file, area.buffer(AROUND_AREA, join_style="mitre"), around)
+    _cut(map_file, _around(area), around)
     found = _to_places(around, area, folder)
     around.unlink()
     return found
@@ -667,7 +727,7 @@ def _to_places(
         corner = (west + x * TILE, south + y * TILE)
         tile = box(*corner, corner[0] + TILE, corner[1] + TILE)
         small = folder / "tile.osm.pbf"
-        _cut(source, tile.buffer(AROUND_AREA, join_style="mitre"), small)
+        _cut(source, _around(tile), small)
         trails, link_nodes = _tile_trails(small, places)
         small.unlink()
         found += trails
@@ -727,6 +787,14 @@ def _tile_trails(
     starts = {
         at for nodes in link_nodes.values() for n, at in nodes.items() if n in crossed
     }
+    if parkings := open_parkings(path):
+        stops = shapely.STRtree(shapely.points(parkings))
+        starts |= {
+            at
+            for nodes in link_nodes.values()
+            for at in nodes.values()
+            if near_m(stops, at, PARKED_M)
+        }
     return place_trails(places, links, trails, starts), link_nodes
 
 

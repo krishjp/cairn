@@ -285,7 +285,7 @@ def test_the_roads_closed_to_drivers_are_known_as_such(map_file):
 
 def test_finds_trails_to_places_a_tile_at_a_time(tmp_path):
     """Two peaks in different tiles, each 430 m along a path from a named trail."""
-    nodes, ways = [], []
+    nodes, ways, roads = [], [], []
     for i, lat in enumerate((50.0, 50.4)):
         a, b, c = 10 * i + 1, 10 * i + 2, 10 * i + 3
         nodes += [
@@ -294,18 +294,31 @@ def test_finds_trails_to_places_a_tile_at_a_time(tmp_path):
             f'<node id="{c}" version="1" lat="{lat + 0.01}" lon="6.006">'
             f'<tag k="natural" v="peak"/><tag k="name" v="Top {i}"/></node>',
         ]
+        # A road past the start of the trail's far end from the peak
+        nodes.append(f'<node id="{c + 1}" version="1" lat="{lat + 0.01}" lon="5.999"/>')
+        roads.append(
+            f'<way id="{c + 1}" version="1"><nd ref="{b}"/><nd ref="{c + 1}"/>'
+            '<tag k="highway" v="tertiary"/></way>'
+        )
         ways += [
             f'<way id="{a}" version="1"><nd ref="{a}"/><nd ref="{b}"/>'
             '<tag k="highway" v="path"/><tag k="name" v="Ridge"/></way>',
             f'<way id="{b}" version="1"><nd ref="{b}"/><nd ref="{c}"/>'
             '<tag k="highway" v="path"/></way>',
         ]
-    source = tmp_path / "source.osm"
-    source.write_text('<osm version="0.6">' + "".join(nodes + ways) + "</osm>")
-    file = tmp_path / "test.osm.pbf"
-    osm_files.keep_what_is_used(source, file)
 
-    trails = osm_files.trails_to_places(file, "49.99,5.9,50.5,6.1")
+    def found(lines):
+        source = tmp_path / "source.osm"
+        source.write_text('<osm version="0.6">' + "".join(lines) + "</osm>")
+        file = tmp_path / "test.osm.pbf"
+        osm_files.keep_what_is_used(source, file)
+        return osm_files.trails_to_places(file, "49.99,5.9,50.5,6.1")
+
+    # A trail to a road is no road
+    assert found(nodes + ways) == []
+    # The map's ways are in order of their numbers
+    in_order = sorted(ways + roads, key=lambda way: int(way.split('"')[1]))
+    trails = found(nodes + in_order)
 
     assert {t["tags"]["name"] for t in trails} == {"Top 0", "Top 1"}
     assert [len(t["members"]) for t in trails] == [1, 1]

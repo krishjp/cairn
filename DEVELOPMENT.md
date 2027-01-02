@@ -127,7 +127,7 @@ docker compose exec backend python -m app.add_last_stretches --dry-run
 docker compose exec backend python -m app.add_last_stretches
 ```
 
-A named peak, viewpoint or waterfall that only a path without a name leads to gets a trail of its own, named after it, from the nearest trail or road: see `services/place_trails.py`. Imports from a downloaded map file do this. For the areas imported already, read the list first, then run `add_full_hikes`, `add_places` and `add_elevation`:
+A named peak, viewpoint or waterfall that only a path without a name leads to gets a trail of its own, named after it, from the nearest road or parking: see `services/place_trails.py`. A place only reached by way of another trail gets none, and can have a hike by that trail instead (below). Imports from a downloaded map file do this. For the areas imported already, read the list first, then run `add_full_hikes`, `add_places` and `add_elevation`:
 
 ```bash
 docker compose exec backend python -m app.add_place_trails --dry-run

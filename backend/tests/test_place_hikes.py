@@ -88,10 +88,25 @@ def test_one_nobody_can_set_out_on_is_walked_past():
 
 def test_where_hikes_can_set_out():
     road = LineString([(5.999, 50.02), (6.001, 50.02)])
-    assert find_starts([RIDGE], [road], []) == {1: {2}}
+    assert find_starts([RIDGE], [road], [], paths()) == {1: {2}}
     # Up a closed road from parking
-    assert find_starts([RIDGE], [], [(6.0, 49.997)]) == {1: {0}}
-    assert find_starts([RIDGE], [], [(6.0, 49.994)]) == {}
+    closed = paths([(6.0, 49.997), TRAIL[0]])
+    assert find_starts([RIDGE], [], [(6.0, 49.997)], closed) == {1: {0}}
+    # Parking as near, with no way to walk from it
+    assert find_starts([RIDGE], [], [(6.0, 49.997)], paths()) == {}
+    longer = paths([(6.0, 49.994), TRAIL[0]])
+    assert find_starts([RIDGE], [], [(6.0, 49.994)], longer) == {}
+
+
+def test_round_a_loop_the_shorter_way():
+    corners = [(6.0, 50.01), (6.02, 50.01), (6.02, 50.0), (6.0, 50.0)]
+    loop = Trail(3, "Pond Loop", [*corners, corners[0]])
+    spur = [corners[0], (6.0, 50.0114), (6.0, 50.0128)]
+    # Set out two corners back, or one: the line's end is no wall
+    (hike,) = found(Goal("Knob", "peak", spur[-1]), (loop,), {3: {3}}, (spur,))
+    assert hike.points == [corners[3], corners[0], *spur[1:]]
+    assert hike.base_m == pytest.approx(geodesic_length([corners[3], corners[0]]))
+    assert hike.along(hike.from_m) == 0
 
 
 @pytest.fixture
@@ -101,7 +116,7 @@ def map_file(monkeypatch, tmp_path):
     monkeypatch.setattr(osm_files, "MAPS", tmp_path)
     monkeypatch.setattr(osm_files, "read_outline", lambda _: box(5, 49, 7, 51))
     monkeypatch.setattr(place_hikes, "_goals", lambda _: [TOP])
-    monkeypatch.setattr(place_hikes, "_parkings", lambda _: [TRAIL[0]])
+    monkeypatch.setattr(osm_files, "parkings_of", lambda _: [TRAIL[0]])
     ways = [_Way(901, {"highway": "path"}, [], SPUR, LineString(SPUR))]
     monkeypatch.setattr(osm_files, "ways_within", lambda *_: ways)
 

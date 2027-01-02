@@ -2,8 +2,8 @@
 Trails to peaks, viewpoints and waterfalls that only paths without a name lead to, such
 as West Baldy. Imports otherwise put trails together from paths with a name.
 
-Each is named after its place, and goes there from the nearest trail or road. Where
-people set out is then told as for other trails: see services.approaches.
+Each is named after its place, and goes there from the nearest road or parking. A place
+that is only reached by way of another trail gets none: see services.place_hikes.
 """
 
 import heapq
@@ -16,6 +16,7 @@ from typing import Any, Optional
 import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, box
+from shapely.geometry.base import BaseGeometry
 
 from app.services.osm_lines import MIN_TRAIL_M
 from app.services.trail_line import METERS_PER_DEGREE, geodesic_length
@@ -89,6 +90,21 @@ def _spots(way: Element) -> list[Spot]:
     return [(p["lon"], p["lat"]) for p in way.get("geometry") or [] if p]
 
 
+def metres_from(shape: BaseGeometry, at: Spot) -> float:
+    scale = (METERS_PER_DEGREE * math.cos(math.radians(at[1])), METERS_PER_DEGREE)
+    flat = shapely.transform(shape, lambda points: (points - at) * scale)
+    return float(flat.distance(Point(0, 0)))
+
+
+def near_m(tree: shapely.STRtree, at: Spot, metres: float) -> list[int]:
+    """
+    What in the tree is within some metres. A degree east is shorter than one north, so
+    the tree alone finds too much.
+    """
+    found = tree.query(Point(at), "dwithin", _degrees(metres, at[1]))
+    return [int(i) for i in found if metres_from(tree.geometries[i], at) <= metres]
+
+
 class _Paths:
     def __init__(self, ways: Iterable[Element]):
         self.steps: dict[Spot, dict[Spot, tuple[float, int]]] = defaultdict(dict)
@@ -104,12 +120,15 @@ class _Paths:
         self._spots = list(self.steps)
         self._tree = shapely.STRtree(shapely.points(self._spots or np.empty((0, 2))))
 
-    def nearest(self, at: Spot) -> Optional[Spot]:
+    def near(self, at: Spot) -> list[Spot]:
+        """
+        Those that get to the place, the nearest first. The nearest of all can be on a
+        path that leads nowhere.
+        """
         reach = _degrees(AT_PLACE_M, at[1])
         found = self._tree.query(Point(at), "dwithin", reach)
         away = [(geodesic_length([at, self._spots[i]]), self._spots[i]) for i in found]
-        distance, spot = min(away, default=(math.inf, None))
-        return spot if distance <= AT_PLACE_M else None
+        return [spot for distance, spot in sorted(away) if distance <= AT_PLACE_M]
 
     def way_from(self, ends: Collection[Spot], place: Spot) -> Optional[list[Spot]]:
         """The shortest one to the place from any of the ends, if it isn't too long."""
@@ -182,25 +201,24 @@ def place_trails(
     """
     As the import gets hiking routes. `places` are nodes, `ways` the paths without a
     name, `trails` the names and lines of those there are,
-    and `starts` the spots where the ways meet a road.
+    and `starts` the spots where the ways meet a road or parking.
     """
     names, lines = [], []
     for name, line in trails:
         names.append(name)
         lines.append(line)
     tree = shapely.STRtree(lines)
-    ends = {point[:2] for line in lines for point in line.coords} | set(starts)
-
-    def near(at: Spot, metres: float) -> Collection[int]:
-        return tree.query(Point(at), "dwithin", _degrees(metres, at[1]))
+    ends = set(starts)
 
     lacking = []
     for place in places:
         at = (place["lon"], place["lat"])
-        if not is_goal(place["tags"]) or len(near(at, REACHED_M)):
+        if not is_goal(place["tags"]) or near_m(tree, at, REACHED_M):
             continue
         name = place["tags"]["name"].strip()
-        if not any(have_same_name(names[i], name) for i in near(at, SAME_NAME_M)):
+        if not any(
+            have_same_name(names[i], name) for i in near_m(tree, at, SAME_NAME_M)
+        ):
             lacking.append(place)
     if not lacking:
         return []
@@ -210,13 +228,15 @@ def place_trails(
     found = []
     for place in lacking:
         at, name = (place["lon"], place["lat"]), place["tags"]["name"].strip()
-        spot = paths.nearest(at)
-        way = spot and paths.way_from(ends, spot)
-        if not way or len(way) < 2 or geodesic_length(way) < MIN_TRAIL_M:
-            continue
-        members = paths.members(way)
-        if not _is_in_town(members):
-            found.append((geodesic_length(way), place["id"], name, at, way, members))
+        for spot in paths.near(at):
+            way = paths.way_from(ends, spot)
+            if not way or len(way) < 2 or geodesic_length(way) < MIN_TRAIL_M:
+                continue
+            members = paths.members(way)
+            if not _is_in_town(members):
+                length = geodesic_length(way)
+                found.append((length, place["id"], name, at, way, members))
+                break
     made = [
         {
             "type": "relation",
@@ -229,7 +249,7 @@ def place_trails(
     return not_on_the_way(made, {-(FIRST_ID + id): at for _, id, _, at, _, _ in found})
 
 
-def _line(trail: Element) -> list[Spot]:
+def line_of(trail: Element) -> list[Spot]:
     return [spot for member in trail["members"] for spot in _spots(member)]
 
 
@@ -240,10 +260,10 @@ def not_on_the_way(trails: list[Element], places: Mapping[int, Spot]) -> list[El
     """
     made, passed = [], []
     # The longest first, since others can be on the way there
-    for trail in sorted(trails, key=lambda t: (-geodesic_length(_line(t)), -t["id"])):
+    for trail in sorted(trails, key=lambda t: (-geodesic_length(line_of(t)), -t["id"])):
         at = places[trail["id"]]
-        if any(line.dwithin(Point(at), _degrees(REACHED_M, at[1])) for line in passed):
+        if any(metres_from(line, at) <= REACHED_M for line in passed):
             continue
-        passed.append(LineString(_line(trail)))
+        passed.append(LineString(line_of(trail)))
         made.append(trail)
     return made

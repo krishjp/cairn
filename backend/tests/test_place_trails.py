@@ -32,13 +32,16 @@ def place(at=SPUR[-1], id=5, **tags):
 
 
 def made(
-    ways=(way(902, SPUR),), places=(place(),), trails=(("Ridge", RIDGE),), starts=()
+    ways=(way(902, SPUR),),
+    places=(place(),),
+    trails=(("Ridge", RIDGE),),
+    starts=(SPUR[0],),
 ):
     lines = [(name, LineString(line)) for name, line in trails]
     return place_trails(places, ways, lines, set(starts))
 
 
-def test_a_trail_goes_from_the_nearest_trail_to_the_place():
+def test_a_trail_goes_from_a_road_to_the_place():
     (trail,) = made()
     assert trail["tags"] == {"name": "West Top"}
     assert place_id(trail) == 5
@@ -48,9 +51,22 @@ def test_a_trail_goes_from_the_nearest_trail_to_the_place():
     )
 
 
-def test_or_from_a_road():
-    assert made(trails=(), starts=[SPUR[0]])
-    assert not made(trails=())
+def test_none_that_starts_out_on_another_trail():
+    assert made(trails=())
+    assert not made(starts=())
+
+
+def test_a_dead_end_beside_the_place_is_passed_over():
+    # Nearer the place than the path there, and on nothing else
+    stub = way(903, [(SPUR[-1][0], SPUR[-1][1] + 0.00004), (6.03, 50.03)])
+    assert made(ways=(way(902, SPUR), stub))
+
+
+def test_a_degree_east_is_shorter_than_one_north():
+    # 200 m north of the place, which a circle in degrees would take for within 150
+    north = [(SPUR[-1][0] - 0.001, SPUR[-1][1] + 0.0018)]
+    north.append((SPUR[-1][0] + 0.001, north[0][1]))
+    assert made(trails=(("Ridge", RIDGE), ("North", north)))
 
 
 @pytest.mark.parametrize(

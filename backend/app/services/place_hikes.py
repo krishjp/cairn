@@ -36,6 +36,8 @@ from app.services.place_trails import (
     _Paths,
     is_for_hikers,
     is_goal,
+    metres_from,
+    near_m,
 )
 from app.services.osm_lines import MIN_TRAIL_M
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
@@ -71,6 +73,7 @@ class Trail:
     id: int
     name: str
     points: list[Spot]
+    usable: bool = True  # Whether hikes can go by it, or it only counts as there
 
 
 @dataclass
@@ -78,14 +81,20 @@ class Hike:
     goal: Goal
     base: Trail
     points: list[Spot]  # From the base trail's start to the place
-    # Where along the base trail it sets out and leaves it. Less there when it goes
-    # the other way along the trail than the trail does
+    # Where along the base trail it sets out and leaves it
     from_m: float
     to_m: float
+    forward: bool = True  # The way the trail goes, or back along it
+    round_m: float = 0.0  # How far round the base is, if it ends where it starts
+
+    def along(self, distance_m: float) -> float:
+        """How far into the hike a point that far along the base trail is."""
+        away = distance_m - self.from_m if self.forward else self.from_m - distance_m
+        return away % self.round_m if self.round_m else away
 
     @property
     def base_m(self) -> float:
-        return abs(self.to_m - self.from_m)
+        return self.along(self.to_m)
 
     @property
     def name(self) -> str:
@@ -128,6 +137,46 @@ def _ways_off(
     return found
 
 
+def _hike(
+    goal: Goal,
+    trail: Trail,
+    way: list[Spot],
+    along_m: np.ndarray,
+    starts: Collection[int],
+) -> Hike:
+    """Along the trail from its nearest start to where the way leaves it, and then it."""
+    junction = trail.points.index(way[0])
+    closed = len(trail.points) > 3 and trail.points[0] == trail.points[-1]
+    round_m = float(along_m[-1]) if closed else 0.0
+
+    def to_junction(start: int) -> tuple[float, bool]:
+        """How far it is, and whether the way the trail goes."""
+        ahead = float(along_m[junction] - along_m[start])
+        if not closed:
+            return abs(ahead), ahead >= 0
+        ahead %= round_m
+        return min(ahead, round_m - ahead), ahead <= round_m - ahead
+
+    start = min(starts, key=lambda s: (to_junction(s)[0], s))
+    forward = to_junction(start)[1]
+    step = 1 if forward else -1
+    if closed:
+        ring = trail.points[:-1]
+        count = (step * (junction - start)) % len(ring) + 1
+        along = [ring[(start + step * n) % len(ring)] for n in range(count)]
+    else:
+        along = [trail.points[n] for n in range(start, junction + step, step)]
+    return Hike(
+        goal,
+        trail,
+        [*along, *way[1:]],
+        float(along_m[start]),
+        float(along_m[junction]),
+        forward,
+        round_m,
+    )
+
+
 def find_hikes(
     goals: Sequence[Goal],
     paths: _Paths,
@@ -141,8 +190,7 @@ def find_hikes(
     tree = shapely.STRtree(lines)
 
     def near(at: Spot, metres: float) -> set[int]:
-        reach = _degrees(metres, at[1])
-        return {int(i) for i in tree.query(Point(at), "dwithin", reach)}
+        return set(near_m(tree, at, metres))
 
     # The points of the trails that can be set out on. Others, such as a short one deep in
     # the hills, are walked past on the way to one of these
@@ -172,10 +220,8 @@ def find_hikes(
         # A short trail to it from deep in the hills is no hike from a road
         if has_hike or passing - ending:
             continue
-        spot = paths.nearest(goal.at)
-        if not spot:
-            continue
-        ways = _ways_off(paths, spot, on_any, ending)
+        off = (_ways_off(paths, spot, on_any, ending) for spot in paths.near(goal.at))
+        ways = next(filter(None, off), [])
         if not ways or ways[0][0] <= ON_THE_WAY_M:
             continue
         if ways[0][0] > MAX_PAST_M and near(goal.at, REACHED_M) - ending:
@@ -186,23 +232,7 @@ def find_hikes(
                 trail = trails[i]
                 if i in ending:
                     continue
-                junction, along_m = trail.points.index(way[0]), at_m(i)
-                start = min(
-                    starts[trail.id],
-                    key=lambda s: (abs(along_m[s] - along_m[junction]), s),
-                )
-                along = (
-                    trail.points[start : junction + 1]
-                    if start <= junction
-                    else trail.points[junction : start + 1][::-1]
-                )
-                hike = Hike(
-                    goal,
-                    trail,
-                    [*along, *way[1:]],
-                    float(along_m[start]),
-                    float(along_m[junction]),
-                )
+                hike = _hike(goal, trail, way, at_m(i), starts[trail.id])
                 total = hike.base_m + length
                 if total >= MIN_TRAIL_M:
                     hikes.append((total, trail.id, hike))
@@ -215,31 +245,52 @@ def find_hikes(
     return found
 
 
+def _walks_to(walks: _Paths, start: Spot, stops: shapely.STRtree) -> bool:
+    """Whether a road or parking is a short walk from there, as by a closed road."""
+    cost = {spot: geodesic_length([start, spot]) for spot in walks.near(start)}
+    queue = [(far, spot) for spot, far in cost.items()]
+    heapq.heapify(queue)
+    while queue:
+        so_far, here = heapq.heappop(queue)
+        if near_m(stops, here, ACCESS_REACH_M):
+            return True
+        for other, (step, _) in walks.steps[here].items():
+            further = so_far + step
+            if further <= GATED_M and further < cost.get(other, math.inf):
+                cost[other] = further
+                heapq.heappush(queue, (further, other))
+    return False
+
+
 def find_starts(
-    trails: Sequence[Trail], roads: Sequence[LineString], parkings: Sequence[Spot]
+    trails: Sequence[Trail],
+    roads: Sequence[LineString],
+    parkings: Sequence[Spot],
+    walks: _Paths,
 ) -> dict[int, set[int]]:
     """
     The points of each trail by a road or parking, and its first one if that is a walk
-    up a closed road from one.
+    up a closed road from one. `walks` are the ways people can walk.
     """
     stops = [*roads, *(Point(at) for at in parkings)]
     if not stops or not trails:
         return {}
     tree = shapely.STRtree(stops)
-    latitude = trails[0].points[0][1]
+    latitude = max((t.points[0][1] for t in trails), key=abs)
     points = [(t.id, n, at) for t in trails for n, at in enumerate(t.points)]
     spots = shapely.points([at for _, _, at in points])
-    near, _ = tree.query(spots, "dwithin", distance=_degrees(ACCESS_REACH_M, latitude))
+    near, by = tree.query(spots, "dwithin", distance=_degrees(ACCESS_REACH_M, latitude))
     found: dict[int, set[int]] = defaultdict(set)
-    for i in set(near.tolist()):
-        found[points[i][0]].add(points[i][1])
+    for i, stop in zip(near.tolist(), by.tolist()):
+        id, n, at = points[i]
+        if n not in found[id] and metres_from(stops[stop], at) <= ACCESS_REACH_M:
+            found[id].add(n)
     for trail in trails:
-        reach = _degrees(GATED_M, trail.points[0][1])
-        if len(tree.query(Point(trail.points[0]), "dwithin", reach)):
+        if _walks_to(walks, trail.points[0], tree):
             found[trail.id].add(0)
             if trail.points[0] == trail.points[-1]:
                 found[trail.id].add(len(trail.points) - 1)
-    return dict(found)
+    return {id: at for id, at in found.items() if at}
 
 
 def _kind(tags) -> str:
@@ -262,20 +313,11 @@ def _goals(map_file: Path) -> list[Goal]:
     ]
 
 
-def _parkings(map_file: Path) -> list[Spot]:
-    nodes = osmium.FileProcessor(str(map_file), osmium.osm.NODE)
-    wanted = osmium.filter.TagFilter(("amenity", "parking"))
-    return [
-        (node.location.lon, node.location.lat)
-        for node in nodes.with_filter(wanted)
-        if osm_files._is_open_parking(node.tags)
-    ]
-
-
 def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
     lines = [LineString(trail.points) for trail in trails]
     tree = shapely.STRtree(lines)
-    west, south, east, north = shapely.total_bounds(lines)
+    usable = [line for line, trail in zip(lines, trails) if trail.usable]
+    west, south, east, north = shapely.total_bounds(usable)
     squares: dict[tuple[int, int], list[Goal]] = defaultdict(list)
     for goal in _goals(map_file):
         lon, lat = goal.at
@@ -283,29 +325,44 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
             south - AROUND_TILE <= lat <= north + AROUND_TILE
         ):
             squares[(math.floor(lon / TILE), math.floor(lat / TILE))].append(goal)
-    parkings = _parkings(map_file)
+    parkings = osm_files.parkings_of(map_file)
     found = []
     for (x, y), goals in sorted(squares.items()):
         around = box(x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE)
         around = around.buffer(AROUND_TILE, join_style="mitre")
-        here = [trails[int(i)] for i in sorted(tree.query(around, "intersects"))]
-        if not here:
+        numbers = sorted(int(i) for i in tree.query(around, "intersects"))
+        here = [trails[i] for i in numbers]
+        if not any(trail.usable for trail in here):
             continue
-        ways, roads = [], []
-        for way in osm_files.ways_within(map_file, [around]):
+        # A long trail can be set out on far from the place
+        corridors = [
+            lines[i].simplify(0.001).buffer(0.01) for i in numbers if trails[i].usable
+        ]
+        starting = shapely.STRtree(
+            shapely.points([t.points[0] for t in here if t.usable])
+        )
+        ways, roads, walks = [], [], []
+        for way in osm_files.ways_within(map_file, [around, *corridors]):
             tags = way.tags
             if osm_files._is_road(tags):
                 roads.append(way.line)
+            if not osm_files.is_walked(tags):
+                continue
+            geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
+            element = {"id": way.id, "tags": tags, "geometry": geometry}
             if (
                 osm_files.is_link(tags)
-                and osm_files.is_walked(tags)
                 and is_for_hikers(tags)
+                and way.line.intersects(around)
             ):
-                geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
-                ways.append({"id": way.id, "tags": tags, "geometry": geometry})
+                ways.append({"type": "way", **element})
+            # Within reach of where a trail starts, in degrees and to spare
+            if len(starting.query(way.line, "dwithin", 0.02)):
+                walks.append(element)
         nodes = [{"lon": g.at[0], "lat": g.at[1]} for g in goals]
-        stops = [at for at in parkings if around.covers(Point(at))]
-        starts = find_starts(here, roads, stops)
+        starts = find_starts(
+            [t for t in here if t.usable], roads, parkings, _Paths(walks)
+        )
         found += find_hikes(goals, _Paths(_near_any(ways, nodes)), here, starts)
     return found
 
@@ -344,11 +401,10 @@ def _save(hike: Hike, session: Session) -> bool:
     )
     session.add(added)
     session.flush()
-    way = 1 if hike.from_m <= hike.to_m else -1
     for point in session.exec(
         select(TrailPoint).where(TrailPoint.route_id == base.id)
     ).all():
-        along = way * (point.distance_m - hike.from_m)
+        along = hike.along(point.distance_m)
         # The place may be on the base already, as search found it there
         if 0 <= along <= hike.base_m and not have_same_name(point.name, hike.goal.name):
             session.add(
@@ -385,8 +441,12 @@ def add_place_hikes(
     For the trails we have, or those of one park or forest. Needs downloaded map files,
     and leaves trails elsewhere alone.
     """
+    # Trails of other parks are still there, so that no hike is added beside one
     stmt = select(
-        CanonicalRoute.id, CanonicalRoute.name, CanonicalRoute.geometry
+        CanonicalRoute.id,
+        CanonicalRoute.name,
+        CanonicalRoute.geometry,
+        CanonicalRoute.area,
     ).where(
         CanonicalRoute.parent_id.is_(None),
         CanonicalRoute.is_inactive.is_not(True),
@@ -394,12 +454,15 @@ def add_place_hikes(
             select(TrailEnd.route_id).where(TrailEnd.status == "ended")
         ),
     )
-    if area:
-        stmt = stmt.where(CanonicalRoute.area == area)
     rows = session.exec(stmt.order_by(CanonicalRoute.id)).all()
     session.commit()  # Holds nothing in the database during the slow part
     left = [
-        Trail(row.id, row.name, [p[:2] for p in to_shape(row.geometry).coords])
+        Trail(
+            row.id,
+            row.name,
+            [p[:2] for p in to_shape(row.geometry).coords],
+            not area or row.area == area,
+        )
         for row in rows
     ]
     found: list[Hike] = []
@@ -415,7 +478,7 @@ def add_place_hikes(
             line = LineString(trail.points)
             (here if covered.covers(line) else rest).append(trail)
         left = rest
-        if not here:
+        if not any(trail.usable for trail in here):
             continue
         try:
             hikes = _hikes_of(map_file, here)

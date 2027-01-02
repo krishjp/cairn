@@ -11,14 +11,16 @@ add_places and add_elevation afterwards.
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from sqlmodel import Session, select
 
 from app.models.models import ImportedArea
 from app.services.approaches import PathNetwork
+from app.services.areas import read_areas, set_areas
 from app.services.osm import EDGE_DEGREES, import_trails, osm_element_to_line
 from app.services.osm_files import MapFileError, find_map, read_map, trails_to_places
-from app.services.place_trails import place_id
+from app.services.place_trails import line_of, not_on_the_way, place_id
 from app.services.trail_line import TrailLine
 from app.services.trail_lock import TrailsBusy, changing_trails
 
@@ -31,7 +33,8 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
     areas = session.exec(select(ImportedArea)).all()
     boxes = sorted(f"{a.south},{a.west},{a.north},{a.east}" for a in areas)
     session.commit()  # Holds nothing in the database during the slow part
-    seen: set[int] = set()
+    # All areas first: a place in one can be on the way to one in the next
+    read: list[tuple[str, Path, list]] = []
     for number, bbox in enumerate(boxes, 1):
         # Reading takes a while, so say how far it is
         print(f"Area {number} of {len(boxes)}: {bbox}", file=sys.stderr, flush=True)
@@ -39,21 +42,18 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
         if not map_file:
             continue
         try:
-            trails = trails_to_places(map_file, bbox)
+            read.append((bbox, map_file, trails_to_places(map_file, bbox)))
         except MapFileError as e:
             logger.error(e)
+    every = {place_id(t): t for _, _, trails in read for t in trails}
+    ends = {t["id"]: line_of(t)[-1] for t in every.values()}
+    kept = {place_id(t) for t in not_on_the_way(list(every.values()), ends)}
+    done: set[int] = set()
+    for bbox, map_file, trails in read:
+        new = [t for t in trails if place_id(t) in kept - done]
+        if not new:
             continue
-        new = [trail for trail in trails if place_id(trail) not in seen]
-        seen |= {place_id(trail) for trail in new}
-        for trail in new:
-            line = TrailLine.of(osm_element_to_line(trail))
-            lon, lat = line.point_at(line.length)
-            print(
-                f"{place_id(trail)} | {trail['tags']['name']} | "
-                f"{line.length / METERS_PER_MILE:.1f} mi | {lat:.4f},{lon:.4f}",
-                flush=True,
-            )
-        if new and not dry_run:
+        if not dry_run:
             # Where they start and what they pass takes all of the area
             try:
                 found = read_map(map_file, bbox, EDGE_DEGREES)
@@ -63,7 +63,19 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
             ways = found.routes + found.paths + found.links + new
             network = PathNetwork(ways, found.access, bbox)
             import_trails(new, found.context, session, network)
-    return len(seen)
+            parks = read_areas(found.areas)
+            set_areas(parks, bbox, session, not found.cut_off_areas)
+            session.commit()
+        done |= {place_id(t) for t in new}
+        for trail in new:
+            line = TrailLine.of(osm_element_to_line(trail))
+            lon, lat = line.point_at(line.length)
+            print(
+                f"{place_id(trail)} | {trail['tags']['name']} | "
+                f"{line.length / METERS_PER_MILE:.1f} mi | {lat:.4f},{lon:.4f}",
+                flush=True,
+            )
+    return len(done)
 
 
 def main() -> None:
