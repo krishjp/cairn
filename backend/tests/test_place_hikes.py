@@ -8,7 +8,13 @@ from sqlmodel import select
 from app.models.models import CanonicalRoute, TrailPoint
 from app.services import osm_files, place_hikes
 from app.services.osm_files import _Way
-from app.services.place_hikes import Goal, Trail, find_hikes, find_starts
+from app.services.place_hikes import (
+    Goal,
+    Trail,
+    find_hikes,
+    find_starts,
+    walk_steps,
+)
 from app.services.place_trails import _Paths
 from app.services.trail_line import geodesic_length
 
@@ -93,12 +99,12 @@ def test_one_nobody_can_set_out_on_is_walked_past():
 
 def test_where_hikes_can_set_out():
     road = LineString([(5.999, 50.02), (6.001, 50.02)])
-    assert find_starts([RIDGE], [road], [], paths()) == ({1: {2: 0.0}}, {})
+    assert find_starts([RIDGE], [road], [], walk_steps([])) == ({1: {2: 0.0}}, {})
     # Parking as near, with no way to walk from it
-    assert find_starts([RIDGE], [], [(6.0, 49.997)], paths()) == ({}, {})
+    assert find_starts([RIDGE], [], [(6.0, 49.997)], walk_steps([])) == ({}, {})
     # A walk of 2 km at most
     assert find_starts(
-        [RIDGE], [], [(6.0, 49.98)], paths([(6.0, 49.98), TRAIL[0]])
+        [RIDGE], [], [(6.0, 49.98)], walk_steps([[(6.0, 49.98), TRAIL[0]]])
     ) == (
         {},
         {},
@@ -107,7 +113,7 @@ def test_where_hikes_can_set_out():
 
 def test_the_walk_from_parking_counts_in_the_hike():
     car = (6.0, 49.991)  # 1 km down a closed road from the trail
-    starts, came = find_starts([RIDGE], [], [car], paths([car, TRAIL[0]]))
+    starts, came = find_starts([RIDGE], [], [car], walk_steps([[car, TRAIL[0]]]))
     assert starts[1][0] == pytest.approx(1000, abs=5)
     (hike,) = find_hikes([TOP], paths(SPUR), [RIDGE], starts, came)
     assert hike.points == [car, *TRAIL[:2], *SPUR[1:]]
@@ -116,7 +122,7 @@ def test_the_walk_from_parking_counts_in_the_hike():
 
 def test_a_walk_to_the_middle_of_a_trail():
     car = (5.995, 50.01)  # West of the trail, across from the spur
-    starts, came = find_starts([RIDGE], [], [car], paths([car, TRAIL[1]]))
+    starts, came = find_starts([RIDGE], [], [car], walk_steps([[car, TRAIL[1]]]))
     (hike,) = find_hikes([TOP], paths(SPUR), [RIDGE], starts, came)
     assert hike.points == [car, TRAIL[1], *SPUR[1:]]
     assert hike.base_m == 0

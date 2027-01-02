@@ -12,7 +12,7 @@ import heapq
 import logging
 import math
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -33,6 +33,7 @@ from app.services.place_trails import (
     AT_PLACE_M,
     MAX_WAY_M,
     REACHED_M,
+    _metres,
     _near_any,
     _Paths,
     is_for_hikers,
@@ -60,6 +61,10 @@ MAX_PAST_M = 300.0
 WALK_IN_M = 2_000.0
 # A walk in is taken over the same distance on the trail only if it saves this much
 WALK_COST = 1.02
+# In degrees: only ways this near a trail are looked at for a walk to it
+BY_A_TRAIL = 0.025
+# Spots looked at together for a road or parking beside them
+CHUNK = 100_000
 # Hikes to one place: at most this many, none this many times the shortest, and each
 # with less than this share of it along another
 MAX_ROUTES = 3
@@ -145,6 +150,24 @@ def _ways_off(
                 cost[other], next_to[other] = further, here
                 heapq.heappush(queue, (further, other))
     return found
+
+
+def walk_steps(
+    lines: Iterable[Sequence[Spot]],
+) -> dict[Spot, list[tuple[Spot, float]]]:
+    """
+    From each spot on these ways, where a step leads and how far. Only that, as the
+    walkable ways around a city's trails are very many.
+    """
+    spots: dict[Spot, Spot] = {}
+    steps: dict[Spot, list[tuple[Spot, float]]] = defaultdict(list)
+    for line in lines:
+        line = [spots.setdefault(spot, spot) for spot in line]
+        for a, b in zip(line, line[1:]):
+            far = _metres(a, b)
+            steps[a].append((b, far))
+            steps[b].append((a, far))
+    return steps
 
 
 def _walk(came: Mapping[Spot, Spot], to: Spot) -> list[Spot]:
@@ -304,12 +327,12 @@ def find_starts(
     trails: Sequence[Trail],
     roads: Sequence[LineString],
     parkings: Sequence[Spot],
-    walks: _Paths,
+    walks: Mapping[Spot, Sequence[tuple[Spot, float]]],
 ) -> tuple[dict[int, dict[int, float]], dict[Spot, Spot]]:
     """
     For each trail by its id, the points a hike can join it at, and how far the walk to
     each is from a road or parking. With the step back towards the car from each spot
-    walked to. `walks` are the ways people can walk.
+    walked to. `walks` are the ways people can walk, as walk_steps gives them.
     """
     stops = [*roads, *(Point(at) for at in parkings)]
     if not stops or not trails:
@@ -328,8 +351,11 @@ def find_starts(
             near[tree.query(flat, "dwithin", distance=ACCESS_REACH_M)[0]] = True
         return near
 
-    nodes = list(walks.steps)
-    cost = {node: 0.0 for node, near in zip(nodes, by_a_stop(nodes)) if near}
+    nodes = list(walks)
+    cost = {}
+    for first in range(0, len(nodes), CHUNK):
+        some = nodes[first : first + CHUNK]
+        cost.update({node: 0.0 for node, near in zip(some, by_a_stop(some)) if near})
     came: dict[Spot, Spot] = {}
     queue = [(0.0, node) for node in cost]
     heapq.heapify(queue)
@@ -337,7 +363,7 @@ def find_starts(
         so_far, here = heapq.heappop(queue)
         if so_far > cost[here]:
             continue
-        for other, (step, _) in walks.steps[here].items():
+        for other, step in walks.get(here, ()):
             further = so_far + step
             if further <= WALK_IN_M and further < cost.get(other, math.inf):
                 cost[other], came[other] = further, here
@@ -400,8 +426,11 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
         # A long trail can be set out on far from the place, and a walk to it starts
         # this far off it at most
         corridors = [
-            lines[i].simplify(0.001).buffer(0.025) for i in numbers if trails[i].usable
+            lines[i].simplify(0.001).buffer(BY_A_TRAIL)
+            for i in numbers
+            if trails[i].usable
         ]
+        by_trail = shapely.STRtree([lines[i] for i in numbers if trails[i].usable])
         ways, roads, walks = [], [], []
         for way in osm_files.ways_within(map_file, [around, *corridors]):
             tags = way.tags
@@ -409,18 +438,22 @@ def _hikes_of(map_file: Path, trails: list[Trail]) -> list[Hike]:
                 roads.append(way.line)
             if not osm_files.is_walked(tags):
                 continue
-            geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
-            element = {"id": way.id, "tags": tags, "geometry": geometry}
-            walks.append(element)
+            if len(by_trail.query(way.line, "dwithin", BY_A_TRAIL)):
+                walks.append(way.coords)
             if (
                 osm_files.is_link(tags)
                 and is_for_hikers(tags)
                 and way.line.intersects(around)
             ):
-                ways.append({"type": "way", **element})
+                geometry = [{"lon": lon, "lat": lat} for lon, lat in way.coords]
+                element = {"type": "way", "id": way.id, "tags": tags}
+                ways.append({**element, "geometry": geometry})
         nodes = [{"lon": g.at[0], "lat": g.at[1]} for g in goals]
         usable_here = [t for t in here if t.usable]
-        starts, came = find_starts(usable_here, roads, parkings, _Paths(walks))
+        steps = walk_steps(walks)
+        del walks
+        starts, came = find_starts(usable_here, roads, parkings, steps)
+        del steps
         paths = _Paths(_near_any(ways, nodes))
         found += find_hikes(goals, paths, here, starts, came)
     return found
