@@ -658,18 +658,19 @@ def open_parkings(path: Path) -> List[tuple[float, float]]:
             found.append((thing.location.lon, thing.location.lat))
             continue
         if thing.is_way():
-            points = lines[thing.id]
+            outlines = [lines[thing.id]]
         else:
-            points = [
-                at
+            outlines = [
+                lines.get(member.ref, [])
                 for member in thing.members
                 if member.type == "w"
-                for at in lines.get(member.ref, [])
             ]
-        # Spots all round it, since the middle of a big one is far from its edges
-        if len(points) > 1:
-            points = shapely.segmentize(LineString(points), EDGE_STEP).coords
-        found += [tuple(point) for point in points]
+        # Spots all round it, since the middle of a big one is far from its edges.
+        # Each part by itself, as there is no parking between two
+        for points in outlines:
+            if len(points) > 1:
+                points = shapely.segmentize(LineString(points), EDGE_STEP).coords
+            found += [tuple(point) for point in points]
     return found
 
 
