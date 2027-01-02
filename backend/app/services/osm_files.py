@@ -23,6 +23,8 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from app.services.areas import is_named_area, read_areas
+from app.services.osm_lines import named_trails, osm_element_to_line
+from app.services.place_trails import is_goal, place_trails
 from app.services.trail_line import METERS_PER_DEGREE
 
 logger = logging.getLogger(__name__)
@@ -102,6 +104,8 @@ class FileAnswers:
     cut_off_areas: List[str] = field(default_factory=list)
     # Paths without a name. Never trails, but the way to one can go along them
     links: List[Element] = field(default_factory=list)
+    # Trails along them to places that nothing else leads to: see services.place_trails
+    to_places: List[Element] = field(default_factory=list)
 
 
 @dataclass
@@ -622,14 +626,37 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             for way in route_ways.values()
             if way.line is not None and way.line.intersects(area)
         }
-        links, gated = _links(small, area.buffer(edge_degrees, join_style="mitre"))
+        all_links, gated = _links(small, around)
+        wider = area.buffer(edge_degrees, join_style="mitre")
+        links = [link for link in all_links if _line_of(link).intersects(wider)]
+        gated = [way for way in gated if way.line.intersects(wider)]
         # A gate, where the road people drive on goes on as one they walk, is a start
         path_nodes = {
             n: at
             for way in (*reached.values(), *gated)
             for n, at in zip(way.nodes, way.coords)
         }
-        roads = _roads_meeting(path_nodes, small)
+        link_nodes = {
+            n: (at["lon"], at["lat"])
+            for link in all_links
+            for n, at in zip(link["nodes"], link["geometry"])
+        }
+        all_roads = _roads_meeting(path_nodes.keys() | link_nodes.keys(), small)
+        crossed = {node for road in all_roads for node in road["nodes"]}
+        starts = {at for n, at in link_nodes.items() if n in crossed}
+        nearby = area.buffer(AROUND_AREA)
+        to_places = _trails_to_places(
+            local,
+            [r for r in _by_id(data.relations.values()) if _is_hike_near(r, data, nearby)],
+            data,
+            all_links,
+            starts,
+            area,
+        )
+        for trail in to_places:
+            for way in trail["members"]:
+                path_nodes |= {}
+        roads = [r for r in all_roads if not path_nodes.keys().isdisjoint(r["nodes"])]
 
     ways = _by_id(way for way in local.ways.values() if way.line is not None)
     inside = [way for way in ways if way.line.intersects(area)]

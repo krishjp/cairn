@@ -25,6 +25,7 @@ from sqlmodel import Session, select
 from app.models.models import CanonicalRoute, OfficialTrail, TrailEnd, TrailPoint
 from app.services import osm_files
 from app.services.approaches import PathNetwork
+from app.services.place_trails import AT_PLACE_M
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
 from app.services.trail_names import is_loop_name, without_via
 
@@ -33,8 +34,6 @@ logger = logging.getLogger(__name__)
 # How far the walk on from the trail's end can be, also as a share of the trail
 MAX_STRETCH_M = 300.0
 MAX_SHARE = 0.5
-# A path this close to the place gets there, and so does a trail
-AT_PLACE_M = 30.0
 
 Spot = tuple[float, float]
 

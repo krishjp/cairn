@@ -16,7 +16,6 @@ from typing import Any, Optional
 import shapely
 from shapely.geometry import LineString, Point
 
-from app.services.last_stretch import AT_PLACE_M, Place
 from app.services.osm_lines import MIN_TRAIL_M
 from app.services.trail_line import METERS_PER_DEGREE, geodesic_length
 from app.services.trail_names import have_same_name
@@ -27,18 +26,26 @@ Spot = tuple[float, float]
 
 # A longer way along paths that nobody named is a guess at a hike
 MAX_WAY_M = 8_000.0
+# A path this close to the place gets there
+AT_PLACE_M = 30.0
 # Trails this near a place already lead there, and are found by it
 REACHED_M = 150.0
 # A trail of the same name this near is the one to the place, though it stops short
 SAME_NAME_M = 1_000.0
 # Node ids are far below this, so these never meet the ids of ways and routes
 FIRST_ID = 10**12
+# More of these than of paths is a garden or a town
+TOWN_KINDS = ("footway", "pedestrian", "steps", "service", "residential")
+MOST_OF_WAY = 0.5
 DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 
 
 def is_for_hikers(tags: Mapping[str, str]) -> bool:
-    """Whether a path without a name is more than a road through the woods."""
-    if is_inactive_way(tags):
+    """
+    Whether a path without a name is more than a road through the woods, or than what
+    people trod where there is no trail, which parks may not want them to.
+    """
+    if is_inactive_way(tags) or tags.get("informal") == "yes":
         return False
     return (
         tags.get("highway") not in ("track", "service", "unclassified", "residential")
@@ -117,15 +124,33 @@ class _Paths:
         ]
 
 
+def _is_in_town(members: list[Element]) -> bool:
+    lengths: dict[bool, float] = defaultdict(float)
+    for way in members:
+        tags = way["tags"]
+        is_street = tags.get("highway") in TOWN_KINDS and "sac_scale" not in tags
+        lengths[is_street] += geodesic_length(_spots(way))
+    return lengths[True] > MOST_OF_WAY * sum(lengths.values())
+
+
+def is_goal(tags: Mapping[str, str]) -> bool:
+    """A peak, viewpoint or waterfall whose name is more than its height."""
+    return bool(re.search(r"[^\W\d_]{2}", tags.get("name", ""))) and (
+        tags.get("natural") == "peak"
+        or tags.get("tourism") == "viewpoint"
+        or tags.get("waterway") == "waterfall"
+    )
+
+
 def place_trails(
-    places: Iterable[tuple[int, Place]],
+    places: Iterable[Element],
     ways: Iterable[Element],
     trails: Iterable[tuple[str, LineString]],
     starts: Collection[Spot],
 ) -> list[Element]:
     """
-    As the import gets hiking routes. `places` come with their node's id, `ways` are the
-    paths that aren't part of a trail, `trails` the names and lines of those there are,
+    As the import gets hiking routes. `places` are nodes, `ways` the paths without a
+    name, `trails` the names and lines of those there are,
     and `starts` the spots where the ways meet a road.
     """
     paths = _Paths(way for way in ways if is_for_hikers(way.get("tags", {})))
@@ -140,31 +165,32 @@ def place_trails(
         return tree.query(Point(at), "dwithin", _degrees(metres, at[1]))
 
     found = []
-    for id, place in places:
-        if not re.search(r"[^\W\d_]{2}", place.name):
-            continue  # Only its height, which says nothing as the name of a trail
-        if len(near(place.at, REACHED_M)):
+    for place in places:
+        at, name = (place["lon"], place["lat"]), place["tags"]["name"].strip()
+        if len(near(at, REACHED_M)):
             continue
-        if any(have_same_name(names[i], place.name) for i in near(place.at, SAME_NAME_M)):
+        if any(have_same_name(names[i], name) for i in near(at, SAME_NAME_M)):
             continue
-        spot = paths.nearest(place.at)
+        spot = paths.nearest(at)
         way = spot and paths.way_from(ends, spot)
-        if way and len(way) > 1 and geodesic_length(way) >= MIN_TRAIL_M:
-            found.append((geodesic_length(way), id, place, way))
+        if not way or len(way) < 2 or geodesic_length(way) < MIN_TRAIL_M:
+            continue
+        members = paths.members(way)
+        if not _is_in_town(members):
+            found.append((geodesic_length(way), place["id"], name, at, way, members))
     # The longest first, since others can be on the way there
     found.sort(key=lambda trail: (-trail[0], trail[1]))
     made, passed = [], []
-    for _, id, place, way in found:
-        reach = _degrees(REACHED_M, place.at[1])
-        if any(line.dwithin(Point(place.at), reach) for line in passed):
+    for _, id, name, at, way, members in found:
+        if any(line.dwithin(Point(at), _degrees(REACHED_M, at[1])) for line in passed):
             continue
         passed.append(LineString(way))
         made.append(
             {
                 "type": "relation",
                 "id": -(FIRST_ID + id),
-                "tags": {"name": place.name},
-                "members": paths.members(way),
+                "tags": {"name": name},
+                "members": members,
             }
         )
     return made
