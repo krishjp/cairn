@@ -65,18 +65,29 @@ class _Ways:
 
     def __init__(self) -> None:
         self.steps: dict[Spot, dict[Spot, float]] = {}
-        self.ridden: set[Spot] = set()
+        self.drivable: dict[Spot, set[Spot]] = {}  # Steps along open tracks
         self.cars: set[Spot] = set()
 
     def add(self, coords: Sequence[Spot], ridden: bool) -> None:
         line = [tuple(p) for p in shapely.segmentize(LineString(coords), STEP).coords]
         for a, b in zip(line, line[1:]):
-            cost = _metres(a, b) if ridden else 0.0
+            far = _metres(a, b)
             for here, there in ((a, b), (b, a)):
-                known = self.steps.setdefault(here, {})
-                known[there] = min(cost, known.get(there, math.inf))
-        if ridden:
-            self.ridden.update(line)
+                self.steps.setdefault(here, {})[there] = far
+                if not ridden:
+                    self.drivable.setdefault(here, set()).add(there)
+
+    def drive(self) -> None:
+        """
+        A car goes on from the roads along open tracks. One past a closed way is no
+        use to it, and is ridden like the rest.
+        """
+        queue = list(self.cars)
+        while queue:
+            for other in self.drivable.get(queue.pop(), ()):
+                if other not in self.cars:
+                    self.cars.add(other)
+                    queue.append(other)
 
     def ride(self, starts: Collection[Spot]) -> Optional[float]:
         """The shortest ride from where a car can be to any of these spots."""
@@ -143,6 +154,7 @@ def find_bike_ins(
         ways.cars.update(
             spot for spot in map(tuple, road.tolist()) if spot in ways.steps
         )
+    ways.drive()
     spots = list(ways.steps)
     if not spots:
         return {}
@@ -156,7 +168,9 @@ def find_bike_ins(
         by_road = [at for i, at in enumerate(flat) if i not in on_ways]
         driven.update(
             owner[i]
-            for i in tree.query(np.array(by_road, dtype=object), "dwithin", distance=REACH_M)[1]
+            for i in tree.query(
+                np.array(by_road, dtype=object), "dwithin", distance=REACH_M
+            )[1]
         )
     found = {}
     for id in ids:
