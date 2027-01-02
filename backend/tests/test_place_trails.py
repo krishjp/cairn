@@ -1,5 +1,7 @@
 """Trails to places that only paths without a name lead to."""
 
+from types import SimpleNamespace
+
 import pytest
 from shapely.geometry import LineString
 from sqlmodel import select
@@ -135,7 +137,7 @@ def test_the_command_adds_those_of_imported_areas_once(session, monkeypatch, cap
 def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
     (far,) = made()
     short = {**far, "id": far["id"] - 1, "at": SPUR[1]}
-    trails = {"49.0": [far], "50.0": [short]}
+    trails = {"49.0,5.0,49.25,5.25": [far], "50.75,5.0,51.0,5.25": [short]}
 
     def read(_, bbox, __):
         if bbox.startswith("49"):
@@ -143,7 +145,7 @@ def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
         return FileAnswers([], [], [], [], [])
 
     monkeypatch.setattr(
-        add_place_trails, "trails_to_places", lambda _, b: trails[b[:4]]
+        add_place_trails, "trails_to_places", lambda _, b: trails.get(b, [])
     )
     monkeypatch.setattr(add_place_trails, "find_map", lambda _: "here")
     monkeypatch.setattr(add_place_trails, "read_map", read)
@@ -154,3 +156,39 @@ def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
     assert add_place_trails.add_place_trails(session) == 1
     (route,) = session.exec(select(CanonicalRoute)).all()
     assert route.osm_id == short["id"]
+
+
+def test_a_big_area_is_read_in_pieces():
+    assert add_place_trails.pieces("34.0,-118.0,34.25,-117.75") == [
+        "34.0,-118.0,34.25,-117.75"
+    ]
+    pieces = add_place_trails.pieces("33.5,-118.7,34.6,-117.5")
+    assert len(pieces) == 25
+    # A piece is not cut again
+    assert all(add_place_trails.pieces(piece) == [piece] for piece in pieces)
+
+
+def test_a_piece_that_fails_does_not_stop_the_rest(monkeypatch, capsys):
+    ran = []
+
+    def run(command, **_):
+        ran.append(command[3].removeprefix("--bbox="))
+        code = -9 if len(ran) == 1 else 0
+        return SimpleNamespace(returncode=code, stdout="7 | Falls | 1 mi\n")
+
+    monkeypatch.setattr(add_place_trails.subprocess, "run", run)
+    boxes = add_place_trails.pieces("34.0,-118.0,34.5,-117.5")
+    assert add_place_trails._each_apart(boxes, dry_run=True) == boxes[:1]
+    assert ran == boxes
+    # Found by every piece, and listed once
+    assert capsys.readouterr().out.count("7 | Falls") == 1
+
+
+def test_one_saved_before_still_counts_as_passing(session, monkeypatch):
+    (far,) = made()
+    short = {**far, "id": far["id"] - 1, "at": SPUR[1]}
+    osm.import_trails([far], None, session)
+    monkeypatch.setattr(add_place_trails, "trails_to_places", lambda *_: [short])
+    monkeypatch.setattr(add_place_trails, "find_map", lambda _: "here")
+    box = "50.0,6.0,50.25,6.25"
+    assert add_place_trails.add_place_trails(session, True, box) == 0

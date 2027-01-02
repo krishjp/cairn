@@ -69,15 +69,20 @@ def _metres(a: Spot, b: Spot) -> float:
     return math.hypot(east, b[1] - a[1]) * METERS_PER_DEGREE
 
 
-def _near_any(ways: Iterable[Element], places: list[Element]) -> list[Element]:
-    """The ways that a way to one of the places could go along. Most of a city can't."""
+def reach_of(places: list[Element]) -> shapely.STRtree:
+    """Boxes that hold every way to these places that isn't too long."""
     reach = [_degrees(MAX_WAY_M, place["lat"]) for place in places]
-    around = shapely.STRtree(
+    return shapely.STRtree(
         [
             box(p["lon"] - r, p["lat"] - r, p["lon"] + r, p["lat"] + r)
             for p, r in zip(places, reach)
         ]
     )
+
+
+def _near_any(ways: Iterable[Element], places: list[Element]) -> list[Element]:
+    """The ways that a way to one of the places could go along. Most of a city can't."""
+    around = reach_of(places)
     return [
         way
         for way in ways
@@ -197,11 +202,13 @@ def place_trails(
     ways: Iterable[Element],
     trails: Iterable[tuple[str, LineString]],
     starts: Collection[Spot],
+    drop_on_the_way: bool = True,
 ) -> list[Element]:
     """
     As the import gets hiking routes. `places` are nodes, `ways` the paths without a
     name, `trails` the names and lines of those there are,
-    and `starts` the spots where the ways meet a road or parking.
+    and `starts` the spots where the ways meet a road or parking. Places on the way to a
+    further one are left out, unless the caller does that over more than these.
     """
     names, lines = [], []
     for name, line in trails:
@@ -247,7 +254,7 @@ def place_trails(
         }
         for _, id, name, at, _, members in found
     ]
-    return not_on_the_way(made)
+    return not_on_the_way(made) if drop_on_the_way else made
 
 
 def line_of(trail: Element) -> list[Spot]:

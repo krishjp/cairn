@@ -37,7 +37,8 @@ def main() -> None:
         lat, lon = hike.points[-1][1], hike.points[-1][0]
         print(
             f"{hike.name} | {total / METERS_PER_MILE:.1f} mi | "
-            f"{(total - hike.base_m) * FEET_PER_METRE:.0f} ft off trail {hike.base.id} "
+            f"{(total - hike.walk_in_m - hike.base_m) * FEET_PER_METRE:.0f} ft off "
+            f"trail {hike.base.id}, {hike.walk_in_m * FEET_PER_METRE:.0f} ft walk in "
             f"| {lat:.4f},{lon:.4f}"
         )
     print(f"{len(hikes)} {'would be ' if args.dry_run else ''}added")

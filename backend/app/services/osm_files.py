@@ -12,6 +12,7 @@ import logging
 import subprocess
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,6 +33,7 @@ from app.services.place_trails import (
     near_m,
     not_on_the_way,
     place_trails,
+    reach_of,
 )
 from app.services.trail_line import METERS_PER_DEGREE
 
@@ -82,6 +84,8 @@ PLACE_REACH_M = 150.0
 TILE = 0.25
 # A path that ends this near parking starts there, in metres
 PARKED_M = 75.0
+# In degrees, under 50 m: how far apart the spots along a parking outline are
+EDGE_STEP = 0.0004
 # Trails can go on to one of these: see services.last_stretch
 DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
@@ -654,17 +658,23 @@ def open_parkings(path: Path) -> List[tuple[float, float]]:
             found.append((thing.location.lon, thing.location.lat))
             continue
         if thing.is_way():
-            points = lines[thing.id]
+            outlines = [lines[thing.id]]
         else:
-            points = [
-                at
+            outlines = [
+                lines.get(member.ref, [])
                 for member in thing.members
                 if member.type == "w"
-                for at in lines.get(member.ref, [])
             ]
-        if points:
-            west, south, east, north = shapely.MultiPoint(points).bounds
-            found.append(((west + east) / 2, (south + north) / 2))
+        # Spots all round it, since the middle of a big one is far from its edges.
+        # Each part by itself, as there is no parking between two
+        for points in outlines:
+            if len(points) > 3 and points[0] == points[-1]:
+                # And a spot inside, for a path that starts in a big one
+                inside = shapely.Polygon(points).representative_point()
+                found.append((inside.x, inside.y))
+            if len(points) > 1:
+                points = shapely.segmentize(LineString(points), EDGE_STEP).coords
+            found += [tuple(point) for point in points]
     return found
 
 
@@ -693,7 +703,10 @@ def _apart(function: Callable, *args):
     """
     spawn = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(1, mp_context=spawn) as process:
-        return process.submit(function, *args).result()
+        try:
+            return process.submit(function, *args).result()
+        except BrokenProcessPool:
+            raise MapFileError("Reading the map was stopped, perhaps out of memory.")
 
 
 def _cut(source: Path, area: BaseGeometry, target: Path) -> None:
@@ -751,6 +764,7 @@ def _tile_trails(
     named: List[Element] = []
     roads: List[List[int]] = []
     trails: List[tuple[str, LineString]] = []
+    around = reach_of(places)
     entities = osmium.osm.NODE | osmium.osm.WAY
     for way in osmium.FileProcessor(str(path), entities).with_locations():
         if not way.is_way():
@@ -768,6 +782,9 @@ def _tile_trails(
         if len(known) < 2:
             continue
         points = [at for _, at in known]
+        # Not held if too far from every place, as the paths of a city are very many
+        if is_one and not len(around.query(LineString(points), "intersects")):
+            continue
         trails += [(name, LineString(points)) for name in routes.get(way.id, [])]
         element = {"type": "way", "id": way.id, "tags": dict(way.tags)}
         element["geometry"] = _geometry(points)
@@ -793,7 +810,8 @@ def _tile_trails(
             for at in nodes.values()
             if near_m(stops, at, PARKED_M)
         }
-    return place_trails(places, links, trails, starts), link_nodes
+    # Which are on the way to another is told once all tiles are read
+    return place_trails(places, links, trails, starts, False), link_nodes
 
 
 def _at(node: Element) -> tuple[float, float]:
