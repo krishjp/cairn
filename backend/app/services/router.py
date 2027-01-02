@@ -257,8 +257,9 @@ def network(
     for tags, coords in roads:
         found.add(tags, coords)
     found.drive()
-    found.find_rides()  # So that parking past a gate is known
+    found.find_rides(math.inf)  # So that parking past a gate is known
     found.park(parkings)
+    found.drive()  # And on from the parking
     found.find_rides()
     found.find_on_foot()
     return found
