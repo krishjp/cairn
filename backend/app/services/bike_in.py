@@ -25,7 +25,7 @@ Spot = tuple[float, float]
 # A way to a trail within this of it reaches it, in metres
 REACH_M = 75.0
 # Shorter than this is walked, and longer is not a ride to a hike
-MIN_M = 1_000.0
+MIN_M = 3_000.0
 MAX_M = 20_000.0
 # Degrees east or north: how far from a trail's ends the ways are read
 AROUND = 0.27
