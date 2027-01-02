@@ -215,6 +215,15 @@ def test_imports_add_it_every_time(session):
     assert load(session, RIM).length_m == pytest.approx(length)
 
 
+def test_a_place_with_the_trails_name_keeps_it_there(session):
+    named = way(901, TRAIL, name="The Lookout")
+    length = load(session, named, context=[place()]).length_m
+    (point,) = session.exec(select(TrailPoint)).all()
+    assert (point.name, point.distance_m) == ("The Lookout", pytest.approx(length))
+    # The server that tells where paths go didn't answer
+    assert load(session, named, known=False).length_m == pytest.approx(length)
+
+
 @pytest.mark.parametrize("starts", [[TRAIL[0], TRAIL[-1]], [TRAIL[-1]]])
 def test_a_new_trail_goes_toward_the_place_if_people_can_start_there(session, starts):
     down = way(901, TRAIL[::-1], name="Rim Trail")
