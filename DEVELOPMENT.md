@@ -120,6 +120,13 @@ Seeding again is safe. It updates trails by `osm_id`, so they keep their ids, ra
 
 Each trail is saved when it's done. If an import is stopped, by Ctrl+C, a restart of the database or a map service that is down, no trail is left half changed, and running the same command again does the rest. Only one import, `seed_demo` or `add_areas` runs at a time: a second one says so and does nothing. `add_elevation` can run beside them.
 
+A trail whose end is a short walk from a named viewpoint or waterfall goes on to it, along the paths without a name that lead there. Only where that end is where people leave the trail for it: see `services/last_stretch.py`. Imports do this every time. For the trails that are in the database already, read the list first, then run `add_elevation` for their climb:
+
+```bash
+docker compose exec backend python -m app.add_last_stretches --dry-run
+docker compose exec backend python -m app.add_last_stretches
+```
+
 Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]

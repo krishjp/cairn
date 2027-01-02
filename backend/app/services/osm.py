@@ -38,6 +38,14 @@ from app.services.official import (
     used_line,
 )
 from app.services.hiding import may_hide
+from app.services.last_stretch import (
+    AT_PLACE_M,
+    Places,
+    as_before,
+    find_stretch,
+    places_in,
+    with_stretch,
+)
 from app.services.osm_files import (
     DRIVING_TAGS,
     PATH_KINDS,
@@ -149,12 +157,13 @@ class OverpassError(RuntimeError):
 class ImportRun:
     """
     The trails imported so far, the names of others that turned out to be one, and the
-    paths and roads around them, if known. The rest is what the owner may want to know:
-    names and why they were left out, with our trail if we have it, and the trails that
-    couldn't be changed.
+    paths, roads and places around them, if known. The rest is what the owner may want
+    to know: names and why they were left out, with our trail if we have it, and the
+    trails that couldn't be changed.
     """
 
     network: Optional[PathNetwork] = None
+    places: Optional[Places] = None
     done: set[int] = field(default_factory=set)
     other_names: Dict[int, List[str]] = field(default_factory=dict)
     left_out: List[tuple[str, str, Optional[int]]] = field(default_factory=list)
@@ -292,7 +301,8 @@ def fetch_links(bbox: str) -> Optional[List[Dict[str, Any]]]:
     query = f"""
     [out:json][timeout:180];
     (way["highway"~"^({kinds})$"][!"name"]
-      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});{gated});
+      ["access"!~"^(no|private)$"]["foot"!~"^(no|private)$"]({bbox});
+    way["highway"~"^({kinds})$"][!"name"]["foot"~"^(yes|designated)$"]({bbox});{gated});
     out geom;
     """
     return _overpass(query)
@@ -363,8 +373,8 @@ def fetch_trail_context(bbox: str) -> Optional[List[Dict[str, Any]]]:
     (
       node(around.w:150)["name"]["natural"~"^(peak|saddle)$"];
       node(around.w:150)["name"]["mountain_pass"="yes"];
-      node(around.w:150)["name"]["waterway"="waterfall"];
-      node(around.w:150)["name"]["tourism"="viewpoint"];
+      node(around.w:300)["name"]["waterway"="waterfall"];
+      node(around.w:300)["name"]["tourism"="viewpoint"];
       node(around.w:150)["name"]["highway"="trailhead"];
       node(around.w:150)["name"]["information"="guidepost"];
     );
@@ -443,8 +453,9 @@ def find_points(
     for other in context:
         tags = other.get("tags", {})
         name = tags.get("name", "").strip()
-        if not name or name.casefold() in own_names:
+        if not name:
             continue
+        is_own = name.casefold() in own_names
         if other["type"] == "node":
             kind = _point_kind(tags)
             lon, lat = other["lon"], other["lat"]
@@ -454,8 +465,14 @@ def find_points(
                 and south - margin <= lat <= north + margin
             ):
                 for at in trail.locate_all(lon, lat, POINT_REACH_M[kind]):
-                    found.append((at, name, kind))
-        elif other["type"] == "way" and other["id"] not in own_ways:
+                    # What a trail is named after isn't news along it, but at its end
+                    # it tells imports that the trail goes there
+                    if not is_own or (
+                        kind in ("viewpoint", "waterfall")
+                        and at >= trail.length - AT_PLACE_M
+                    ):
+                        found.append((at, name, kind))
+        elif other["type"] == "way" and other["id"] not in own_ways and not is_own:
             for p in other.get("geometry", []):
                 if p and (p["lon"], p["lat"]) in vertices:
                     at, _ = trail.locate(p["lon"], p["lat"])
@@ -625,6 +642,41 @@ def _from_trailhead(
     return line.reverse()
 
 
+def _on_to_a_place(
+    name: str,
+    line: LineString,
+    route: Optional[CanonicalRoute],
+    run: ImportRun,
+    session: Session,
+) -> LineString:
+    """The line, and on from its end to a viewpoint or waterfall, if one is close."""
+    if run.network and run.places:
+        stretch = find_stretch(name, line, run.places, run.network)
+        if not stretch and not route:
+            # Nobody has hiked a new one yet, so it can go the other way. Where it would
+            # start has to be a place where people can.
+            there = line.reverse()
+            if run.network.can_start_at(there.coords[0][:2]):
+                stretch = find_stretch(name, there, run.places, run.network)
+                line = there if stretch else line
+        return with_stretch(line, stretch) if stretch else line
+    if route and _ends_at_a_place(route, session):
+        return as_before(line, to_shape(route.geometry))
+    return line
+
+
+def _ends_at_a_place(route: CanonicalRoute, session: Session) -> bool:
+    """Whether a viewpoint or waterfall we know of is where the trail ends."""
+    point = session.exec(
+        select(TrailPoint.id).where(
+            TrailPoint.route_id == route.id,
+            TrailPoint.kind.in_(("viewpoint", "waterfall")),
+            TrailPoint.distance_m >= TrailLine.of(route.geometry).length - AT_PLACE_M,
+        )
+    ).first()
+    return point is not None
+
+
 def import_trail(
     element: Dict[str, Any],
     context: Optional[List[Dict]],
@@ -701,6 +753,9 @@ def import_trail(
         trail = TrailLine.of(line)
     else:
         line = _from_trailhead(line, route, run, session)
+        trail = TrailLine.of(line)
+    if not chosen_end(route, session) and not used_line(route, session):
+        line = _on_to_a_place(name, line, route, run, session)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
         if same.id in run.done or not have_same_name(same.map_name or same.name, name):
@@ -792,6 +847,7 @@ def import_trails(
     """
     count, lines, run = 0, {}, run or ImportRun()
     run.network = network
+    run.places = places_in(context) if context is not None else None
 
     def order(element: Dict[str, Any]) -> int:
         """Hikes that need another trail's line right after it, so they keep their name"""

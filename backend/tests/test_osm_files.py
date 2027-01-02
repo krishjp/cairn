@@ -41,6 +41,9 @@ NODES = {
     # 71 and 214 m from it, at this latitude
     10: (6.001, 50.02, {"natural": "peak", "name": "Near Peak"}),
     11: (6.003, 50.02, {"natural": "peak", "name": "Far Peak"}),
+    # Near enough for a trail to go on to, at 214 m, and too far at 357 m
+    14: (6.003, 50.021, {"waterway": "waterfall", "name": "Near Falls"}),
+    15: (6.005, 50.021, {"waterway": "waterfall", "name": "Far Falls"}),
     # Beside the part of the route that is past the area
     12: (6.001, 50.19, {"tourism": "viewpoint", "name": "Last View"}),
     13: (6.0005, 50.0, {"highway": "bus_stop"}),
@@ -51,6 +54,8 @@ NODES = {
     31: (6.5, 49.5, {}),
     32: (6.5, 50.4, {}),
     33: (5.5, 50.4, {}),
+    42: (6.03, 50.01, {}),
+    43: (6.03, 50.012, {}),
     40: (6.0008, 50.001, {}),
     41: (6.0009, 50.001, {}),
 }
@@ -65,6 +70,7 @@ WAYS = {
     108: ([20, 21, 22, 20], {}),
     109: ([30, 31, 32, 33, 30], {"leisure": "park", "name": "Big Park"}),
     110: ([40, 41], {"amenity": "parking", "highway": "service"}),
+    111: ([42, 43], {"highway": "service", "motor_vehicle": "no"}),
 }
 RELATIONS = {
     201: ([(101, ""), (102, "")], {"route": "hiking", "name": "Long Walk"}),
@@ -123,7 +129,7 @@ def test_reads_what_the_server_would_answer(map_file):
     assert long_walk["members"][0]["tags"]["name"] == "Lake Trail"
 
     assert {e["id"] for e in found.paths} == {101, 106}
-    assert names(found.context, "node") == {"Near Peak", "Last View"}
+    assert names(found.context, "node") == {"Near Peak", "Near Falls", "Last View"}
     assert names(found.context, "way") == {"Lake Trail", "Side Trail"}
     (lake,) = [e for e in found.context if e["type"] == "relation"]
     assert lake["center"] == pytest.approx({"lat": 50.031, "lon": 6.001})
@@ -269,3 +275,9 @@ def test_says_when_memory_ran_out(monkeypatch):
 
     with pytest.raises(MapFileError, match="memory"):
         osm_files._osmium("extract")
+
+
+def test_the_roads_closed_to_drivers_are_known_as_such(map_file):
+    links = read_map(map_file, BBOX, 0.03).links
+    assert {107, 111} <= {link["id"] for link in links}
+    assert all(osm_files.is_link(link["tags"]) for link in links)

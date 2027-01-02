@@ -68,6 +68,8 @@ NO_ENTRY = ("no", "private")
 DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 # How near a trail places, lakes, and parking or stops are looked for, in metres
 PLACE_REACH_M = 150.0
+# Trails can go on to one of these: see services.last_stretch
+DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
 STOP_REACH_M = 75.0
 # What is read around an area and the whole of its routes, in degrees. Paths that begin
@@ -300,10 +302,7 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     for way in osmium.FileProcessor(str(map_file)).with_locations():
         if not way.is_way() or way.tags.get("highway") not in kinds:
             continue
-        foot = way.tags.get("foot")
-        if foot in NO_ENTRY or (
-            way.tags.get("access") in NO_ENTRY and foot not in ("yes", "designated")
-        ):
+        if not _is_open_on_foot(way.tags):
             continue
         nodes = [(n.ref, n.lon, n.lat) for n in way.nodes if n.location.valid()]
         if len(nodes) > 1 and LineString([n[1:] for n in nodes]).intersects(area):
@@ -317,6 +316,53 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     return found
 
 
+# Of paths without a name: see is_link, is_car_track and is_pavement
+LINK_TAGS = ("highway", "name", "footway", "access", "foot", *DRIVING_TAGS[1:])
+
+
+def _is_open_on_foot(tags) -> bool:
+    """What is said of people on foot goes before what is said of everyone."""
+    foot = tags.get("foot")
+    if foot in NO_ENTRY:
+        return False
+    return tags.get("access") not in NO_ENTRY or foot in ("yes", "designated")
+
+
+def _is_unnamed_path(tags) -> bool:
+    """A path without a name that is open to people."""
+    is_path = tags.get("highway") in (*PATH_KINDS, "pedestrian")
+    return "name" not in tags and is_path and _is_open_on_foot(tags)
+
+
+def is_link(tags) -> bool:
+    """Whether the way to a trail can go along it, though it has no name."""
+    return "name" not in tags and (_is_unnamed_path(tags) or _is_gated_road(tags))
+
+
+def is_car_track(tags) -> bool:
+    """A track, or a road closed to drivers, rather than a path for walking."""
+    return tags.get("highway") not in (
+        "path",
+        "footway",
+        "steps",
+        "bridleway",
+        "pedestrian",
+    )
+
+
+def is_pavement(tags) -> bool:
+    return tags.get("footway") in ("sidewalk", "crossing")
+
+
+def is_walked(tags) -> bool:
+    """
+    Whether imports know of a way as one people can walk, and so where another way can
+    leave it: a named path, a path without a name that is open, or a gated road.
+    """
+    is_named_path = "name" in tags and tags.get("highway") in PATH_KINDS
+    return is_named_path or is_link(tags) or _is_gated_road(tags)
+
+
 def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     """
     What else the way to a trail can go along, in an area: paths without a name that
@@ -326,12 +372,9 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     for way in osmium.FileProcessor(str(path)).with_locations():
         if not way.is_way():
             continue
-        kind = way.tags.get("highway")
         is_gated = _is_gated_road(way.tags)
-        if not is_gated:
-            closed = {way.tags.get("access"), way.tags.get("foot")} & set(NO_ENTRY)
-            if "name" in way.tags or kind not in (*PATH_KINDS, "pedestrian") or closed:
-                continue
+        if not is_gated and not _is_unnamed_path(way.tags):
+            continue
         nodes = [(n.ref, (n.lon, n.lat)) for n in way.nodes if n.location.valid()]
         points = [at for _, at in nodes]
         if len(points) < 2:
@@ -339,9 +382,8 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
         line = LineString(points)
         if not line.intersects(area):
             continue
-        tags = {"highway": kind}
-        if is_gated and "name" in way.tags:
-            tags["name"] = way.tags["name"]
+        # Only what the ways there are told by, as there are very many of them
+        tags = {key: way.tags[key] for key in LINK_TAGS if key in way.tags}
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
         found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
         if is_gated:
@@ -452,6 +494,13 @@ def _is_place(tags: Dict[str, str]) -> bool:
         or tags.get("highway") == "trailhead"
         or tags.get("information") == "guidepost"
     )
+
+
+def _reach_of(tags: Dict[str, str]) -> float:
+    is_destination = (
+        tags.get("waterway") == "waterfall" or tags.get("tourism") == "viewpoint"
+    )
+    return DESTINATION_REACH_M if is_destination else PLACE_REACH_M
 
 
 def _is_named_water(tags: Dict[str, str]) -> bool:
@@ -626,7 +675,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     context = [
         _node(id, tags, at)
         for id, (tags, at) in sorted(local.nodes.items())
-        if _is_place(tags) and near_trails.has(Point(at), PLACE_REACH_M)
+        if _is_place(tags) and near_trails.has(Point(at), _reach_of(tags))
     ]
     context += [
         _way(way)
