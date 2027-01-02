@@ -232,8 +232,10 @@ def find_bike_ins(
         if not best or best[0] < MIN_M:
             continue
         # One that is itself the closed road is walked from where that begins
-        spaced = shapely.segmentize(LineString(line), STEP).coords
-        along = shapely.points(_flat([tuple(p) for p in spaced], latitude))
+        # Evenly by length, however closely parts of it are drawn
+        flat = LineString(_flat(line, latitude))
+        count = int(flat.length // ON_M) + 2
+        along = shapely.line_interpolate_point(flat, np.linspace(0, flat.length, count))
         on_road = len(set(graph.query(along, "dwithin", distance=ON_M)[0].tolist()))
         if on_road >= ON_ROAD * len(along):
             continue

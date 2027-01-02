@@ -22,7 +22,6 @@ from app.models.models import CanonicalRoute, TrailPoint
 from app.services import osm_files, router
 from app.services.place_hikes import Goal, _goals
 from app.services.trail_line import SAME_PATH_M, TrailLine, in_metres
-from app.services.trail_names import have_same_name
 
 logger = logging.getLogger(__name__)
 
@@ -94,18 +93,17 @@ def is_covered(route: router.Route, lines: Sequence[LineString]) -> bool:
 
 
 def _passed(route: router.Route, goals: Sequence[Goal], but: Goal) -> list:
-    line = LineString(route.points)
-    trail = TrailLine.of(line)
-    reach = AT_M / 111_320 * 1.6
+    """The other places along a way, and how far along it each is, in metres."""
+    # Flattened, so that a way that turns is measured alike east and north
+    scale = math.cos(math.radians(but.at[1]))
+    line = LineString([(x * scale, y) for x, y in route.points])
+    length = TrailLine.of(LineString(route.points)).length
+    reach = AT_M / 111_320 * 1.1
     found = []
     for goal in goals:
-        point = Point(goal.at)
-        if goal is but or line.distance(point) > reach:
-            continue
-        along = line.project(point)
-        spot = line.interpolate(along)
-        if router.metres((spot.x, spot.y), goal.at) <= AT_M:
-            found.append((goal, along / line.length * trail.length))
+        point = Point(goal.at[0] * scale, goal.at[1])
+        if goal is not but and line.distance(point) <= reach:
+            found.append((goal, line.project(point) / line.length * length))
     return found
 
 
@@ -162,8 +160,7 @@ def find_routes(map_file: Path, bbox: str, session: Session) -> list[Found]:
                 taken = [
                     f.route
                     for f in found
-                    if router.metres(f.goal.at, goal.at) <= AT_M * 2
-                    and have_same_name(f.goal.name, goal.name)
+                    if any(router.metres(p, goal.at) <= AT_M for p in f.route.points)
                 ]
                 if is_covered(route, there) or any(
                     is_covered(route, [LineString(r.points)]) for r in taken

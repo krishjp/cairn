@@ -19,7 +19,7 @@ import shapely
 from shapely.geometry import LineString
 
 from app.services import osm_files
-from app.services.bike_in import BIKES, is_ridden
+from app.services.bike_in import BIKES, is_open_to_cars, is_ridden
 from app.services.trail_line import METERS_PER_DEGREE
 
 Spot = tuple[float, float]
@@ -44,6 +44,8 @@ TECHNICAL = ("alpine_hiking", "demanding_alpine_hiking", "difficult_alpine_hikin
 RIDE_WORTH = 0.6
 # A closed road shorter than this is just walked
 RIDE_MIN_M = 3_000.0
+# Nobody rides to somewhere a footpath from a car this long reaches
+ON_FOOT_M = 5_000.0
 # In metres: the spacing of the points along a way, so that junctions and parking are met
 STEP_DEGREES = 0.0005
 HARD_TO_SEE = ("bad", "horrible", "no")
@@ -114,6 +116,7 @@ class Network:
         # Steps along tracks fit for a car, which it still has to get to
         self.tracks: dict[Spot, set[Spot]] = defaultdict(set)
         self.rides: dict[Spot, float] = {}  # How far a ride to each spot is
+        self.on_foot: set[Spot] = set()  # Spots a footpath from a car reaches
 
     def add(self, tags, coords: Sequence[Spot]) -> None:
         # Pavements beside streets aren't hikes, and in a city they are most paths
@@ -121,11 +124,14 @@ class Network:
             return
         road = tags.get("highway") in (*osm_files.ROAD_KINDS, "track")
         public = road and _is_public_road(tags)
+        # A gate shut to everyone but bikes lets walkers by; private land doesn't
+        by_bike = tags.get("access") != "private" and tags.get("bicycle") in BIKES
         walked = (
-            not public
-            and (osm_files.is_walked(tags) or tags.get("highway") == "track")
-            and (osm_files._is_open_on_foot(tags) or tags.get("bicycle") in BIKES)
+            (osm_files.is_walked(tags) or tags.get("highway") == "track")
+            and (osm_files._is_open_on_foot(tags) or by_bike)
             and tags.get("foot") not in osm_files.NO_ENTRY
+            # Streets are not walked; a good track is, though cars use it too
+            and (not public or tags.get("highway") == "track")
         )
         if not (walked or public or is_ridden(tags)):
             return
@@ -145,19 +151,22 @@ class Network:
             for a, b in zip(line, line[1:]):
                 self.tracks[a].add(b)
                 self.tracks[b].add(a)
-            return
         factor = _factor(tags)
         name = tags.get("name", "")
         for a, b in zip(line, line[1:]):
             far = metres(a, b)
             if walked:
-                technical = tags.get("sac_scale") in TECHNICAL[1:]
+                technical = tags.get("sac_scale") in TECHNICAL
                 edge = Edge(far, far * factor, name, road, technical)
                 for here, there in ((a, b), (b, a)):
                     known = self.walk[here].get(there)
                     if known is None or edge.cost < known.cost:
                         self.walk[here][there] = edge
-            if road and (is_ridden(tags) or tags.get("highway") == "track"):
+            # Tracks cars use are ridden past a gate, unless bikes are barred
+            track = tags.get("highway") == "track" and is_open_to_cars(tags)
+            if is_ridden(tags) or (
+                track and tags.get("bicycle") not in osm_files.NO_ENTRY
+            ):
                 self.ride[a][b] = self.ride[b][a] = far
 
     def drive(self) -> None:
@@ -175,7 +184,7 @@ class Network:
         where no car gets.
         """
         parkings, paths = list(parkings), list(self.walk)
-        closed = [s for s in self.ride if s not in self.cars]
+        closed = [s for s in {*self.ride, *self.tracks} if s not in self.cars]
         if not paths or not parkings:
             return
         latitude = paths[0][1]
@@ -207,6 +216,22 @@ class Network:
                     heapq.heappush(queue, (further, other))
         self.rides = cost
 
+    def find_on_foot(self) -> None:
+        cost = {spot: 0.0 for spot in self.walk if spot in self.cars}
+        queue = [(0.0, spot) for spot in cost]
+        heapq.heapify(queue)
+        while queue:
+            so_far, here = heapq.heappop(queue)
+            if so_far > cost[here]:
+                continue
+            for other, edge in self.walk[here].items():
+                further = so_far + edge.metres
+                near = further <= ON_FOOT_M and not edge.on_road
+                if near and further < cost.get(other, math.inf):
+                    cost[other] = further
+                    heapq.heappush(queue, (further, other))
+        self.on_foot = set(cost)
+
 
 def network(
     ways: Iterable[tuple[dict, Sequence[Spot]]], parkings: Iterable[Spot]
@@ -224,6 +249,7 @@ def network(
     found.drive()
     found.park(parkings)
     found.find_rides()
+    found.find_on_foot()
     return found
 
 
@@ -262,7 +288,9 @@ def _search(
             continue
         # A ride ends where the way leaves the closed road for a path
         ride = found.rides.get(here)
-        if before and not before.on_road and ride is not None and ride >= RIDE_MIN_M:
+        off_road = before is not None and not before.on_road
+        far = ride is not None and ride >= RIDE_MIN_M
+        if off_road and far and here not in found.on_foot:
             ends.append((here, ride))
             continue
         for other, edge in found.walk.get(here, {}).items():
@@ -308,7 +336,7 @@ def routes_to(found: Network, place: Spot) -> list[Route]:
     for _ in range(SEARCHES):
         routes = sorted(_search(found, summit, used), key=lambda r: r[1])
         for route, work in routes[:MAX_ROUTES]:
-            seen.setdefault((route.points[0], round(route.walk_m)), (work, route))
+            seen.setdefault(tuple(route.points), (work, route))
             for pair in zip(route.points, route.points[1:]):
                 used[frozenset(pair)] = min(used[frozenset(pair)] + 1, 4)
     # Where a car gets near, that is how people go
