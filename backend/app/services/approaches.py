@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import shapely
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point
@@ -150,13 +151,20 @@ class PathNetwork:
             area = shapely.box(west, south, east, north)
             self.known_area = area.buffer(-MAX_WALK_TO_END_M / METERS_PER_DEGREE)
         self.links: dict[tuple, dict[tuple, tuple[float, str]]] = defaultdict(dict)
+        # How long each step is on the ways without a name of their own, also where a
+        # hiking route goes along them
+        self.unnamed: dict[tuple, dict[tuple, float]] = defaultdict(dict)
         for element in paths:
             name = element.get("tags", {}).get("name", "")
             for way in element.get("members", [element]):
                 points = way.get("geometry") or []
                 for a, b in zip(points, points[1:]):
                     if a and b:
-                        self._link((a["lon"], a["lat"]), (b["lon"], b["lat"]), name)
+                        a, b = (a["lon"], a["lat"]), (b["lon"], b["lat"])
+                        self._link(a, b, name)
+                        if not name and a != b:
+                            step, _ = self.links[a][b]
+                            self.unnamed[a][b] = self.unnamed[b][a] = step
 
         self.roads: dict[tuple, str] = {}
         self.named, stops = [], []
@@ -206,6 +214,16 @@ class PathNetwork:
         away = geodesic_length([place, nearest])
         return (nearest, away) if away <= ACCESS_REACH_M else None
 
+    def points_near(self, place: tuple, metres: float) -> list[tuple]:
+        """The points of paths this close to a place, nearest first."""
+        reach = metres / METERS_PER_DEGREE / np.cos(np.radians(place[1]))
+        found = self._point_tree.query(Point(place), "dwithin", reach)
+        away = [
+            (geodesic_length([place, p]), p)
+            for p in map(self._points.__getitem__, found)
+        ]
+        return [point for distance, point in sorted(away) if distance <= metres]
+
     def _walk_to(self, end: tuple) -> Optional[float]:
         """How far it is along the paths from where people can start, if it's short."""
         found = self._nearest(end)
@@ -221,6 +239,10 @@ class PathNetwork:
                 if so_far + step <= MAX_WALK_TO_END_M:
                     heapq.heappush(queue, (so_far + step, other))
         return None
+
+    def can_start_at(self, end: tuple) -> bool:
+        """Whether people can get to this end of a trail without hiking there."""
+        return self._walk_to(end) is not None
 
     def starts_at_wrong_end(self, line: LineString) -> bool:
         """

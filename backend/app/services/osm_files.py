@@ -317,6 +317,18 @@ def walkable_ways(map_file: Path, bbox: str, kinds: tuple) -> List[Element]:
     return found
 
 
+def _is_unnamed_path(tags) -> bool:
+    """A path without a name that is open to people."""
+    closed = {tags.get("access"), tags.get("foot")} & set(NO_ENTRY)
+    is_path = tags.get("highway") in (*PATH_KINDS, "pedestrian")
+    return "name" not in tags and is_path and not closed
+
+
+def is_link(tags) -> bool:
+    """Whether the way to a trail can go along it, though it has no name."""
+    return "name" not in tags and (_is_unnamed_path(tags) or _is_gated_road(tags))
+
+
 def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
     """
     What else the way to a trail can go along, in an area: paths without a name that
@@ -328,10 +340,8 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
             continue
         kind = way.tags.get("highway")
         is_gated = _is_gated_road(way.tags)
-        if not is_gated:
-            closed = {way.tags.get("access"), way.tags.get("foot")} & set(NO_ENTRY)
-            if "name" in way.tags or kind not in (*PATH_KINDS, "pedestrian") or closed:
-                continue
+        if not is_gated and not _is_unnamed_path(way.tags):
+            continue
         nodes = [(n.ref, (n.lon, n.lat)) for n in way.nodes if n.location.valid()]
         points = [at for _, at in nodes]
         if len(points) < 2:

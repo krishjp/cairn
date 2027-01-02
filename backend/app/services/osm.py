@@ -38,6 +38,13 @@ from app.services.official import (
     used_line,
 )
 from app.services.hiding import may_hide
+from app.services.last_stretch import (
+    Places,
+    as_before,
+    find_stretch,
+    places_in,
+    with_stretch,
+)
 from app.services.osm_files import (
     DRIVING_TAGS,
     PATH_KINDS,
@@ -149,12 +156,13 @@ class OverpassError(RuntimeError):
 class ImportRun:
     """
     The trails imported so far, the names of others that turned out to be one, and the
-    paths and roads around them, if known. The rest is what the owner may want to know:
-    names and why they were left out, with our trail if we have it, and the trails that
-    couldn't be changed.
+    paths, roads and places around them, if known. The rest is what the owner may want
+    to know: names and why they were left out, with our trail if we have it, and the
+    trails that couldn't be changed.
     """
 
     network: Optional[PathNetwork] = None
+    places: Optional[Places] = None
     done: set[int] = field(default_factory=set)
     other_names: Dict[int, List[str]] = field(default_factory=dict)
     left_out: List[tuple[str, str, Optional[int]]] = field(default_factory=list)
@@ -625,6 +633,23 @@ def _from_trailhead(
     return line.reverse()
 
 
+def _on_to_a_place(
+    name: str, line: LineString, route: Optional[CanonicalRoute], run: ImportRun
+) -> LineString:
+    """The line, and on from its end to a viewpoint or waterfall, if one is close."""
+    if run.network and run.places:
+        stretch = find_stretch(name, line, run.places, run.network)
+        if not stretch and not route:
+            # Nobody has hiked a new one yet, so it can go the other way. Where it would
+            # start has to be a place where people can.
+            there = line.reverse()
+            if run.network.can_start_at(there.coords[0][:2]):
+                stretch = find_stretch(name, there, run.places, run.network)
+                line = there if stretch else line
+        return with_stretch(line, stretch) if stretch else line
+    return as_before(line, to_shape(route.geometry)) if route else line
+
+
 def import_trail(
     element: Dict[str, Any],
     context: Optional[List[Dict]],
@@ -701,6 +726,9 @@ def import_trail(
         trail = TrailLine.of(line)
     else:
         line = _from_trailhead(line, route, run, session)
+        trail = TrailLine.of(line)
+    if not chosen_end(route, session) and not used_line(route, session):
+        line = _on_to_a_place(name, line, route, run)
         trail = TrailLine.of(line)
     if not route and (same := _same_trail(element, line, run, session)):
         if same.id in run.done or not have_same_name(same.map_name or same.name, name):
@@ -792,6 +820,7 @@ def import_trails(
     """
     count, lines, run = 0, {}, run or ImportRun()
     run.network = network
+    run.places = places_in(context) if context is not None else None
 
     def order(element: Dict[str, Any]) -> int:
         """Hikes that need another trail's line right after it, so they keep their name"""
