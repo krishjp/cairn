@@ -19,7 +19,7 @@ interface Props {
   busy: Provider | null;
 }
 
-/** "Continue with Apple" and "Continue with Google", alike. White, as Apple wants on a dark page. */
+/** "Continue with Apple" and "Continue with Google", alike and quieter than the button for email. */
 export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
   const { scale, height, fontSize } = useSignInSize();
   if (!providers.length) return null;
@@ -36,17 +36,17 @@ export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
         return (
           <TouchableOpacity
             key={provider}
-            style={[styles.button, { height, gap: (isApple ? APPLE.gap : GOOGLE.gap) * scale }, disabled && styles.disabled]}
+            style={[styles.button, { height, gap: (isApple ? APPLE.gap : GOOGLE.gap) * scale }, isApple && styles.apple, disabled && styles.disabled]}
             onPress={() => onPress(provider)}
             disabled={disabled}
             accessibilityRole="button"
             accessibilityLabel={label}
           >
             <View style={{ width: (isApple ? APPLE.logo : GOOGLE.logo) * scale, height, alignItems: 'center', justifyContent: 'center' }}>
-              {provider === busy ? <ActivityIndicator size="small" color="#000000" /> : isApple ? <AppleLogo scale={scale} height={height} /> : <GoogleLogo size={GOOGLE.logo * scale} />}
+              {provider === busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : isApple ? <AppleLogo scale={scale} height={height} /> : <GoogleLogo size={GOOGLE.logo * scale} />}
             </View>
             <Text style={[styles.label, !isApple && styles.googleLabel, { fontSize }]} allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-            {!isApple && <View style={styles.googleBorder} />}
+            <View style={styles.border} />
           </TouchableOpacity>
         );
       })}
@@ -55,11 +55,11 @@ export function SocialButtons({ providers, onPress, disabled, busy }: Props) {
 }
 
 function AppleLogo({ scale, height }: { scale: number; height: number }) {
-  if (!APPLE_LOGO_SVG) return <Ionicons name="logo-apple" size={23 * scale} color="#000000" style={styles.appleLogo} aria-hidden />;
+  if (!APPLE_LOGO_SVG) return <Ionicons name="logo-apple" size={23 * scale} color="#FFFFFF" style={styles.appleLogo} aria-hidden />;
   // Its background is as tall as the button, and would show at the edges
   return (
     <View style={styles.appleFile}>
-      <SvgXml xml={APPLE_LOGO_SVG} width={APPLE.logo * scale} height={height} aria-hidden />
+      <SvgXml xml={APPLE_LOGO_SVG} width={APPLE.logo * scale} height={height} style={styles.wholeLogo} aria-hidden />
     </View>
   );
 }
@@ -86,13 +86,17 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 },
   line: { flex: 1, height: 1, backgroundColor: Colors.border },
   orText: { color: Colors.textSecondary, fontSize: 14 },
-  button: { borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#FFFFFF', overflow: 'hidden' },
-  // Google's light theme
-  googleBorder: { ...StyleSheet.absoluteFillObject, borderRadius: Radius.control, borderWidth: 1, borderColor: '#747775', pointerEvents: 'none' },
-  googleLabel: { color: '#1F1F1F', fontWeight: '500' },
+  button: { borderRadius: Radius.control, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#131314', overflow: 'hidden' },
+  // Apple allows only black or white
+  apple: { backgroundColor: '#000000' },
+  // Google's dark theme, whose outline is on both, so that they match
+  border: { ...StyleSheet.absoluteFillObject, borderRadius: Radius.control, borderWidth: 1, borderColor: '#8E918F', pointerEvents: 'none' },
+  googleLabel: { color: '#E3E3E3', fontWeight: '500' },
   appleFile: { height: '80%', justifyContent: 'center', overflow: 'hidden' },
+  // A browser would shrink it to fit
+  wholeLogo: { flexShrink: 0 },
   // The leaf makes it look lower than it is
   appleLogo: { marginTop: -3 },
-  label: { flexShrink: 1, color: '#000000', fontWeight: '600' },
+  label: { flexShrink: 1, color: '#FFFFFF', fontWeight: '600' },
   disabled: { opacity: 0.5 },
 });
