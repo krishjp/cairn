@@ -469,6 +469,9 @@ def add_place_hikes(
             .scalar_subquery()
         )
         stmt = stmt.where(func.ST_Intersects(CanonicalRoute.geometry, around))
+    # Not the hikes this adds, which a dry run wouldn't have either
+    last = session.exec(select(func.max(CanonicalRoute.id))).one()
+    stmt = stmt.where(CanonicalRoute.id <= (last or 0))
     found: list[Hike] = []
     taken: list[Hike] = []
     outlines = osm_files.MAPS.glob(f"*{osm_files.OUTLINE_SUFFIX}")

@@ -243,25 +243,23 @@ def place_trails(
             "id": -(FIRST_ID + id),
             "tags": {"name": name},
             "members": members,
+            "at": at,  # Where the place is, which the line only gets near
         }
-        for _, id, name, _, _, members in found
+        for _, id, name, at, _, members in found
     ]
-    return not_on_the_way(made, {-(FIRST_ID + id): at for _, id, _, at, _, _ in found})
+    return not_on_the_way(made)
 
 
 def line_of(trail: Element) -> list[Spot]:
     return [spot for member in trail["members"] for spot in _spots(member)]
 
 
-def not_on_the_way(trails: list[Element], places: Mapping[int, Spot]) -> list[Element]:
-    """
-    Without those to a place that a longer one passes. `places` are where each leads,
-    by its id.
-    """
+def not_on_the_way(trails: list[Element]) -> list[Element]:
+    """Without those to a place that a longer one passes."""
     made, passed = [], []
     # The longest first, since others can be on the way there
     for trail in sorted(trails, key=lambda t: (-geodesic_length(line_of(t)), -t["id"])):
-        at = places[trail["id"]]
+        at = trail["at"]
         if any(metres_from(line, at) <= REACHED_M for line in passed):
             continue
         passed.append(LineString(line_of(trail)))

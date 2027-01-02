@@ -31,7 +31,6 @@ from app.services.place_trails import (
     is_goal,
     near_m,
     not_on_the_way,
-    place_id,
     place_trails,
 )
 from app.services.trail_line import METERS_PER_DEGREE
@@ -734,9 +733,7 @@ def _to_places(
         on_them = {way["ref"] for trail in trails for way in trail["members"]}
         for id in on_them:
             nodes |= link_nodes[id]
-    where = {node["id"]: _at(node) for places in goals.values() for node in places}
-    where = {trail["id"]: where[place_id(trail)] for trail in found}
-    return not_on_the_way(found, where), nodes
+    return not_on_the_way(found), nodes
 
 
 def _tile_trails(
@@ -762,7 +759,8 @@ def _tile_trails(
             roads.append([n.ref for n in way.nodes])
             if way.id not in routes:
                 continue
-        is_one = is_link(way.tags)
+        # Part of a named route is a trail already, so no way to a place goes along it
+        is_one = is_link(way.tags) and not any(routes.get(way.id, []))
         is_named = _is_named_path(way.tags)
         if not is_one and not is_named and way.id not in routes:
             continue

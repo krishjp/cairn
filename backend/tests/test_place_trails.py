@@ -130,3 +130,27 @@ def test_the_command_adds_those_of_imported_areas_once(session, monkeypatch, cap
     (route,) = session.exec(select(CanonicalRoute)).all()
     assert route.name == "West Top"
     assert "West Top" in capsys.readouterr().out
+
+
+def test_an_area_that_cannot_be_read_drops_no_other_trail(session, monkeypatch):
+    (far,) = made()
+    short = {**far, "id": far["id"] - 1, "at": SPUR[1]}
+    trails = {"49.0": [far], "50.0": [short]}
+
+    def read(_, bbox, __):
+        if bbox.startswith("49"):
+            raise add_place_trails.MapFileError("No")
+        return FileAnswers([], [], [], [], [])
+
+    monkeypatch.setattr(
+        add_place_trails, "trails_to_places", lambda _, b: trails[b[:4]]
+    )
+    monkeypatch.setattr(add_place_trails, "find_map", lambda _: "here")
+    monkeypatch.setattr(add_place_trails, "read_map", read)
+    for south in (49, 50):
+        session.merge(ImportedArea(south=south, west=5, north=51, east=7))
+    session.commit()
+    # The far one passes the short one's place, but wasn't saved
+    assert add_place_trails.add_place_trails(session) == 1
+    (route,) = session.exec(select(CanonicalRoute)).all()
+    assert route.osm_id == short["id"]
