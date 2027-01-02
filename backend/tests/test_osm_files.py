@@ -69,8 +69,8 @@ WAYS = {
     107: ([5, 6], {"highway": "footway"}),
     108: ([20, 21, 22, 20], {}),
     109: ([30, 31, 32, 33, 30], {"leisure": "park", "name": "Big Park"}),
-    111: ([42, 43], {"highway": "service", "motor_vehicle": "no"}),
     110: ([40, 41], {"amenity": "parking", "highway": "service"}),
+    111: ([42, 43], {"highway": "service", "motor_vehicle": "no"}),
 }
 RELATIONS = {
     201: ([(101, ""), (102, "")], {"route": "hiking", "name": "Long Walk"}),
