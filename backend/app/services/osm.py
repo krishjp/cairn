@@ -580,7 +580,8 @@ def _is_known(element: Dict[str, Any], name: str):
     # From named_trails, whose lowest way can change
     ways = [member["ref"] for member in element["members"]]
     known_as = func.coalesce(CanonicalRoute.map_name, CanonicalRoute.name)
-    return CanonicalRoute.osm_id.in_([-way for way in ways]) | (
+    # A trail to a place has a number of its own: see services.place_trails
+    return CanonicalRoute.osm_id.in_([osm_id, *(-way for way in ways)]) | (
         CanonicalRoute.osm_id.in_(ways)
         & ((known_as == name) | known_as.startswith(f"{name} via ", autoescape=True))
     )
@@ -931,6 +932,9 @@ class _Answers:
     cut_off_areas: List[str] = field(default_factory=list)
     # Paths without a name. None if they couldn't be fetched
     links: Optional[List[Dict[str, Any]]] = field(default_factory=list)
+    # Trails along them to places that nothing else leads to. Only from a file, since
+    # the server would have to send every path of a wide area
+    to_places: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _from_file(bbox: str) -> Optional[_Answers]:
@@ -951,6 +955,7 @@ def _from_file(bbox: str) -> Optional[_Answers]:
         context=found.context,
         access=found.access,
         links=found.links,
+        to_places=found.to_places,
         areas=read_areas(found.areas) if areas is None else areas,
         source=f"{map_file.name}, from {map_date(map_file) or 'an unknown date'}",
         cut_off=found.cut_off,
@@ -983,6 +988,7 @@ def fetch_map_data(bbox: str) -> MapData:
         # With only one of them, trails would be missing or in there twice
         raise OverpassError("OpenStreetMap didn't answer, so nothing was imported.")
     elements = with_named_trails(found.routes, found.paths, bbox)
+    elements += found.to_places
     # Only now, so that the parts of a route we have don't become a trail of their own
     logger.info(f"Trails come from {found.source}.")
     data = MapData(bbox, [], found.context, source=found.source)
@@ -999,7 +1005,7 @@ def fetch_map_data(bbox: str) -> MapData:
     if found.access is None or found.links is None:
         data.missing.append("where the trails can be reached")
     else:
-        network = found.routes + found.paths + found.links
+        network = found.routes + found.paths + found.links + found.to_places
         data.network = PathNetwork(network, found.access, bbox)
     data.official = fetch_official_trails(bbox)
     if data.official is None:

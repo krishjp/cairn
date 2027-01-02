@@ -26,6 +26,7 @@ from sqlmodel import Session, func, select
 from app.models.models import CanonicalRoute, OfficialTrail, TrailEnd, TrailPoint
 from app.services import osm_files
 from app.services.approaches import PathNetwork
+from app.services.place_trails import AT_PLACE_M
 from app.services.trail_line import METERS_PER_DEGREE, TrailLine, geodesic_length
 from app.services.trail_names import is_loop_name, without_via
 
@@ -38,8 +39,6 @@ MAX_SHARE = 0.5
 MAX_FORKS = 2
 # Lines this close are along the same ground
 SAME_LINE_M = 2.0
-# A path this close to the place gets there, and so does a trail
-AT_PLACE_M = 30.0
 
 Spot = tuple[float, float]
 

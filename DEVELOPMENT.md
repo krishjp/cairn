@@ -127,6 +127,20 @@ docker compose exec backend python -m app.add_last_stretches --dry-run
 docker compose exec backend python -m app.add_last_stretches
 ```
 
+A named peak, viewpoint or waterfall that only a path without a name leads to gets a trail of its own, named after it, from the nearest road or parking: see `services/place_trails.py`. A place only reached by way of another trail gets none, and can have a hike by that trail instead (below). Imports from a downloaded map file do this. For the areas imported already, read the list first, then run `add_full_hikes`, `add_places` and `add_elevation`:
+
+```bash
+docker compose exec backend python -m app.add_place_trails --dry-run
+docker compose exec backend python -m app.add_place_trails
+```
+
+A named peak, viewpoint or waterfall that is more than about 300 ft (90 m) off a trail along a path without a name gets a hike of its own, such as "West Baldy via Baldy Bowl Trail": along the trail from the nearest road, then the path. The trail stays as it is. Nearer places are on the way, and search finds them by the trail. See `services/place_hikes.py`. Imports don't do this, so after an import or `add_place_trails`, read the list first, then run `add_places`, `add_sac_scale` and `add_elevation`:
+
+```bash
+docker compose exec backend python -m app.add_place_hikes --dry-run --area "Angeles National Forest"
+docker compose exec backend python -m app.add_place_hikes --area "Angeles National Forest"
+```
+
 Trails that are closed to hikers, and tracks that are clearly [roads for vehicles](backend/app/services/trail_rules.py), aren't imported. One that is in the database already is never changed or removed for that: the log names it, and those that are partly closed, so that an admin can [add a notice](#trail-notices).
 
 > [!IMPORTANT]

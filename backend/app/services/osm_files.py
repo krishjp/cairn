@@ -6,9 +6,12 @@ form, and doesn't depend on a public server that is often busy.
 """
 
 import json
+import multiprocessing
+from collections import defaultdict
 import logging
 import subprocess
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -23,6 +26,13 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from app.services.areas import is_named_area, read_areas
+from app.services.osm_lines import named_trails
+from app.services.place_trails import (
+    is_goal,
+    near_m,
+    not_on_the_way,
+    place_trails,
+)
 from app.services.trail_line import METERS_PER_DEGREE
 
 logger = logging.getLogger(__name__)
@@ -68,6 +78,10 @@ NO_ENTRY = ("no", "private")
 DRIVING_TAGS = ("access", "vehicle", "motor_vehicle", "motorcar")
 # How near a trail places, lakes, and parking or stops are looked for, in metres
 PLACE_REACH_M = 150.0
+# Trails to places are looked for in pieces this big, in degrees
+TILE = 0.25
+# A path that ends this near parking starts there, in metres
+PARKED_M = 75.0
 # Trails can go on to one of these: see services.last_stretch
 DESTINATION_REACH_M = 300.0
 WATER_REACH_M = 200.0
@@ -102,6 +116,8 @@ class FileAnswers:
     cut_off_areas: List[str] = field(default_factory=list)
     # Paths without a name. Never trails, but the way to one can go along them
     links: List[Element] = field(default_factory=list)
+    # Trails along them to places that nothing else leads to: see services.place_trails
+    to_places: List[Element] = field(default_factory=list)
 
 
 @dataclass
@@ -385,9 +401,9 @@ def _links(path: Path, area: BaseGeometry) -> tuple[List[Element], List[_Way]]:
         # Only what the ways there are told by, as there are very many of them
         tags = {key: way.tags[key] for key in LINK_TAGS if key in way.tags}
         geometry = [{"lon": lon, "lat": lat} for lon, lat in points]
+        ids = [ref for ref, _ in nodes]
         found.append({"type": "way", "id": way.id, "tags": tags, "geometry": geometry})
         if is_gated:
-            ids = [ref for ref, _ in nodes]
             gated.append(_Way(way.id, tags, ids, points, line))
     return found, gated
 
@@ -599,6 +615,195 @@ def _by_id(things: Iterable) -> list:
     return sorted(things, key=lambda thing: thing.id)
 
 
+def trails_to_places(map_file: Path, bbox: str) -> List[Element]:
+    """
+    Those of an area that only paths without a name lead to, without reading the rest
+    of it. See services.place_trails.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        return _apart(_places_of_area, map_file, _box(bbox), Path(folder))[0]
+
+
+def _around(area: BaseGeometry) -> BaseGeometry:
+    """As far past an area as a way to a place goes. Degrees east get short up north."""
+    west, south, east, north = area.bounds
+    shrink = cos(radians(min(max(abs(south), abs(north)) + AROUND_AREA, 80.0)))
+    return box(
+        west - AROUND_AREA / shrink,
+        south - AROUND_AREA,
+        east + AROUND_AREA / shrink,
+        north + AROUND_AREA,
+    )
+
+
+def open_parkings(path: Path) -> List[tuple[float, float]]:
+    """
+    Where cars can be left, mapped as a spot or an outline. For a small file, or one
+    with little but parking in it.
+    """
+    lines: Dict[int, List[tuple[float, float]]] = {}
+    found = []
+    for thing in osmium.FileProcessor(str(path)).with_locations():
+        if thing.is_way():
+            lines[thing.id] = [
+                (n.lon, n.lat) for n in thing.nodes if n.location.valid()
+            ]
+        if not _is_open_parking(thing.tags):
+            continue
+        if thing.is_node():
+            found.append((thing.location.lon, thing.location.lat))
+            continue
+        if thing.is_way():
+            points = lines[thing.id]
+        else:
+            points = [
+                at
+                for member in thing.members
+                if member.type == "w"
+                for at in lines.get(member.ref, [])
+            ]
+        if points:
+            west, south, east, north = shapely.MultiPoint(points).bounds
+            found.append(((west + east) / 2, (south + north) / 2))
+    return found
+
+
+def parkings_of(map_file: Path) -> List[tuple[float, float]]:
+    """All of them in a map file, however big."""
+    with tempfile.TemporaryDirectory() as folder:
+        only = Path(folder, "parking.osm.pbf")
+        _osmium("tags-filter", str(map_file), "nwr/amenity=parking", "-o", str(only))
+        return open_parkings(only)
+
+
+def _places_of_area(
+    map_file: Path, area: BaseGeometry, folder: Path
+) -> tuple[List[Element], Dict[int, tuple[float, float]]]:
+    around = folder / "places.osm.pbf"
+    _cut(map_file, _around(area), around)
+    found = _to_places(around, area, folder)
+    around.unlink()
+    return found
+
+
+def _apart(function: Callable, *args):
+    """
+    Run in a process of its own, so that all the memory it takes is free again before
+    the rest of an area is read.
+    """
+    spawn = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(1, mp_context=spawn) as process:
+        return process.submit(function, *args).result()
+
+
+def _cut(source: Path, area: BaseGeometry, target: Path) -> None:
+    west, south, east, north = area.bounds
+    box_of = f"{west},{south},{east},{north}"
+    _osmium("extract", "-b", box_of, "--overwrite", str(source), "-o", str(target))
+
+
+def _to_places(
+    source: Path, area: BaseGeometry, folder: Path
+) -> tuple[List[Element], Dict[int, tuple[float, float]]]:
+    """
+    The trails to places in an area, and the nodes of the ways they go along. A tile at
+    a time, since all the paths of a city area at once take gigabytes.
+    """
+    goals: Dict[tuple[int, int], List[Element]] = defaultdict(list)
+    west, south, east, north = area.bounds
+    for node in osmium.FileProcessor(str(source), osmium.osm.NODE):
+        if not len(node.tags) or not is_goal(node.tags):
+            continue
+        at = (node.location.lon, node.location.lat)
+        if west <= at[0] <= east and south <= at[1] <= north:
+            tile = (int((at[0] - west) // TILE), int((at[1] - south) // TILE))
+            goals[tile].append(_node(node.id, dict(node.tags), at))
+
+    found: List[Element] = []
+    nodes: Dict[int, tuple[float, float]] = {}
+    for (x, y), places in sorted(goals.items()):
+        # One at a time: cutting them all at once takes far more memory
+        corner = (west + x * TILE, south + y * TILE)
+        tile = box(*corner, corner[0] + TILE, corner[1] + TILE)
+        small = folder / "tile.osm.pbf"
+        _cut(source, _around(tile), small)
+        trails, link_nodes = _tile_trails(small, places)
+        small.unlink()
+        found += trails
+        on_them = {way["ref"] for trail in trails for way in trail["members"]}
+        for id in on_them:
+            nodes |= link_nodes[id]
+    return not_on_the_way(found), nodes
+
+
+def _tile_trails(
+    path: Path, places: List[Element]
+) -> tuple[List[Element], Dict[int, Dict[int, tuple[float, float]]]]:
+    """The trails to these places, and the nodes of each path without a name."""
+    routes: Dict[int, List[str]] = defaultdict(list)
+    for relation in osmium.FileProcessor(str(path), osmium.osm.RELATION):
+        if relation.tags.get("route") == "hiking":
+            for member in relation.members:
+                if member.type == "w":
+                    routes[member.ref].append(relation.tags.get("name", ""))
+    links: List[Element] = []
+    link_nodes: Dict[int, Dict[int, tuple[float, float]]] = {}
+    named: List[Element] = []
+    roads: List[List[int]] = []
+    trails: List[tuple[str, LineString]] = []
+    entities = osmium.osm.NODE | osmium.osm.WAY
+    for way in osmium.FileProcessor(str(path), entities).with_locations():
+        if not way.is_way():
+            continue
+        if _is_road(way.tags):
+            roads.append([n.ref for n in way.nodes])
+            if way.id not in routes:
+                continue
+        # Part of a named route is a trail already, so no way to a place goes along it
+        is_one = is_link(way.tags) and not any(routes.get(way.id, []))
+        is_named = _is_named_path(way.tags)
+        if not is_one and not is_named and way.id not in routes:
+            continue
+        known = [(n.ref, (n.lon, n.lat)) for n in way.nodes if n.location.valid()]
+        if len(known) < 2:
+            continue
+        points = [at for _, at in known]
+        trails += [(name, LineString(points)) for name in routes.get(way.id, [])]
+        element = {"type": "way", "id": way.id, "tags": dict(way.tags)}
+        element["geometry"] = _geometry(points)
+        if is_one:
+            links.append(element)
+            link_nodes[way.id] = dict(known)
+        elif is_named:
+            named.append(element)
+    trails += [
+        (trail["tags"]["name"], LineString(_lon_lats(way["geometry"])))
+        for trail in named_trails(named, [])
+        for way in trail["members"]
+    ]
+    crossed = {node for road in roads for node in road}
+    starts = {
+        at for nodes in link_nodes.values() for n, at in nodes.items() if n in crossed
+    }
+    if parkings := open_parkings(path):
+        stops = shapely.STRtree(shapely.points(parkings))
+        starts |= {
+            at
+            for nodes in link_nodes.values()
+            for at in nodes.values()
+            if near_m(stops, at, PARKED_M)
+        }
+    return place_trails(places, links, trails, starts), link_nodes
+
+
+def _at(node: Element) -> tuple[float, float]:
+    return node["lon"], node["lat"]
+
+
+def _lon_lats(geometry: Iterable[Element]) -> List[tuple[float, float]]:
+    return [_at(point) for point in geometry]
+
+
 def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     """
     What the import of an area needs. Routes are whole even if they go on far past it,
@@ -607,6 +812,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
     area = _box(bbox)
     with tempfile.TemporaryDirectory() as folder:
         big, small = Path(folder, "routes.osm.pbf"), Path(folder, "area.osm.pbf")
+        to_places, place_nodes = _apart(_places_of_area, map_file, area, Path(folder))
         _osmium("tags-filter", str(map_file), *ROUTES_AND_AREAS, "-o", str(big))
         data = _load(big)
         big.unlink()
@@ -658,19 +864,27 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             for way in (*reached.values(), *gated)
             for n, at in zip(way.nodes, way.coords)
         }
+        # Where trails to places start is asked for like the start of any other
+        path_nodes |= place_nodes
+        ways_to_places = [
+            _Way(way["ref"], way["tags"], [], points, LineString(points))
+            for trail in to_places
+            for way in trail["members"]
+            for points in [_lon_lats(way["geometry"])]
+        ]
         roads = _roads_meeting(path_nodes, small)
 
     ways = _by_id(way for way in local.ways.values() if way.line is not None)
     inside = [way for way in ways if way.line.intersects(area)]
+    wider = area.buffer(edge_degrees, join_style="mitre")
     hikes = [
         way
         for way in inside
         if way.tags.get("hiking") == "yes" or way.tags.get("route") == "hiking"
     ]
-    wider = area.buffer(edge_degrees, join_style="mitre")
 
     trails = {way.id: way for way in (*hikes, *named_paths)} | route_ways
-    near_trails = _Near(trails.values())
+    near_trails = _Near([*trails.values(), *ways_to_places])
     on_trails = {node for way in trails.values() for node in way.nodes}
     context = [
         _node(id, tags, at)
@@ -690,7 +904,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         for id in sorted(crossings)
     ]
     access += [road for road in roads if "name" in road["tags"]]
-    near_paths = _Near([*reached.values(), *gated])
+    near_paths = _Near([*reached.values(), *gated, *ways_to_places])
     access += _centered(local, _is_open_parking, near_paths, STOP_REACH_M)
     access += [
         _node(id, tags, at)
@@ -711,6 +925,7 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
         access=access,
         areas=areas,
         links=links,
+        to_places=to_places,
         cut_off={relation.id for relation in routes if _is_cut_off(relation, data)},
         cut_off_areas=[
             area["tags"]["name"]
