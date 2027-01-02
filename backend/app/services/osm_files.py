@@ -622,7 +622,7 @@ def trails_to_places(map_file: Path, bbox: str) -> List[Element]:
     of it. See services.place_trails.
     """
     with tempfile.TemporaryDirectory() as folder:
-        return _places_of_area(map_file, _box(bbox), Path(folder))[0]
+        return _apart(_places_of_area, map_file, _box(bbox), Path(folder))[0]
 
 
 def _around(area: BaseGeometry) -> BaseGeometry:

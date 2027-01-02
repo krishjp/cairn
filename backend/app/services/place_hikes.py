@@ -21,7 +21,7 @@ import osmium
 import shapely
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import LineString, Point, box
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.core.config import settings
 from app.models.models import CanonicalRoute, TrailEnd, TrailNotice, TrailPoint
@@ -454,30 +454,48 @@ def add_place_hikes(
             select(TrailEnd.route_id).where(TrailEnd.status == "ended")
         ),
     )
-    rows = session.exec(stmt.order_by(CanonicalRoute.id)).all()
-    session.commit()  # Holds nothing in the database during the slow part
-    left = [
-        Trail(
-            row.id,
-            row.name,
-            [p[:2] for p in to_shape(row.geometry).coords],
-            not area or row.area == area,
+    if area:
+        # Only those around the park, as all of them at once take gigabytes
+        around = (
+            select(
+                func.ST_SetSRID(
+                    func.ST_Expand(
+                        func.ST_Extent(CanonicalRoute.geometry), AROUND_TILE
+                    ),
+                    4326,
+                )
+            )
+            .where(CanonicalRoute.area == area)
+            .scalar_subquery()
         )
-        for row in rows
-    ]
+        stmt = stmt.where(func.ST_Intersects(CanonicalRoute.geometry, around))
     found: list[Hike] = []
     taken: list[Hike] = []
     outlines = osm_files.MAPS.glob(f"*{osm_files.OUTLINE_SUFFIX}")
     files = [(o, o.with_name(o.stem + osm_files.MAP_SUFFIX)) for o in outlines]
     files = [(o, f) for o, f in files if f.exists()]
+    done: set[int] = set()  # Trails a smaller file has already taken
     for outline, map_file in sorted(files, key=lambda pair: pair[1].stat().st_size):
         covered = osm_files.read_outline(outline)
         shapely.prepare(covered)
-        here, rest = [], []
-        for trail in left:
-            line = LineString(trail.points)
-            (here if covered.covers(line) else rest).append(trail)
-        left = rest
+        # A file's trails at a time, for the same reason
+        within = func.ST_MakeEnvelope(*covered.bounds, 4326)
+        rows = session.exec(
+            stmt.where(func.ST_Intersects(CanonicalRoute.geometry, within)).order_by(
+                CanonicalRoute.id
+            )
+        ).all()
+        session.commit()  # Holds nothing in the database during the slow part
+        here = []
+        for row in rows:
+            if row.id in done:
+                continue
+            line = to_shape(row.geometry)
+            if covered.covers(line):
+                points = [p[:2] for p in line.coords]
+                usable = not area or row.area == area
+                here.append(Trail(row.id, row.name, points, usable))
+                done.add(row.id)
         if not any(trail.usable for trail in here):
             continue
         try:
