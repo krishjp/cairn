@@ -13,8 +13,9 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, Optional
 
+import numpy as np
 import shapely
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, box
 
 from app.services.osm_lines import MIN_TRAIL_M
 from app.services.trail_line import METERS_PER_DEGREE, geodesic_length
@@ -59,6 +60,29 @@ def _degrees(metres: float, latitude: float) -> float:
     return metres / METERS_PER_DEGREE / math.cos(math.radians(latitude))
 
 
+def _metres(a: Spot, b: Spot) -> float:
+    """Close enough for the steps of a path, and far faster than over the ellipsoid."""
+    east = (b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot(east, b[1] - a[1]) * METERS_PER_DEGREE
+
+
+def _near_any(ways: Iterable[Element], places: list[Element]) -> list[Element]:
+    """The ways that a way to one of the places could go along. Most of a city can't."""
+    reach = [_degrees(MAX_WAY_M, place["lat"]) for place in places]
+    around = shapely.STRtree(
+        [
+            box(p["lon"] - r, p["lat"] - r, p["lon"] + r, p["lat"] + r)
+            for p, r in zip(places, reach)
+        ]
+    )
+    return [
+        way
+        for way in ways
+        if len(spots := _spots(way)) > 1
+        and len(around.query(LineString(spots), "intersects"))
+    ]
+
+
 def _spots(way: Element) -> list[Spot]:
     return [(p["lon"], p["lat"]) for p in way.get("geometry") or [] if p]
 
@@ -72,11 +96,11 @@ class _Paths:
             spots = _spots(way)
             for a, b in zip(spots, spots[1:]):
                 if a != b:
-                    step = (geodesic_length([a, b]), way["id"])
+                    step = (_metres(a, b), way["id"])
                     self.steps[a].setdefault(b, step)
                     self.steps[b].setdefault(a, step)
         self._spots = list(self.steps)
-        self._tree = shapely.STRtree([Point(spot) for spot in self._spots])
+        self._tree = shapely.STRtree(shapely.points(self._spots or np.empty((0, 2))))
 
     def nearest(self, at: Spot) -> Optional[Spot]:
         reach = _degrees(AT_PLACE_M, at[1])
@@ -158,7 +182,6 @@ def place_trails(
     name, `trails` the names and lines of those there are,
     and `starts` the spots where the ways meet a road.
     """
-    paths = _Paths(way for way in ways if is_for_hikers(way.get("tags", {})))
     names, lines = [], []
     for name, line in trails:
         names.append(name)
@@ -169,15 +192,22 @@ def place_trails(
     def near(at: Spot, metres: float) -> Collection[int]:
         return tree.query(Point(at), "dwithin", _degrees(metres, at[1]))
 
-    found = []
+    lacking = []
     for place in places:
-        if not is_goal(place["tags"]):
+        at = (place["lon"], place["lat"])
+        if not is_goal(place["tags"]) or len(near(at, REACHED_M)):
             continue
+        name = place["tags"]["name"].strip()
+        if not any(have_same_name(names[i], name) for i in near(at, SAME_NAME_M)):
+            lacking.append(place)
+    if not lacking:
+        return []
+    hikeable = (way for way in ways if is_for_hikers(way.get("tags", {})))
+    paths = _Paths(_near_any(hikeable, lacking))
+
+    found = []
+    for place in lacking:
         at, name = (place["lon"], place["lat"]), place["tags"]["name"].strip()
-        if len(near(at, REACHED_M)):
-            continue
-        if any(have_same_name(names[i], name) for i in near(at, SAME_NAME_M)):
-            continue
         spot = paths.nearest(at)
         way = spot and paths.way_from(ends, spot)
         if not way or len(way) < 2 or geodesic_length(way) < MIN_TRAIL_M:

@@ -590,7 +590,8 @@ def _to_places(
     area: BaseGeometry,
 ) -> List[Element]:
     """The trails to places in an area that only paths without a name lead to."""
-    around = area.buffer(AROUND_AREA)
+    around = area.buffer(AROUND_AREA, join_style="mitre")
+    shapely.prepare(around)
     hikes = [
         relation
         for relation in _by_id(routes.relations.values())
@@ -599,7 +600,9 @@ def _to_places(
     named = [
         _way(way)
         for way in _by_id(local.ways.values())
-        if way.line is not None and _is_named_path(way.tags)
+        if way.line is not None
+        and _is_named_path(way.tags)
+        and around.intersects(way.line)
     ]
     trails = [
         (relation.tags.get("name", ""), way.line)
@@ -615,7 +618,7 @@ def _to_places(
     goals = [
         _node(id, tags, at)
         for id, (tags, at) in sorted(local.nodes.items())
-        if is_goal(tags)
+        if is_goal(tags) and around.intersects(Point(at))
     ]
     inside = {goal["id"] for goal in goals if area.intersects(Point(_at(goal)))}
     return [
@@ -685,7 +688,9 @@ def read_map(map_file: Path, bbox: str, edge_degrees: float) -> FileAnswers:
             for way in route_ways.values()
             if way.line is not None and way.line.intersects(area)
         }
-        all_links, gated = _links(small, around)
+        # Not as far as long routes go on, which is a state or more of paths
+        nearby = area.buffer(AROUND_AREA, join_style="mitre")
+        all_links, gated = _links(small, nearby)
         wider = area.buffer(edge_degrees, join_style="mitre")
         links = [
             link
