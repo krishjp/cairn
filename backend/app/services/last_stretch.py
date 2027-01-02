@@ -34,13 +34,8 @@ logger = logging.getLogger(__name__)
 # How far the walk on from the trail's end can be, also as a share of the trail
 MAX_STRETCH_M = 300.0
 MAX_SHARE = 0.5
-<<<<<<< HEAD
-=======
 # A way with more places than this where another path leaves it is a guess
 MAX_FORKS = 2
-# A path this close to the place gets there, and so does a trail
-AT_PLACE_M = 30.0
->>>>>>> trails-reach-their-view
 
 Spot = tuple[float, float]
 
