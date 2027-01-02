@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 from app.models.models import ImportedArea
 from app.services.approaches import PathNetwork
 from app.services.osm import EDGE_DEGREES, import_trails, osm_element_to_line
-from app.services.osm_files import MapFileError, find_map, read_map
+from app.services.osm_files import MapFileError, find_map, read_map, trails_to_places
 from app.services.place_trails import place_id
 from app.services.trail_line import TrailLine
 from app.services.trail_lock import TrailsBusy, changing_trails
@@ -39,11 +39,11 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
         if not map_file:
             continue
         try:
-            found = read_map(map_file, bbox, EDGE_DEGREES)
+            trails = trails_to_places(map_file, bbox)
         except MapFileError as e:
             logger.error(e)
             continue
-        new = [trail for trail in found.to_places if place_id(trail) not in seen]
+        new = [trail for trail in trails if place_id(trail) not in seen]
         seen |= {place_id(trail) for trail in new}
         for trail in new:
             line = TrailLine.of(osm_element_to_line(trail))
@@ -54,7 +54,13 @@ def add_place_trails(session: Session, dry_run: bool = False) -> int:
                 flush=True,
             )
         if new and not dry_run:
-            ways = found.routes + found.paths + found.links + found.to_places
+            # Where they start and what they pass takes all of the area
+            try:
+                found = read_map(map_file, bbox, EDGE_DEGREES)
+            except MapFileError as e:
+                logger.error(e)
+                continue
+            ways = found.routes + found.paths + found.links + new
             network = PathNetwork(ways, found.access, bbox)
             import_trails(new, found.context, session, network)
     return len(seen)

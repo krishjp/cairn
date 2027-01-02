@@ -217,19 +217,33 @@ def place_trails(
         members = paths.members(way)
         if not _is_in_town(members):
             found.append((geodesic_length(way), place["id"], name, at, way, members))
-    # The longest first, since others can be on the way there
-    found.sort(key=lambda trail: (-trail[0], trail[1]))
+    made = [
+        {
+            "type": "relation",
+            "id": -(FIRST_ID + id),
+            "tags": {"name": name},
+            "members": members,
+        }
+        for _, id, name, _, _, members in found
+    ]
+    return not_on_the_way(made, {-(FIRST_ID + id): at for _, id, _, at, _, _ in found})
+
+
+def _line(trail: Element) -> list[Spot]:
+    return [spot for member in trail["members"] for spot in _spots(member)]
+
+
+def not_on_the_way(trails: list[Element], places: Mapping[int, Spot]) -> list[Element]:
+    """
+    Without those to a place that a longer one passes. `places` are where each leads,
+    by its id.
+    """
     made, passed = [], []
-    for _, id, name, at, way, members in found:
+    # The longest first, since others can be on the way there
+    for trail in sorted(trails, key=lambda t: (-geodesic_length(_line(t)), -t["id"])):
+        at = places[trail["id"]]
         if any(line.dwithin(Point(at), _degrees(REACHED_M, at[1])) for line in passed):
             continue
-        passed.append(LineString(way))
-        made.append(
-            {
-                "type": "relation",
-                "id": -(FIRST_ID + id),
-                "tags": {"name": name},
-                "members": members,
-            }
-        )
+        passed.append(LineString(_line(trail)))
+        made.append(trail)
     return made

@@ -100,7 +100,8 @@ def test_importing_again_keeps_the_trail(session):
 
 def test_the_command_adds_those_of_imported_areas_once(session, monkeypatch, capsys):
     (trail,) = made()
-    found = FileAnswers([], [], [], [], [], to_places=[trail])
+    found = FileAnswers([], [], [], [], [])
+    monkeypatch.setattr(add_place_trails, "trails_to_places", lambda *_: [trail])
     monkeypatch.setattr(add_place_trails, "find_map", lambda _: "here")
     monkeypatch.setattr(add_place_trails, "read_map", lambda *_: found)
     for south in (49, 50):
