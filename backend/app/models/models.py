@@ -348,6 +348,11 @@ class CanonicalRoute(SQLModel, table=True):
     length_m: Optional[float] = Field(
         default=None, sa_column=Column(Float, nullable=True)
     )
+    # How far it is to ride to it, if cars can't get there. Not in length_m. See
+    # services.bike_in.
+    bike_in_m: Optional[float] = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
     # The park or forest it is in, to tell trails with the same name apart. Empty when
     # that isn't sure. See services.areas.
     area: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))

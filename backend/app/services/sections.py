@@ -72,6 +72,7 @@ def line_facts(route: CanonicalRoute) -> dict:
         "loop_start_m": loop and loop[0],
         "is_open_loop": line.is_open_loop,
         "shape": line.shape,
+        "bike_in_m": route.bike_in_m,
     }
 
 

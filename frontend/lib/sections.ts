@@ -28,6 +28,7 @@ export interface TrailSummary {
   loop_m?: number | null;
   /** How far along the line that loop starts. Without it, the loop is at the far end. */
   loop_start_m?: number | null;
+  bike_in_m?: number | null;
   /** It is a loop, and a part of it isn't on the map. */
   is_open_loop?: boolean;
   /** The full trail, when this is a section of one. */
@@ -132,7 +133,7 @@ export function hikedLength({ is_whole, start_m, end_m, trail }: Pick<Suggestion
 }
 
 /** What a trail's length needs to be read. */
-type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'is_open_loop' | 'parent'>;
+type Length = Pick<TrailSummary, 'length_m' | 'is_one_way' | 'loop_m' | 'is_open_loop' | 'parent' | 'bike_in_m'>;
 
 /** Short one-way trails are hiked there and back. The distance and the climb have to agree on this. */
 export function howHiked({ length_m, is_one_way, loop_m, is_open_loop, parent }: Length) {
@@ -168,6 +169,11 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
   return `${elevationFeet(up_m)} elevation gain${differs ? `, ${elevationFeet(down_m)} the other way` : ''}`;
 }
 
+/** "2.3 mi bike in each way", for a trail cars can't get to. */
+export function bikeIn(trail: Length): string | null {
+  return trail.bike_in_m ? `${(trail.bike_in_m / METERS_PER_MILE).toFixed(1)} mi bike in each way` : null;
+}
+
 /**
  * For a trail's page: its distance and climb. Which short trails people hike through, with a
  * ride back, can't be told from the map, so those say both: "4.1 mi round trip, 2,100 ft elevation gain"
@@ -175,9 +181,12 @@ export function trailClimb(trail: Length & Pick<TrailSummary, 'elevation'>): str
  */
 export function pageFacts(trail: Length & Pick<TrailSummary, 'elevation'>): string[] {
   const facts = [trailDistance(trail), trailClimb(trail)].filter((fact) => fact !== null);
-  if (!trail.length_m || howHiked(trail) !== 'round trip') return facts;
+  // Ridden to where the walk starts, so not part of its distance
+  const ride = [bikeIn(trail)].filter((fact) => fact !== null);
+  if (!trail.length_m || howHiked(trail) !== 'round trip') return [...facts, ...ride];
   const roundTrip = facts.join(', ');
-  return trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
+  const walk = trail.loop_m ? [roundTrip] : [roundTrip, `${(trail.length_m / METERS_PER_MILE).toFixed(1)} mi one way`];
+  return [...walk, ...ride];
 }
 
 // The server's smallest change that counts as climbing: see services/elevation.py
